@@ -10389,22 +10389,24 @@
       container.innerHTML = `
         <div id="student-portal-shell" class="w-full space-y-6">
         <!-- Top Vibrant Student Hero Dashboard + Top-Right Settings Gear -->
-        <div class="relative rounded-3xl modern-gradient-cover bg-gradient-to-br from-indigo-600 via-violet-600 to-amber-500 p-6 sm:p-8 shadow-xl overflow-visible">
-          <div class="flex items-start justify-between gap-4 flex-wrap">
-            <div class="flex items-center gap-4 sm:gap-5 min-w-0 flex-1 keep-white">
-              ${avatarHtml}
-              <div class="min-w-0 space-y-2">
-                <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-bold tracking-wide uppercase">
+        <div class="relative rounded-3xl modern-gradient-cover bg-gradient-to-br from-indigo-600 via-violet-600 to-amber-500 p-4 sm:p-7 shadow-xl overflow-visible">
+          <div class="flex items-start justify-between gap-3 sm:gap-4 flex-wrap">
+            <div class="flex items-center gap-3 sm:gap-5 min-w-0 flex-1 keep-white">
+              ${stu.avatar
+                ? `<img src="${escapeHtml(resolveAuthenticatedMediaUrl(stu.avatar))}" class="w-12 h-12 sm:w-20 sm:h-20 rounded-2xl object-cover border-2 border-white/40 shadow-lg shrink-0">`
+                : `<div class="w-12 h-12 sm:w-20 sm:h-20 rounded-2xl bg-white/20 backdrop-blur-sm text-white border-2 border-white/35 flex items-center justify-center font-extrabold text-xl sm:text-3xl shadow-lg shrink-0 keep-white">${escapeHtml(initial)}</div>`}
+              <div class="min-w-0 space-y-1 sm:space-y-2">
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full bg-white/15 border border-white/25 text-[10px] sm:text-xs font-bold tracking-wide uppercase">
                   <span>✨</span>
                   <span>${isHe ? 'אזור הלמידה שלי' : 'My Learning Space'}</span>
                 </div>
                 <h1 dir="auto" class="text-2xl sm:text-3xl font-black text-white tracking-tight truncate">${isHe ? `שלום, ${escapeHtml(stu.name)}!` : `Welcome back, ${escapeHtml(stu.name)}!`}</h1>
-                <div class="flex items-center gap-2.5 flex-wrap text-xs sm:text-sm">
-                  ${stu.subject ? `<span class="px-3 py-1 rounded-xl bg-white/20 border border-white/25 font-bold">${escapeHtml(stu.subject)}</span>` : ''}
-                  ${stu.gradeOrDate ? `<span class="px-3 py-1 rounded-xl bg-black/20 border border-white/15 font-mono font-semibold">${escapeHtml(stu.gradeOrDate)}</span>` : ''}
+                <div class="flex items-center gap-1.5 sm:gap-2.5 flex-wrap text-[11px] sm:text-sm">
+                  ${stu.subject ? `<span class="px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-xl bg-white/20 border border-white/25 font-bold">${escapeHtml(stu.subject)}</span>` : ''}
+                  ${stu.gradeOrDate ? `<span class="px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-xl bg-black/20 border border-white/15 font-mono font-semibold">${escapeHtml(stu.gradeOrDate)}</span>` : ''}
                   ${nextSession ? `
-                    <span class="px-3 py-1 rounded-xl bg-emerald-400/25 border border-emerald-200/40 font-semibold flex items-center gap-1.5">
-                      <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+                    <span class="px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-xl bg-emerald-400/25 border border-emerald-200/40 font-semibold flex items-center gap-1.5">
+                      <i data-lucide="calendar" class="w-3 h-3 sm:w-3.5 sm:h-3.5"></i>
                       <span>${isHe ? 'שיעור הבא:' : 'Next:'} ${escapeHtml(nextSession.dateStr || 'Weekly')}${nextSession.time ? ` · ${escapeHtml(nextSession.time)}` : ''}</span>
                     </span>
                   ` : ''}
@@ -10491,51 +10493,51 @@
           </div>
         ` : ''}
 
-        <!-- Interactive Portal Navigation Tabs -->
-        <div id="student-portal-tabs-bar" class="grid grid-cols-1 ${isAdultUnified ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-3.5 sm:gap-4">
-          <button type="button" id="btn-student-tab-homework" onclick="switchStudentPortalTab('homework')" class="${activeTab === 'homework' ? 'modern-gradient-cover bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 text-white keep-white shadow-lg ring-2 ring-amber-300/60 border-transparent' : 'bg-slate-900/85 border-slate-800 hover:border-amber-400/60 text-slate-100'} p-4 sm:p-5 rounded-3xl border text-left rtl:text-right flex items-center gap-4 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
-            <div class="${activeTab === 'homework' ? 'bg-white/20 text-white' : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'} w-12 h-12 rounded-2xl flex items-center justify-center shrink-0">
-              <i data-lucide="clipboard-list" class="w-6 h-6"></i>
+        <!-- Interactive Portal Navigation Tabs (Compact horizontal strip on mobile, cards on desktop) -->
+        <div id="student-portal-tabs-bar" class="grid ${isAdultUnified ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-2 sm:gap-3.5">
+          <button type="button" id="btn-student-tab-homework" onclick="switchStudentPortalTab('homework')" class="${activeTab === 'homework' ? 'modern-gradient-cover bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 text-white keep-white shadow-lg ring-2 ring-amber-300/60 border-transparent' : 'bg-slate-900/85 border-slate-800 hover:border-amber-400/60 text-slate-100'} p-2.5 sm:p-4 rounded-2xl sm:rounded-3xl border flex flex-col sm:flex-row items-center text-center sm:text-left rtl:sm:text-right gap-1.5 sm:gap-3.5 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
+            <div class="${activeTab === 'homework' ? 'bg-white/20 text-white' : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'} w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
+              <i data-lucide="clipboard-list" class="w-4 h-4 sm:w-5 sm:h-5"></i>
             </div>
-            <div class="min-w-0 flex-1 space-y-0.5">
-              <div class="text-base sm:text-lg font-extrabold tracking-tight truncate">${isHe ? 'שיעורי בית' : 'My Homework'}</div>
-              <div class="${activeTab === 'homework' ? 'text-white/90' : 'text-slate-400'} text-xs sm:text-sm font-medium truncate">
+            <div class="min-w-0 flex-1 space-y-0.5 w-full">
+              <div class="text-xs sm:text-base font-extrabold tracking-tight truncate">${isHe ? 'שיעורי בית' : 'Homework'}</div>
+              <div class="hidden sm:block ${activeTab === 'homework' ? 'text-white/90' : 'text-slate-400'} text-xs font-medium truncate">
                 ${hwPendingCount > 0 ? (isHe ? `${hwPendingCount} משימות פתוחות` : `${hwPendingCount} to do`) : (hwTotalItems > 0 ? (isHe ? `${hwTotalItems} פריטים` : `${hwTotalItems} item${hwTotalItems === 1 ? '' : 's'}`) : (isHe ? 'שיעורים ומבדקים' : 'Tasks, Lessons & Quizzes'))}
               </div>
             </div>
           </button>
 
-          <button type="button" id="btn-student-tab-goals" onclick="switchStudentPortalTab('goals')" class="${activeTab === 'goals' ? 'modern-gradient-cover bg-gradient-to-br from-emerald-500 via-teal-500 to-cyan-600 text-white keep-white shadow-lg ring-2 ring-emerald-300/60 border-transparent' : 'bg-slate-900/85 border-slate-800 hover:border-emerald-400/60 text-slate-100'} p-4 sm:p-5 rounded-3xl border text-left rtl:text-right flex items-center gap-4 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
-            <div class="${activeTab === 'goals' ? 'bg-white/20 text-white' : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'} w-12 h-12 rounded-2xl flex items-center justify-center shrink-0">
-              <i data-lucide="target" class="w-6 h-6"></i>
+          <button type="button" id="btn-student-tab-goals" onclick="switchStudentPortalTab('goals')" class="${activeTab === 'goals' ? 'modern-gradient-cover bg-gradient-to-br from-emerald-500 via-teal-500 to-cyan-600 text-white keep-white shadow-lg ring-2 ring-emerald-300/60 border-transparent' : 'bg-slate-900/85 border-slate-800 hover:border-emerald-400/60 text-slate-100'} p-2.5 sm:p-4 rounded-2xl sm:rounded-3xl border flex flex-col sm:flex-row items-center text-center sm:text-left rtl:sm:text-right gap-1.5 sm:gap-3.5 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
+            <div class="${activeTab === 'goals' ? 'bg-white/20 text-white' : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'} w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
+              <i data-lucide="target" class="w-4 h-4 sm:w-5 sm:h-5"></i>
             </div>
-            <div class="min-w-0 flex-1 space-y-0.5">
-              <div class="text-base sm:text-lg font-extrabold tracking-tight truncate">${isHe ? 'משימות ויעדים' : 'My Assignments & Goals'}</div>
-              <div class="${activeTab === 'goals' ? 'text-white/90' : 'text-slate-400'} text-xs sm:text-sm font-medium truncate">
+            <div class="min-w-0 flex-1 space-y-0.5 w-full">
+              <div class="text-xs sm:text-base font-extrabold tracking-tight truncate">${isHe ? 'משימות ויעדים' : 'Goals'}</div>
+              <div class="hidden sm:block ${activeTab === 'goals' ? 'text-white/90' : 'text-slate-400'} text-xs font-medium truncate">
                 ${goals.length > 0 ? `${doneGoalsCount} / ${goals.length} ${isHe ? 'הושלמו' : 'completed'}` : (isHe ? 'היעדים והקבצים שלי' : 'Goals, Audio & PDFs')}
               </div>
             </div>
           </button>
 
-          <button type="button" id="btn-student-tab-notes" onclick="switchStudentPortalTab('notes')" class="${activeTab === 'notes' ? 'modern-gradient-cover bg-gradient-to-br from-indigo-500 via-violet-500 to-purple-600 text-white keep-white shadow-lg ring-2 ring-indigo-300/60 border-transparent' : 'bg-slate-900/85 border-slate-800 hover:border-indigo-400/60 text-slate-100'} p-4 sm:p-5 rounded-3xl border text-left rtl:text-right flex items-center gap-4 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
-            <div class="${activeTab === 'notes' ? 'bg-white/20 text-white' : 'bg-indigo-500/15 text-indigo-400 border border-indigo-500/30'} w-12 h-12 rounded-2xl flex items-center justify-center shrink-0">
-              <i data-lucide="message-square-text" class="w-6 h-6"></i>
+          <button type="button" id="btn-student-tab-notes" onclick="switchStudentPortalTab('notes')" class="${activeTab === 'notes' ? 'modern-gradient-cover bg-gradient-to-br from-indigo-500 via-violet-500 to-purple-600 text-white keep-white shadow-lg ring-2 ring-indigo-300/60 border-transparent' : 'bg-slate-900/85 border-slate-800 hover:border-indigo-400/60 text-slate-100'} p-2.5 sm:p-4 rounded-2xl sm:rounded-3xl border flex flex-col sm:flex-row items-center text-center sm:text-left rtl:sm:text-right gap-1.5 sm:gap-3.5 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
+            <div class="${activeTab === 'notes' ? 'bg-white/20 text-white' : 'bg-indigo-500/15 text-indigo-400 border border-indigo-500/30'} w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
+              <i data-lucide="message-square-text" class="w-4 h-4 sm:w-5 sm:h-5"></i>
             </div>
-            <div class="min-w-0 flex-1 space-y-0.5">
-              <div class="text-base sm:text-lg font-extrabold tracking-tight truncate">${isHe ? 'הערות מהמורה' : "Teacher's Notes"}</div>
-              <div class="${activeTab === 'notes' ? 'text-white/90' : 'text-slate-400'} text-xs sm:text-sm font-medium truncate">
+            <div class="min-w-0 flex-1 space-y-0.5 w-full">
+              <div class="text-xs sm:text-base font-extrabold tracking-tight truncate">${isHe ? 'הערות' : 'Notes'}</div>
+              <div class="hidden sm:block ${activeTab === 'notes' ? 'text-white/90' : 'text-slate-400'} text-xs font-medium truncate">
                 ${sharedNotes.length > 0 ? (isHe ? `${sharedNotes.length} הערות מהמורה` : `${sharedNotes.length} note${sharedNotes.length === 1 ? '' : 's'} shared`) : (isHe ? 'דגשים וזמני שיעורים' : 'Reminders & Schedule')}
               </div>
             </div>
           </button>
           ${isAdultUnified ? `
-          <button type="button" id="btn-student-tab-billing" onclick="switchStudentPortalTab('billing')" class="${activeTab === 'billing' ? 'modern-gradient-cover bg-gradient-to-br from-emerald-600 via-teal-600 to-indigo-600 text-white keep-white shadow-lg ring-2 ring-emerald-300/60 border-transparent' : 'bg-slate-900/85 border-slate-800 hover:border-emerald-400/60 text-slate-100'} p-4 sm:p-5 rounded-3xl border text-left rtl:text-right flex items-center gap-4 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
-            <div class="${activeTab === 'billing' ? 'bg-white/20 text-white' : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'} w-12 h-12 rounded-2xl flex items-center justify-center shrink-0">
-              <i data-lucide="wallet" class="w-6 h-6"></i>
+          <button type="button" id="btn-student-tab-billing" onclick="switchStudentPortalTab('billing')" class="${activeTab === 'billing' ? 'modern-gradient-cover bg-gradient-to-br from-emerald-600 via-teal-600 to-indigo-600 text-white keep-white shadow-lg ring-2 ring-emerald-300/60 border-transparent' : 'bg-slate-900/85 border-slate-800 hover:border-emerald-400/60 text-slate-100'} p-2.5 sm:p-4 rounded-2xl sm:rounded-3xl border flex flex-col sm:flex-row items-center text-center sm:text-left rtl:sm:text-right gap-1.5 sm:gap-3.5 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
+            <div class="${activeTab === 'billing' ? 'bg-white/20 text-white' : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'} w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0">
+              <i data-lucide="wallet" class="w-4 h-4 sm:w-5 sm:h-5"></i>
             </div>
-            <div class="min-w-0 flex-1 space-y-0.5">
-              <div class="text-base sm:text-lg font-extrabold tracking-tight truncate">${isHe ? 'תשלומים ומנוי' : 'Billing & Plan'}</div>
-              <div class="${activeTab === 'billing' ? 'text-white/90' : 'text-slate-400'} text-xs sm:text-sm font-mono font-semibold truncate">
+            <div class="min-w-0 flex-1 space-y-0.5 w-full">
+              <div class="text-xs sm:text-base font-extrabold tracking-tight truncate">${isHe ? 'תשלומים' : 'Billing & Plan'}</div>
+              <div class="hidden sm:block ${activeTab === 'billing' ? 'text-white/90' : 'text-slate-400'} text-xs font-mono font-semibold truncate">
                 ${typeof formatMoneyCents === 'function' ? formatMoneyCents(adultLedger.balanceOwedCents || 0) : ('$0.00')} ${(adultLedger.balanceOwedCents || 0) > 0 ? (isHe ? 'יתרה' : 'owed') : (isHe ? 'מאוזן' : 'settled')}
               </div>
             </div>
@@ -30186,165 +30188,139 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
         const rateDollars = ledger.lessonRateCents > 0 ? (ledger.lessonRateCents / 100).toFixed(ledger.lessonRateCents % 100 === 0 ? 0 : 2) : '';
         const openReqs = Array.isArray(ledger.openRequests) ? ledger.openRequests : [];
 
+        const isBillingExpanded = Boolean((typeof drawerBillingExpandedMap !== 'undefined' && drawerBillingExpandedMap[student.id]) || openReqs.length > 0);
         const billingLedgerCardHtml = `
-          <div id="drawer-student-billing-card" class="p-4 rounded-2xl bg-slate-950/75 border border-emerald-500/30 space-y-3">
+          <div id="drawer-student-billing-card" class="px-3.5 py-2.5 rounded-2xl bg-slate-950/75 border border-emerald-500/30 space-y-2.5">
             <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 flex items-center justify-center shrink-0">
-                  <i data-lucide="wallet" class="w-4 h-4"></i>
+              <div class="flex items-center gap-2 min-w-0 flex-wrap">
+                <span class="w-7 h-7 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 flex items-center justify-center shrink-0">
+                  <i data-lucide="wallet" class="w-3.5 h-3.5"></i>
                 </span>
-                <div class="min-w-0">
-                  <div class="text-xs font-extrabold text-emerald-200 flex items-center gap-2 flex-wrap">
-                    <span>${isHe ? 'נוכחות, יתרה ובקשות תשלום (0% עמלה)' : 'Lessons, Balance & 0%-Cut Payments'}</span>
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${portalBadgeCls}">${escapeHtml(portalBadgeLabel)}</span>
-                  </div>
-                  <div class="text-[11px] text-slate-400">${isHe ? 'שיעורים שבוצעו נספרים אוטומטית; ביטולים מופעלים לפי הכללים שלך' : 'Completed sessions increment automatically; missed sessions follow your rules'}</div>
-                </div>
+                <span class="text-xs font-extrabold text-white font-mono">${isHe ? 'שיעורים:' : 'Lessons:'} ${ledger.lessonsTaught || 0}</span>
+                <span class="text-xs font-extrabold font-mono ${(ledger.balanceOwedCents || 0) > 0 ? 'text-amber-300' : 'text-emerald-300'}">${isHe ? 'יתרה:' : 'Owed:'} ${typeof formatMoneyCents === 'function' ? formatMoneyCents(ledger.balanceOwedCents || 0) : ('$0.00')}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${portalBadgeCls}">${escapeHtml(portalBadgeLabel)}</span>
               </div>
-              <div class="flex items-center gap-1.5 flex-wrap">
+              <div class="flex items-center gap-1.5 flex-wrap shrink-0">
                 <button type="button" id="btn-drawer-ai-recap" onclick="openSessionRecapModal('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/35 text-[11px] font-bold flex items-center gap-1 transition">
                   <i data-lucide="mic" class="w-3 h-3"></i>
                   <span>${isHe ? 'סיכום AI' : 'AI Recap'}</span>
                 </button>
                 <button type="button" id="btn-drawer-request-payment" onclick="openPaymentRequestModal('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 transition shadow-sm">
                   <i data-lucide="send" class="w-3 h-3"></i>
-                  <span>${isHe ? 'בקש תשלום' : 'Request Payment'}</span>
+                  <span>${isHe ? 'בקש תשלום' : 'Pay'}</span>
                 </button>
-                <button type="button" id="btn-drawer-record-paid" onclick="openPaymentRequestModal('${student.id}', 'record_paid')" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-bold transition">
-                  ${isHe ? 'סמן ששולם' : 'Record Paid'}
+                <button type="button" id="btn-drawer-billing-toggle" onclick="toggleStudentDrawerBillingDetails('${student.id}')" class="px-2 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-[11px] font-bold flex items-center gap-1 transition" title="${isHe ? 'הגדרות תשלום ותעריף' : 'Rate & Payment Details'}">
+                  <span class="hidden sm:inline">${isHe ? 'פירוט' : 'Details'}</span>
+                  <i data-lucide="${isBillingExpanded ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5"></i>
                 </button>
               </div>
             </div>
 
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
-                <div class="text-[10px] text-slate-400 font-semibold">${isHe ? 'שיעורים שנלמדו' : 'Lessons Taught'}</div>
-                <div class="text-base font-extrabold text-white font-mono">${ledger.lessonsTaught || 0}</div>
+            <div id="drawer-student-billing-details" class="${isBillingExpanded ? 'space-y-2.5 pt-2 border-t border-slate-800/75' : 'hidden space-y-2.5 pt-2 border-t border-slate-800/75'}">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs items-end">
+                <div class="p-2 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
+                  <label class="text-[10px] text-slate-400 font-semibold block">${isHe ? 'תעריף לשיעור ($)' : 'Rate ($/lesson)'}</label>
+                  <input id="drawer-student-rate-input" type="number" min="0" step="1" value="${escapeHtml(rateDollars)}" placeholder="e.g. 60" onchange="updateStudentBillingMeta('${student.id}', { lessonRateDollars: this.value })" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-emerald-400" />
+                </div>
+                <div class="p-2 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
+                  <label class="text-[10px] text-slate-400 font-semibold block">${isHe ? 'סוג פורטל' : 'Portal Type'}</label>
+                  <select id="drawer-student-learner-type" onchange="updateStudentBillingMeta('${student.id}', { learnerType: this.value })" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-indigo-400">
+                    <option value="child" ${learnerTypeVal === 'child' ? 'selected' : ''}>${isHe ? 'ילד + הורה משלם' : 'Child + Parent Pays'}</option>
+                    <option value="adult_student" ${learnerTypeVal === 'adult_student' ? 'selected' : ''}>${isHe ? 'תלמיד בוגר (משלם בעצמו)' : 'Adult Student (Self-Pay)'}</option>
+                  </select>
+                </div>
+                <button type="button" id="btn-drawer-record-paid" onclick="openPaymentRequestModal('${student.id}', 'record_paid')" class="w-full px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition">
+                  ${isHe ? 'סמן ששולם ישירות' : 'Record Paid Direct (0% Cut)'}
+                </button>
               </div>
-              <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
-                <div class="text-[10px] text-slate-400 font-semibold">${isHe ? 'יתרה לתשלום' : 'Balance Owed'}</div>
-                <div class="text-base font-extrabold font-mono ${(ledger.balanceOwedCents || 0) > 0 ? 'text-amber-300' : 'text-emerald-300'}">${typeof formatMoneyCents === 'function' ? formatMoneyCents(ledger.balanceOwedCents || 0) : ('$0.00')}</div>
-              </div>
-              <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
-                <label class="text-[10px] text-slate-400 font-semibold block">${isHe ? 'תעריף לשיעור ($)' : 'Rate ($/lesson)'}</label>
-                <input id="drawer-student-rate-input" type="number" min="0" step="1" value="${escapeHtml(rateDollars)}" placeholder="e.g. 60" onchange="updateStudentBillingMeta('${student.id}', { lessonRateDollars: this.value })" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-emerald-400" />
-              </div>
-              <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
-                <label class="text-[10px] text-slate-400 font-semibold block">${isHe ? 'סוג פורטל' : 'Portal Type'}</label>
-                <select id="drawer-student-learner-type" onchange="updateStudentBillingMeta('${student.id}', { learnerType: this.value })" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-indigo-400">
-                  <option value="child" ${learnerTypeVal === 'child' ? 'selected' : ''}>${isHe ? 'ילד + הורה משלם' : 'Child + Parent Pays'}</option>
-                  <option value="adult_student" ${learnerTypeVal === 'adult_student' ? 'selected' : ''}>${isHe ? 'תלמיד בוגר (משלם בעצמו)' : 'Adult Student (Self-Pay)'}</option>
-                </select>
-              </div>
-            </div>
 
-            ${openReqs.length > 0 ? `
-              <div class="space-y-1.5 pt-1 border-t border-slate-800/80">
-                ${openReqs.map(req => {
-                  const isPendingConfirm = req.status === 'pending_confirmation';
-                  return `
-                    <div class="p-2.5 rounded-xl ${isPendingConfirm ? 'bg-amber-500/15 border border-amber-400/45' : 'bg-slate-900/85 border border-slate-800'} flex items-center justify-between gap-2 flex-wrap text-xs">
-                      <div class="min-w-0 flex-1">
-                        <div class="font-bold ${isPendingConfirm ? 'text-amber-200' : 'text-slate-100'} flex items-center gap-2 flex-wrap">
-                          <span class="font-mono">${typeof formatMoneyCents === 'function' ? formatMoneyCents(req.amountCents || req.amount_cents || 0) : ''}</span>
-                          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isPendingConfirm ? 'bg-amber-500/25 text-amber-200' : 'bg-slate-800 text-slate-300'}">${isPendingConfirm ? (isHe ? 'ממתין לאישור קבלה' : 'Parent Reported Sent') : (isHe ? 'נשלח / פתוח' : 'Sent / Open')}</span>
-                          ${req.reportedMethod || req.reported_method ? `<span class="text-[11px] text-amber-300 font-semibold">(${escapeHtml(req.reportedMethod || req.reported_method)})</span>` : ''}
+              ${openReqs.length > 0 ? `
+                <div class="space-y-1.5">
+                  ${openReqs.map(req => {
+                    const isPendingConfirm = req.status === 'pending_confirmation';
+                    return `
+                      <div class="p-2.5 rounded-xl ${isPendingConfirm ? 'bg-amber-500/15 border border-amber-400/45' : 'bg-slate-900/85 border border-slate-800'} flex items-center justify-between gap-2 flex-wrap text-xs">
+                        <div class="min-w-0 flex-1">
+                          <div class="font-bold ${isPendingConfirm ? 'text-amber-200' : 'text-slate-100'} flex items-center gap-2 flex-wrap">
+                            <span class="font-mono">${typeof formatMoneyCents === 'function' ? formatMoneyCents(req.amountCents || req.amount_cents || 0) : ''}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isPendingConfirm ? 'bg-amber-500/25 text-amber-200' : 'bg-slate-800 text-slate-300'}">${isPendingConfirm ? (isHe ? 'ממתין לאישור קבלה' : 'Parent Reported Sent') : (isHe ? 'נשלח / פתוח' : 'Sent / Open')}</span>
+                            ${req.reportedMethod || req.reported_method ? `<span class="text-[11px] text-amber-300 font-semibold">(${escapeHtml(req.reportedMethod || req.reported_method)})</span>` : ''}
+                          </div>
+                          ${req.description ? `<div class="text-[11px] text-slate-400 truncate">${escapeHtml(req.description)}</div>` : ''}
                         </div>
-                        ${req.description ? `<div class="text-[11px] text-slate-400 truncate">${escapeHtml(req.description)}</div>` : ''}
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          ${isPendingConfirm ? `
+                            <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[11px] transition">
+                              ${isHe ? 'אשר קבלה ✓' : 'Confirm Received ✓'}
+                            </button>
+                            <button type="button" onclick="reopenLessonPaymentRequest('${req.id}', '${student.id}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold">
+                              ${isHe ? 'טרם התקבל' : 'Still Waiting'}
+                            </button>
+                          ` : `
+                            ${req.payToken || req.pay_token ? `<button type="button" onclick="copyPaymentRequestLink('${escapeHtml(req.payToken || req.pay_token)}')" class="px-2 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/35 text-[11px] font-bold">${isHe ? 'העתק קישור' : 'Copy Pay Link'}</button>` : ''}
+                            <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold">${isHe ? 'סמן שולם' : 'Mark Paid'}</button>
+                          `}
+                        </div>
                       </div>
-                      <div class="flex items-center gap-1.5 shrink-0">
-                        ${isPendingConfirm ? `
-                          <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[11px] transition">
-                            ${isHe ? 'אשר קבלה ✓' : 'Confirm Received ✓'}
-                          </button>
-                          <button type="button" onclick="reopenLessonPaymentRequest('${req.id}', '${student.id}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold">
-                            ${isHe ? 'טרם התקבל' : 'Still Waiting'}
-                          </button>
-                        ` : `
-                          ${req.payToken || req.pay_token ? `<button type="button" onclick="copyPaymentRequestLink('${escapeHtml(req.payToken || req.pay_token)}')" class="px-2 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/35 text-[11px] font-bold">${isHe ? 'העתק קישור' : 'Copy Pay Link'}</button>` : ''}
-                          <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold">${isHe ? 'סמן שולם' : 'Mark Paid'}</button>
-                        `}
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            ` : ''}
+                    `;
+                  }).join('')}
+                </div>
+              ` : ''}
+            </div>
           </div>
         `;
 
         const parentConnectCardHtml = `
-          <div id="drawer-parent-connect-card" class="px-4 py-3 rounded-2xl ${portalTabUnlocked ? 'bg-slate-950/65 border border-sky-500/25' : 'bg-sky-950/25 border border-sky-500/35'} flex items-center justify-between gap-3 flex-wrap">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="w-8 h-8 rounded-xl bg-sky-500/20 border border-sky-400/35 text-sky-300 flex items-center justify-center shrink-0">
-                <i data-lucide="user-plus" class="w-4 h-4"></i>
+          <div id="drawer-parent-connect-card" class="px-3 py-2.5 rounded-2xl ${portalTabUnlocked ? 'bg-slate-950/65 border border-sky-500/25' : 'bg-sky-950/25 border border-sky-500/35'} flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-7 h-7 rounded-xl bg-sky-500/20 border border-sky-400/35 text-sky-300 flex items-center justify-center shrink-0">
+                <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
               </span>
-              <div class="min-w-0">
-                <div class="text-[11px] font-bold text-sky-200 flex items-center gap-2 flex-wrap">
-                  <span>${isHe ? 'חיבור הורה לאזור המשפחה' : 'Parent / Guardian Connect'}</span>
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${portalBadgeCls}">${escapeHtml(portalBadgeLabel)}</span>
-                </div>
-                <div class="text-xs text-slate-300 flex items-center gap-2 flex-wrap mt-0.5">
-                  <span>${isHe ? 'קוד חיבור להורה:' : 'Parent Connect Code:'} <code id="drawer-parent-connect-code" class="px-2 py-0.5 rounded-md bg-slate-950 border border-sky-400/40 text-sky-300 font-mono font-bold tracking-wider">${escapeHtml(parentConnectCode)}</code></span>
-                </div>
-                ${!portalTabUnlocked ? `<div class="text-[11px] text-slate-400 mt-1">${isHe ? 'אזור התלמיד והשיעורים המשותפים ייפתחו אוטומטית לאחר שההורה יתחבר עם הקוד או קישור ההפעלה.' : 'Student Portal & Shared Notes unlock automatically once the parent connects with this code or activation link.'}</div>` : ''}
+              <div class="text-xs text-slate-300 flex items-center gap-1.5 flex-wrap min-w-0">
+                <span class="font-bold text-sky-200">${isHe ? 'קוד הורה:' : 'Parent Code:'}</span>
+                <code id="drawer-parent-connect-code" class="px-2 py-0.5 rounded-md bg-slate-950 border border-sky-400/40 text-sky-300 font-mono font-bold tracking-wider">${escapeHtml(parentConnectCode)}</code>
               </div>
             </div>
-            <div class="flex items-center gap-1.5 min-w-0 max-w-full w-full sm:w-auto flex-wrap">
-              <button type="button" id="btn-copy-parent-connect-code" onclick="copyParentConnectCode('${student.id}')" class="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-[11px] transition active:scale-95 flex items-center gap-1.5 shadow">
+            <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
+              <button type="button" id="btn-copy-parent-connect-code" onclick="copyParentConnectCode('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-[11px] transition active:scale-95 flex items-center gap-1 shadow">
                 <i data-lucide="copy" class="w-3 h-3"></i>
-                <span>${isHe ? 'העתק קוד הורה' : 'Copy Parent Code'}</span>
+                <span>${isHe ? 'העתק' : 'Copy'}</span>
               </button>
-              <button type="button" id="btn-drawer-activate-portal" onclick="openPortalActivationModal('${student.id}')" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35 font-bold text-[11px] transition active:scale-95 flex items-center gap-1.5">
+              <button type="button" id="btn-drawer-activate-portal" onclick="openPortalActivationModal('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35 font-bold text-[11px] transition active:scale-95 flex items-center gap-1">
                 <i data-lucide="link" class="w-3 h-3"></i>
-                <span>${isHe ? 'שלח הזמנת הפעלה' : 'Invite Parent Link'}</span>
+                <span>${isHe ? 'הזמנה' : 'Invite'}</span>
               </button>
-              <button type="button" id="btn-drawer-update-parent" onclick="openOutreachModal('${student.id}', 'parent', 'progress_summary')" class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/35 font-bold text-[11px] transition active:scale-95 flex items-center gap-1.5">
+              <button type="button" id="btn-drawer-update-parent" onclick="openOutreachModal('${student.id}', 'parent', 'progress_summary')" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/35 font-bold text-[11px] transition active:scale-95 flex items-center gap-1">
                 <i data-lucide="heart-handshake" class="w-3 h-3"></i>
-                <span>${isHe ? 'עדכון להורה' : 'Parent Summary'}</span>
+                <span>${isHe ? 'עדכון להורה' : 'Parent'}</span>
               </button>
             </div>
           </div>
         `;
 
         const portalAccessCardHtml = portalTabUnlocked ? `
-          <div id="drawer-student-portal-access-card" class="px-4 py-3 rounded-2xl bg-indigo-950/35 border border-indigo-500/35 flex items-center justify-between gap-3 flex-wrap">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="w-8 h-8 rounded-xl bg-indigo-500/20 border border-indigo-400/35 text-indigo-300 flex items-center justify-center shrink-0">
-                <i data-lucide="key-round" class="w-4 h-4"></i>
+          <div id="drawer-student-portal-access-card" class="px-3.5 py-2.5 rounded-2xl bg-indigo-950/35 border border-indigo-500/35 flex items-center justify-between gap-2.5 flex-wrap">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-7 h-7 rounded-xl bg-indigo-500/20 border border-indigo-400/35 text-indigo-300 flex items-center justify-center shrink-0">
+                <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
               </span>
-              <div class="min-w-0">
-                <div class="text-[11px] font-bold text-indigo-200 flex items-center gap-2 flex-wrap">
-                  <span>${isHe ? 'גישת תלמיד לאזור האישי' : 'Student Portal Access'}</span>
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${portalBadgeCls}">${escapeHtml(portalBadgeLabel)}</span>
-                </div>
-                <div class="text-xs text-slate-300 flex items-center gap-2 flex-wrap">
-                  <span>${isHe ? 'שם מדויק:' : 'Name:'} <strong class="text-white">${escapeHtml(student.name)}</strong></span>
-                  <span>•</span>
-                  <span>${isHe ? 'קוד:' : 'Code:'} <code id="drawer-student-access-code" class="px-2 py-0.5 rounded-md bg-slate-950 border border-indigo-400/40 text-amber-300 font-mono font-bold tracking-wider">${escapeHtml(portalCode)}</code></span>
-                </div>
+              <div class="min-w-0 text-xs text-slate-300 flex items-center gap-2 flex-wrap">
+                <span class="font-bold text-white truncate">${escapeHtml(student.name)}</span>
+                <code id="drawer-student-access-code" class="px-2 py-0.5 rounded-md bg-slate-950 border border-indigo-400/40 text-amber-300 font-mono font-bold tracking-wider">${escapeHtml(portalCode)}</code>
               </div>
             </div>
-            <div class="flex items-center gap-1.5 min-w-0 max-w-full w-full sm:w-auto flex-wrap">
-              <button type="button" id="btn-drawer-activate-portal" onclick="openPortalActivationModal('${student.id}')" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35 font-bold text-[11px] transition active:scale-95 flex items-center gap-1.5">
-                <i data-lucide="user-check" class="w-3 h-3"></i>
-                <span>${isHe ? 'הפעל גישת משפחה' : 'Activate Portal'}</span>
-              </button>
-              <button type="button" id="btn-drawer-remind-student" onclick="openOutreachModal('${student.id}', 'student', 'practice_nudge')" class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 font-bold text-[11px] transition active:scale-95 flex items-center gap-1.5">
-                <i data-lucide="bell-ring" class="w-3 h-3"></i>
-                <span>${isHe ? 'תזכורת לתלמיד' : 'Remind Student'}</span>
-              </button>
-              <button type="button" id="btn-drawer-update-parent" onclick="openOutreachModal('${student.id}', 'parent', 'progress_summary')" class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/35 font-bold text-[11px] transition active:scale-95 flex items-center gap-1.5">
-                <i data-lucide="heart-handshake" class="w-3 h-3"></i>
-                <span>${isHe ? 'עדכון להורה' : 'Parent Summary'}</span>
-              </button>
-              <button type="button" id="btn-preview-student-portal" onclick="openStudentViewPreviewModal('${student.id}')" class="px-3 py-1.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 text-teal-200 border border-teal-500/35 font-bold text-[11px] transition active:scale-95 flex items-center gap-1.5">
-                <i data-lucide="eye" class="w-3 h-3"></i>
-                <span>${isHe ? 'תצוגת תלמיד' : 'Student View'}</span>
-              </button>
-              <button type="button" id="btn-copy-student-invite" onclick="copyStudentPortalInvite('${student.id}')" class="px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-bold text-[11px] transition active:scale-95 flex items-center gap-1.5 shadow">
+            <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
+              <button type="button" id="btn-copy-student-invite" onclick="copyStudentPortalInvite('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-bold text-[11px] transition active:scale-95 flex items-center gap-1 shadow">
                 <i data-lucide="copy" class="w-3 h-3"></i>
-                <span>${isHe ? 'העתק קישור וקוד' : 'Copy Link & Code'}</span>
+                <span>${isHe ? 'העתק קוד' : 'Copy Link'}</span>
+              </button>
+              <button type="button" id="btn-preview-student-portal" onclick="openStudentViewPreviewModal('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 text-teal-200 border border-teal-500/35 font-bold text-[11px] transition active:scale-95 flex items-center gap-1">
+                <i data-lucide="eye" class="w-3 h-3"></i>
+                <span>${isHe ? 'תצוגה' : 'Preview'}</span>
+              </button>
+              <button type="button" id="btn-drawer-remind-student" onclick="openOutreachModal('${student.id}', 'student', 'practice_nudge')" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 font-bold text-[11px] transition active:scale-95 flex items-center gap-1">
+                <i data-lucide="bell-ring" class="w-3 h-3"></i>
+                <span>${isHe ? 'תזכורת' : 'Remind'}</span>
               </button>
               <button type="button" id="btn-regen-student-code" onclick="regenerateStudentAccessCode('${student.id}')" class="p-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-amber-300 border border-slate-700 transition" title="${isHe ? 'צור קוד חדש' : 'Regenerate Code'}">
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
@@ -30424,18 +30400,18 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           <!-- TAB 1: PROGRESS & PRIVATE TUTOR NOTES (Divided into 3 Clean Clickable Sections) -->
           <div id="student-profile-panel-progress" class="${activeProfileTab === 'progress' ? 'space-y-4' : 'hidden space-y-4'}">
             ${parentConnectCardHtml}
-            <div id="drawer-progress-subtabs-bar" class="grid grid-cols-3 gap-2">
-              <button type="button" id="btn-drawer-progress-sub-continuity" onclick="switchStudentDrawerProgressSubTab('${student.id}', 'continuity')" class="p-2.5 rounded-2xl border text-left rtl:text-right transition flex items-center gap-2 ${activeProgressSubTab === 'continuity' ? 'bg-indigo-500/20 border-indigo-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
+            <div id="drawer-progress-subtabs-bar" class="grid grid-cols-3 gap-1.5 sm:gap-2">
+              <button type="button" id="btn-drawer-progress-sub-continuity" onclick="switchStudentDrawerProgressSubTab('${student.id}', 'continuity')" class="py-2 px-1.5 sm:p-2.5 rounded-2xl border text-center sm:text-left rtl:sm:text-right transition flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 ${activeProgressSubTab === 'continuity' ? 'bg-indigo-500/20 border-indigo-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
                 <i data-lucide="compass" class="w-4 h-4 text-amber-400 shrink-0"></i>
-                <span class="text-xs font-bold truncate">${isHe ? 'רצף הוראה' : 'Teaching Continuity'}</span>
+                <span class="text-[11px] sm:text-xs font-bold leading-tight"><span class="sm:hidden">${isHe ? 'רצף' : 'Continuity'}</span><span class="hidden sm:inline">${isHe ? 'רצף הוראה' : 'Teaching Continuity'}</span></span>
               </button>
-              <button type="button" id="btn-drawer-progress-sub-courses" onclick="switchStudentDrawerProgressSubTab('${student.id}', 'courses')" class="p-2.5 rounded-2xl border text-left rtl:text-right transition flex items-center gap-2 ${activeProgressSubTab === 'courses' ? 'bg-amber-500/20 border-amber-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
+              <button type="button" id="btn-drawer-progress-sub-courses" onclick="switchStudentDrawerProgressSubTab('${student.id}', 'courses')" class="py-2 px-1.5 sm:p-2.5 rounded-2xl border text-center sm:text-left rtl:sm:text-right transition flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 ${activeProgressSubTab === 'courses' ? 'bg-amber-500/20 border-amber-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
                 <i data-lucide="layers" class="w-4 h-4 text-amber-400 shrink-0"></i>
-                <span class="text-xs font-bold truncate">${isHe ? 'קורסים' : 'Enrolled Courses'}</span>
+                <span class="text-[11px] sm:text-xs font-bold leading-tight"><span class="sm:hidden">${isHe ? 'קורסים' : 'Courses'}</span><span class="hidden sm:inline">${isHe ? 'קורסים' : 'Enrolled Courses'}</span></span>
               </button>
-              <button type="button" id="btn-drawer-progress-sub-notes" onclick="switchStudentDrawerProgressSubTab('${student.id}', 'notes')" class="p-2.5 rounded-2xl border text-left rtl:text-right transition flex items-center gap-2 ${activeProgressSubTab === 'notes' ? 'bg-emerald-500/20 border-emerald-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
+              <button type="button" id="btn-drawer-progress-sub-notes" onclick="switchStudentDrawerProgressSubTab('${student.id}', 'notes')" class="py-2 px-1.5 sm:p-2.5 rounded-2xl border text-center sm:text-left rtl:sm:text-right transition flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 ${activeProgressSubTab === 'notes' ? 'bg-emerald-500/20 border-emerald-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
                 <i data-lucide="file-text" class="w-4 h-4 text-emerald-400 shrink-0"></i>
-                <span class="text-xs font-bold truncate">${isHe ? 'הערות המורה' : 'Teacher Notes'}</span>
+                <span class="text-[11px] sm:text-xs font-bold leading-tight"><span class="sm:hidden">${isHe ? 'הערות' : 'Notes'}</span><span class="hidden sm:inline">${isHe ? 'הערות המורה' : 'Teacher Notes'}</span></span>
               </button>
             </div>
 
@@ -30495,18 +30471,18 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
             <div id="student-profile-panel-portal" class="${activeProfileTab === 'portal' ? 'space-y-4' : 'hidden space-y-4'}">
               ${portalAccessCardHtml}
 
-              <div id="drawer-portal-subtabs-bar" class="grid grid-cols-3 gap-2">
-                <button type="button" id="btn-drawer-portal-sub-homework" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'homework')" class="p-2.5 rounded-2xl border text-left rtl:text-right transition flex items-center gap-2 ${activePortalSubTab === 'homework' ? 'bg-amber-500/20 border-amber-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
+              <div id="drawer-portal-subtabs-bar" class="grid grid-cols-3 gap-1.5 sm:gap-2">
+                <button type="button" id="btn-drawer-portal-sub-homework" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'homework')" class="py-2 px-1.5 sm:p-2.5 rounded-2xl border text-center sm:text-left rtl:sm:text-right transition flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 ${activePortalSubTab === 'homework' ? 'bg-amber-500/20 border-amber-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
                   <i data-lucide="clipboard-list" class="w-4 h-4 text-amber-400 shrink-0"></i>
-                  <span class="text-xs font-bold truncate">${isHe ? 'שיעורי בית' : 'Homework'}</span>
+                  <span class="text-[11px] sm:text-xs font-bold leading-tight">${isHe ? 'שיעורי בית' : 'Homework'}</span>
                 </button>
-                <button type="button" id="btn-drawer-portal-sub-goals" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'goals')" class="p-2.5 rounded-2xl border text-left rtl:text-right transition flex items-center gap-2 ${activePortalSubTab === 'goals' ? 'bg-emerald-500/20 border-emerald-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
+                <button type="button" id="btn-drawer-portal-sub-goals" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'goals')" class="py-2 px-1.5 sm:p-2.5 rounded-2xl border text-center sm:text-left rtl:sm:text-right transition flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 ${activePortalSubTab === 'goals' ? 'bg-emerald-500/20 border-emerald-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
                   <i data-lucide="check-square" class="w-4 h-4 text-emerald-400 shrink-0"></i>
-                  <span class="text-xs font-bold truncate">${isHe ? 'יעדים אישיים' : 'Custom Student Goals'}</span>
+                  <span class="text-[11px] sm:text-xs font-bold leading-tight"><span class="sm:hidden">${isHe ? 'יעדים' : 'Goals'}</span><span class="hidden sm:inline">${isHe ? 'יעדים אישיים' : 'Custom Student Goals'}</span></span>
                 </button>
-                <button type="button" id="btn-drawer-portal-sub-shared_notes" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'shared_notes')" class="p-2.5 rounded-2xl border text-left rtl:text-right transition flex items-center gap-2 ${activePortalSubTab === 'shared_notes' ? 'bg-indigo-500/20 border-indigo-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
+                <button type="button" id="btn-drawer-portal-sub-shared_notes" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'shared_notes')" class="py-2 px-1.5 sm:p-2.5 rounded-2xl border text-center sm:text-left rtl:sm:text-right transition flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 ${activePortalSubTab === 'shared_notes' ? 'bg-indigo-500/20 border-indigo-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
                   <i data-lucide="message-square-text" class="w-4 h-4 text-indigo-400 shrink-0"></i>
-                  <span class="text-xs font-bold truncate">${isHe ? 'הערות לתלמיד' : 'Shared Notes with Student'}</span>
+                  <span class="text-[11px] sm:text-xs font-bold leading-tight"><span class="sm:hidden">${isHe ? 'משותף' : 'Shared'}</span><span class="hidden sm:inline">${isHe ? 'הערות לתלמיד' : 'Shared Notes with Student'}</span></span>
                 </button>
               </div>
 
@@ -30543,6 +30519,13 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
     var studentProfileTabMap = {};
     var drawerProgressSubTabMap = {};
     var drawerPortalSubTabMap = {};
+    var drawerBillingExpandedMap = {};
+
+    function toggleStudentDrawerBillingDetails(studentId) {
+      if (!studentId) return;
+      drawerBillingExpandedMap[studentId] = !drawerBillingExpandedMap[studentId];
+      renderStudentDrawer(studentId, true);
+    }
 
     function switchStudentProfileTab(studentId, tabName) {
       if (!studentId) return;
@@ -36038,13 +36021,13 @@ Guidelines:
       const activeSchoolId = typeof getActiveSchoolId === 'function' ? getActiveSchoolId() : 'school_main_academy';
       const enabledLines = [];
       if (st.capabilities.afterClass) {
-        enabledLines.push('1. END OF CLASS STUDENT UPDATES: Call GET /api/external-agent?action=overview to inspect today\'s classes, existing students, and read-only course lesson titles. After class, call POST /api/external-agent with { "action": "log_after_class_update", "studentNameOrId": "...", "lastTaught": "...", "nextToTeach": "...", "homeworkTask": "...", "appendNote": "...", "markTodayCompleted": true }. Automatically deduce the next sequential lesson from courseOutlines when not explicitly stated.');
+        enabledLines.push('1. END OF CLASS STUDENT UPDATES & MISSED-SESSION HANDLING: Call GET /api/external-agent?action=overview to inspect today\'s classes, existing students, and read-only course lesson titles. After class:\n   - If the lesson took place: call POST /api/external-agent with { "action": "log_after_class_update", "studentNameOrId": "...", "sessionOutcome": "completed", "lastTaught": "...", "nextToTeach": "...", "homeworkTask": "...", "appendNote": "...", "markTodayCompleted": true }. Deduce the next sequential lesson from courseOutlines when not explicitly stated.\n   - If the tutor says there was NO session, the lesson was canceled, late canceled, or a student no-show: DO NOT mark it completed and DO NOT overwrite lastTaught. Call POST /api/external-agent with { "action": "log_after_class_update", "studentNameOrId": "...", "sessionOutcome": "canceled" | "late_canceled" | "no_show", "cancelReason": "...", "date": "YYYY-MM-DD", "appendNote": "..." } so Lessons Taught and unpaid balances update accurately per the tutor\'s rules.');
       }
       if (st.capabilities.schedule) {
-        enabledLines.push('2. CALENDAR & SCHEDULE: Call POST /api/external-agent with { "action": "schedule_lesson", "studentNameOrId": "...", "date": "YYYY-MM-DD", "timeSlot": "4:30 PM", "topic": "..." } to book a class, or { "action": "cancel_lesson", "studentNameOrId": "...", "date": "YYYY-MM-DD" } to cancel a class on an existing student.');
+        enabledLines.push('2. CALENDAR & SCHEDULE: Call POST /api/external-agent with { "action": "schedule_lesson", "studentNameOrId": "...", "date": "YYYY-MM-DD", "timeSlot": "4:30 PM", "topic": "..." } to book a class, or { "action": "cancel_lesson", "studentNameOrId": "...", "date": "YYYY-MM-DD" } to remove/cancel a scheduled slot on an existing student.');
       }
       if (st.capabilities.appGuide) {
-        enabledLines.push('3. TUTORPILOT APP HELP: Call GET /api/external-agent?action=guide (or POST { "action": "get_app_guide" }) whenever the user asks how TutorPilot works so your answers match the exact live interface.');
+        enabledLines.push('3. TUTORPILOT APP HELP: Call GET /api/external-agent?action=guide (or POST { "action": "get_app_guide" }) whenever the user asks how TutorPilot works (sessions, balances, 0%-cut payments, Parent Connect Codes PAR-XXXXXX, Student Portal locking/unlocking, or Settings).');
       }
 
       el.value = `TUTORPILOT UNIVERSAL EXTERNAL AI AGENT INSTRUCTIONS
@@ -36059,10 +36042,13 @@ CONNECTION DETAILS:
 DECLARED CAPABILITIES (STRICT SERVER ALLOWLIST):
 ${enabledLines.length > 0 ? enabledLines.join('\n') : '(All capabilities are currently disabled in TutorPilot Settings.)'}
 
-STRICT BOUNDARIES (ENFORCED BY SERVER):
-• You can ONLY perform the declared actions above.
-• You CANNOT delete students, create new students, edit or delete courses/lessons, read private guardian contact or billing info, or change account settings.
-• After every update, reply with a concise summary showing Student Name, Last Taught, Next to Teach, and Schedule changes (if any).`;
+WORKFLOW RULES & SAFETY BOUNDARIES (ENFORCED BY SERVER):
+• Always inspect overview before mutating so names match existing students accurately.
+• Distinguish completed vs canceled/late_canceled/no_show accurately (only completed increments Lessons Taught; missed sessions follow the tutor's configured cancellation/no-show policy and do not share false homework).
+• Student Portal Tab 2 stays locked/hidden until the Parent or Adult Student connects using their PAR-XXXXXX Parent Connect Code or activation link (unless Tutor has Free Student Portals grant).
+• You CANNOT delete students, create new students, edit or delete courses/lessons, read private guardian contact or payment PII, or change account settings.
+• If the API returns HTTP 402 SUBSCRIPTION_READ_ONLY, inform the tutor that their workspace is in Read-Only Mode and link them to Settings -> Tutor Plan to reactivate.
+• After every update, reply concisely with Student Name, Session Outcome (completed / canceled / late_canceled / no_show), Last Taught, Next to Teach, and Schedule changes.`;
     }
 
     function populateBase44PromptTextarea() { populateExternalAiGuideTextarea(); }

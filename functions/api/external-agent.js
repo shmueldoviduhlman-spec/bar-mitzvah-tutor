@@ -186,14 +186,16 @@ function findScopedStudent(rows, query) {
 
 function buildTutorPilotAppGuide(topic) {
   const sections = {
-    overview: 'TutorPilot is a tutoring workspace with 4 main tabs (Courses, Students, Schedule, My Agent) plus a live Today\'s Overview directly under Workspace in the sidebar.',
+    overview: 'TutorPilot is a tutoring workspace with 4 main tabs (Courses, Students, Schedule, My Agent) plus Today\'s Overview in the sidebar, plus separate Parent/Adult Family Dashboard and Child Student Portal logins.',
     navigation: 'On desktop, click the circular parchment scroll logo at top-left to roll up or unroll the sidebar. On both desktop and mobile, native Back button and swipe-back gestures step back cleanly across tabs, courses, lessons, schedule dates, student drawers, and Settings sub-sections.',
-    courses: 'Open Courses to view visual course cards. Click any course to see a numbered vertical lesson list, add a lesson (+ New Lesson), or click Edit Course with AI (which also contains the double-confirmed Delete Course action). Click any lesson to read it cleanly or click Edit with AI.',
-    students: 'Open Students to browse your roster. Click any student to open their 2-tab profile: Tab 1 (Progress & Tutor Notes) shows Teaching Continuity (Last Taught & Next to Teach), course checklists, and private tutor notes; Tab 2 (Student Portal & Shared) manages the Student Portal invite code, homework, goals, and shared notes.',
-    schedule: 'Open Schedule for a full-width Month or Week calendar. Click any date to enter that date\'s clean view showing scheduled students and times, then click any student to inspect or edit what to teach him, mark attendance, or jump to AI After Class.',
+    courses: 'Open Courses to view visual course cards. Click any course to see a numbered vertical lesson list, add a lesson (+ New Lesson), or click Edit Course with AI (including Archive and double-confirmed Delete Course). Click any lesson to read it cleanly or click Edit with AI.',
+    students: 'Open Students to browse your roster. Click any student to open their profile: Tab 1 (Progress & Tutor Notes) holds Lessons/Balance ledger, Parent Connect Code (PAR-XXXXXX), Teaching Continuity (Last Taught & Next to Teach), Enrolled Courses, and Teacher Notes. Tab 2 (Student Portal & Shared) stays hidden/locked until the Parent or Adult Student connects and activates their subscription (or Super Admin grants Free Student Portals), at which point the Student Access Code, Student View, Homework, Custom Goals, and Shared Notes unlock.',
+    schedule: 'Open Schedule for a full-width Month or Week calendar (recurring weekly slots track per-date statuses cleanly via dateStatuses). Click any date to enter that date\'s view to see scheduled students and times, log AI Recap, or mark sessions completed, canceled, late canceled, or no-show.',
+    sessions_and_recaps: 'At the end of a class, tutors can submit a voice or text recap via My Agent or the Student Drawer AI Recap modal. If the tutor says there was no session, canceled, or no-show, set sessionOutcome ("canceled", "late_canceled", or "no_show") and optional cancelReason instead of completed so Lessons Taught counts only completed classes and balances follow the tutor\'s billing policy.',
+    billing_and_portals: 'Lessons Taught and Balance Owed update automatically from completed sessions (and billable missed-session rules if enabled in Tutor Billing Settings). Parents/Adult Students pay $5/mo per active student after a 7-day trial, connect using their PAR-XXXXXX Parent Connect Code or activation link, and settle tutor lessons with 0% TutorPilot commission (card via Stripe Connect or P2P Zelle/Venmo/Cash 2-step confirmation). Tutors get a 35-day trial then $15/mo (waived at >=5 active paying students with $1/student monthly share). Lapsed accounts enter Read-Only Mode while preserving all history.',
     today_overview: 'Today\'s Overview sits right under Workspace in the sidebar and lists today\'s scheduled students, their class times, and what you need to teach each student next.',
-    my_agent: 'Open My Agent to speak or type after any class what you taught today, schedule or cancel lessons, or ask how TutorPilot works.',
-    settings: 'Click your circular profile avatar at top-right of the sidebar to open Settings, where you can switch Warm Daylight vs Dark Mode, switch English vs Hebrew, toggle Hebrew Dates in the Schedule header and day grid, manage School & Team Workspace, AI API Keys, and Connect External AI.'
+    my_agent: 'Open My Agent to speak or type after any class what you taught today, log canceled or no-show sessions accurately, schedule or cancel lessons, or ask how TutorPilot works.',
+    settings: 'Click your circular profile avatar at top-right of the sidebar to open Settings, where you can switch Warm Daylight vs Dark Mode, switch English vs Hebrew, open Tutor Plan & 0%-Cut Payouts Settings, manage School & Team Workspace, AI API Keys, Install App to Home Screen, and Connect External AI.'
   };
   const key = String(topic || '').trim().toLowerCase();
   return {
@@ -201,7 +203,7 @@ function buildTutorPilotAppGuide(topic) {
     requestedTopic: key || 'all',
     guide: sections,
     declaredExternalCapabilities: [
-      '1. End of Class Student Updates (get_overview, log_after_class_update)',
+      '1. End of Class Student Updates & Missed-Session Recaps (get_overview, log_after_class_update with sessionOutcome: completed|canceled|late_canceled|no_show)',
       '2. Calendar & Schedule Management (schedule_lesson, cancel_lesson)',
       '3. TutorPilot Website Help Guide (get_app_guide)'
     ]

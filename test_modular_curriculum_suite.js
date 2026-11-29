@@ -7566,6 +7566,81 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.currentUser = prevUser75;
   sandbox.APP_STATE.activeStudentDrawerId = prevDrawerId75;
 
+  // =========================================================================
+  // GATE 76: External AI M142/M143 Prompt & Guide + Mobile Drawer/Portal Cleanup
+  // =========================================================================
+  console.log('\n[GATE 76] Checking updated Base44/External AI prompt, guide endpoint & mobile Student cleanup...');
+  sandbox.populateExternalAiGuideTextarea();
+  const extGuide76 = getOrCreateElem('external-ai-prompt-textarea').value;
+  assert(
+    extGuide76.includes('sessionOutcome') &&
+    extGuide76.includes('no_show') &&
+    extGuide76.includes('canceled') &&
+    extGuide76.includes('PAR-XXXXXX') &&
+    extGuide76.includes('SUBSCRIPTION_READ_ONLY'),
+    'populateExternalAiGuideTextarea includes M142 missed-session handling, balances, and M143 Parent Connect Code rules'
+  );
+
+  const extAgentSrc76 = fs.readFileSync(path.join(__dirname, 'functions/api/external-agent.js'), 'utf8');
+  assert(
+    !extAgentSrc76.includes('import ') &&
+    extAgentSrc76.includes('sessions_and_recaps') &&
+    extAgentSrc76.includes('billing_and_portals') &&
+    extAgentSrc76.includes('PAR-XXXXXX'),
+    'external-agent.js stays import-free for VM compatibility and documents sessions_and_recaps & billing_and_portals in guide'
+  );
+
+  // Collapsible compact Student Drawer billing strip check
+  const prevStudents76 = sandbox.APP_STATE.students;
+  const prevDrawer76 = sandbox.APP_STATE.activeStudentDrawerId;
+  const compactStu76 = {
+    id: 'stu_compact_76',
+    name: 'Compact Learner',
+    subject: 'Parsha',
+    portalStatus: 'trialing',
+    portalUnlocked: true,
+    parentConnectCode: 'PAR-COMP76',
+    studentAccessCode: 'C76XYZ',
+    skills: sandbox.getDefaultStudentSkills(),
+    schedule: [],
+    sharedNotes: [],
+    ledger: { lessonRateCents: 6000, lessonsTaught: 2, balanceOwedCents: 0, openRequests: [] }
+  };
+  sandbox.APP_STATE.students = [compactStu76];
+  sandbox.APP_STATE.activeStudentDrawerId = compactStu76.id;
+  sandbox.drawerBillingExpandedMap[compactStu76.id] = false;
+  sandbox.renderStudentDrawer(compactStu76.id, true);
+  const collapsedHtml76 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    collapsedHtml76.includes('id="btn-drawer-billing-toggle"') &&
+    collapsedHtml76.includes('id="drawer-student-billing-details" class="hidden space-y-2.5'),
+    'Student Drawer billing strip starts compactly collapsed when there are no open payment requests'
+  );
+  sandbox.toggleStudentDrawerBillingDetails(compactStu76.id);
+  const expandedHtml76 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    expandedHtml76.includes('id="drawer-student-billing-details" class="space-y-2.5'),
+    'toggleStudentDrawerBillingDetails reveals Rate, Portal Type, and Direct Payment controls on tap'
+  );
+
+  // Horizontal compact mobile Student Portal tabs bar check (Child 3-up, Adult 2x2 / 4-up)
+  sandbox.APP_STATE.studentPortalMode = true;
+  sandbox.APP_STATE.studentPortalStudent = { ...compactStu76, isUnifiedAdultStudent: false };
+  sandbox.renderStudentPortalView();
+  const childPortal76 = getOrCreateElem('view-student-portal').innerHTML;
+  sandbox.APP_STATE.studentPortalStudent = { ...compactStu76, learnerType: 'adult_student', isUnifiedAdultStudent: true };
+  sandbox.renderStudentPortalView();
+  const adultPortal76 = getOrCreateElem('view-student-portal').innerHTML;
+  assert(
+    childPortal76.includes('id="student-portal-tabs-bar" class="grid grid-cols-3') &&
+    adultPortal76.includes('id="student-portal-tabs-bar" class="grid grid-cols-2 sm:grid-cols-4'),
+    'Student Portal renders compact horizontal 3-column mobile strip for children and 2x2/4-col strip for adults'
+  );
+
+  sandbox.APP_STATE.studentPortalMode = false;
+  sandbox.APP_STATE.students = prevStudents76;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer76;
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);
