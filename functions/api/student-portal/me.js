@@ -37,11 +37,12 @@ export async function onRequestGet(context) {
     return jsonResponse({ error: 'Student record not found' }, 404, request, env);
   }
 
-  const [subRow, sessRes] = await Promise.all([
+  const [subRow, sessRes, ownerRow] = await Promise.all([
     env.DB.prepare('SELECT * FROM student_subscriptions WHERE student_id = ?').bind(row.id).first().catch(() => null),
-    env.DB.prepare('SELECT id, session_date, start_time, topic, status, recap_summary, homework_assigned FROM calendar_sessions WHERE student_id = ? ORDER BY session_date DESC LIMIT 15').bind(row.id).all().catch(() => ({ results: [] }))
+    env.DB.prepare('SELECT id, session_date, start_time, topic, status, recap_summary, homework_assigned FROM calendar_sessions WHERE student_id = ? ORDER BY session_date DESC LIMIT 15').bind(row.id).all().catch(() => ({ results: [] })),
+    env.DB.prepare('SELECT id, free_student_portals FROM users WHERE id = ?').bind(row.owner_user_id).first().catch(() => null)
   ]);
-  const portalAccess = evaluateStudentPortalAccess(subRow, row);
+  const portalAccess = evaluateStudentPortalAccess(subRow, row, ownerRow);
 
   return jsonResponse({
     ok: true,

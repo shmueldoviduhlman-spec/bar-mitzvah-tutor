@@ -115,9 +115,11 @@ export async function onRequestPost(context) {
   }
 
   await ensureM142Schema(env.DB);
-  const subRow = await env.DB.prepare('SELECT * FROM student_subscriptions WHERE student_id = ?')
-    .bind(matchRow.id).first().catch(() => null);
-  const portalAccess = evaluateStudentPortalAccess(subRow, matchRow);
+  const [subRow, ownerRow] = await Promise.all([
+    env.DB.prepare('SELECT * FROM student_subscriptions WHERE student_id = ?').bind(matchRow.id).first().catch(() => null),
+    env.DB.prepare('SELECT id, free_student_portals FROM users WHERE id = ?').bind(matchRow.owner_user_id).first().catch(() => null)
+  ]);
+  const portalAccess = evaluateStudentPortalAccess(subRow, matchRow, ownerRow);
   if (!portalAccess.canLogin) {
     return jsonResponse({
       error: 'Your Student Portal is not activated yet. Ask your parent or tutor to activate your 7-day free trial first.',

@@ -320,7 +320,11 @@ export async function ensureM142Schema(db) {
       `ALTER TABLE students ADD COLUMN custom_billing_policy_json TEXT NOT NULL DEFAULT '{}'`,
       `ALTER TABLE students ADD COLUMN opening_lessons_taught INTEGER NOT NULL DEFAULT 0`,
       `ALTER TABLE students ADD COLUMN opening_balance_cents INTEGER NOT NULL DEFAULT 0`,
-      `ALTER TABLE students ADD COLUMN activation_invite_token TEXT DEFAULT ''`
+      `ALTER TABLE students ADD COLUMN activation_invite_token TEXT DEFAULT ''`,
+      `ALTER TABLE users ADD COLUMN free_student_portals INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE user_invites ADD COLUMN free_student_portals INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE students ADD COLUMN parent_connect_code TEXT DEFAULT ''`,
+      `CREATE INDEX IF NOT EXISTS idx_students_parent_connect_code ON students(parent_connect_code)`
     ];
     for (const sql of ddlStatements) {
       try { await db.prepare(sql).run(); } catch (_) {}

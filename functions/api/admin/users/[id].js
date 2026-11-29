@@ -45,6 +45,7 @@ export async function onRequestPatch(context) {
   let nextAiDailyLimit = target.ai_daily_limit;
   let nextAiProLimit = target.ai_pro_daily_limit;
   let nextAiFallback = target.ai_allow_platform_fallback;
+  let nextFreePortals = target.free_student_portals ? 1 : 0;
   let nextAdminNotes = target.admin_notes || '';
   let nextFullName = target.full_name;
   let nextOrganization = target.organization;
@@ -125,6 +126,19 @@ export async function onRequestPatch(context) {
     nextAiFallback = body.aiAllowPlatformFallback ? 1 : 0;
     auditDetails.aiAllowPlatformFallback = !!nextAiFallback;
   }
+  if (body.freeStudentPortals !== undefined) {
+    nextFreePortals = body.freeStudentPortals ? 1 : 0;
+    auditDetails.freeStudentPortals = !!nextFreePortals;
+  }
+  if (body.grantFullFreeAccess === true) {
+    nextSubStatus = 'lifetime';
+    nextTrialDays = 9999;
+    nextTrialEndsAt = '';
+    nextFreePortals = 1;
+    auditDetails.grantFullFreeAccess = true;
+    auditDetails.subscriptionStatus = 'lifetime';
+    auditDetails.freeStudentPortals = true;
+  }
   if (body.adminNotes !== undefined) {
     nextAdminNotes = String(body.adminNotes || '');
     auditDetails.adminNotesUpdated = true;
@@ -141,18 +155,23 @@ export async function onRequestPatch(context) {
        full_name = ?, organization = ?, role = ?, account_status = ?, suspended_reason = ?,
        subscription_status = ?, trial_days = ?, trial_ends_at = ?,
        ai_enabled = ?, ai_tier_access = ?, ai_daily_limit = ?, ai_pro_daily_limit = ?,
-       ai_allow_platform_fallback = ?, admin_notes = ?, updated_at = ?
+       ai_allow_platform_fallback = ?, free_student_portals = ?, admin_notes = ?, updated_at = ?
      WHERE id = ?`
   ).bind(
     nextFullName, nextOrganization, nextRole, nextAccountStatus, nextSuspendedReason,
     nextSubStatus, nextTrialDays, nextTrialEndsAt,
     nextAiEnabled, nextAiTier, nextAiDailyLimit, nextAiProLimit,
-    nextAiFallback, nextAdminNotes, nowIso, target.id
+    nextAiFallback, nextFreePortals, nextAdminNotes, nowIso, target.id
   ).run();
 
   await logAdminAudit(db, auth.user, target, 'update_user', auditDetails);
 
-  return jsonResponse({ ok: true, userId: target.id, updated: auditDetails }, 200, request, env);
+  return jsonResponse({
+    ok: true,
+    userId: target.id,
+    freeStudentPortals: Boolean(nextFreePortals),
+    updated: auditDetails
+  }, 200, request, env);
 }
 
 export async function onRequestDelete(context) {

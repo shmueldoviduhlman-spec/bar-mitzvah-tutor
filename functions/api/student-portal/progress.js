@@ -53,8 +53,11 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Student record not found' }, 404, request, env);
   }
 
-  const subRow = await env.DB.prepare('SELECT * FROM student_subscriptions WHERE student_id = ?').bind(row.id).first().catch(() => null);
-  const access = evaluateStudentPortalAccess(subRow, row);
+  const [subRow, ownerRow] = await Promise.all([
+    env.DB.prepare('SELECT * FROM student_subscriptions WHERE student_id = ?').bind(row.id).first().catch(() => null),
+    env.DB.prepare('SELECT id, free_student_portals FROM users WHERE id = ?').bind(row.owner_user_id).first().catch(() => null)
+  ]);
+  const access = evaluateStudentPortalAccess(subRow, row, ownerRow);
   if (access.readOnly) {
     return jsonResponse({
       error: 'Portal is in Read-Only Mode. Past homework and notes remain visible; reactivate the $5/mo subscription to submit interactive updates.',

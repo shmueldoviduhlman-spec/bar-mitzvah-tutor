@@ -56,13 +56,17 @@ export async function onRequestPost(context) {
     if (!rawToken || body.regenerate === true) {
       rawToken = 'act_' + generateRandomCode(22, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789');
     }
+    let parentConnectCode = String(stuRow.parent_connect_code || '').toUpperCase().trim();
+    if (!parentConnectCode || body.regenerate === true) {
+      parentConnectCode = 'PAR-' + generateRandomCode(6);
+    }
 
     const curSub = await env.DB.prepare('SELECT * FROM student_subscriptions WHERE student_id = ?').bind(stuRow.id).first();
     const nextPortalStatus = (!stuRow.portal_status || stuRow.portal_status === 'not_activated') ? 'invited' : stuRow.portal_status;
 
     await env.DB.prepare(
-      'UPDATE students SET learner_type = ?, portal_status = ?, activation_invite_token = ?, updated_at = ? WHERE id = ?'
-    ).bind(learnerType, nextPortalStatus, rawToken, nowIso, stuRow.id).run();
+      'UPDATE students SET learner_type = ?, portal_status = ?, activation_invite_token = ?, parent_connect_code = ?, updated_at = ? WHERE id = ?'
+    ).bind(learnerType, nextPortalStatus, rawToken, parentConnectCode, nowIso, stuRow.id).run();
 
     if (!curSub) {
       await env.DB.prepare(
@@ -119,23 +123,49 @@ export async function onRequestPost(context) {
       learnerType,
       portalStatus: nextPortalStatus,
       inviteToken: rawToken,
+      parentConnectCode,
       activateUrl,
       trialDays: cfg.parentTrialDays,
       monthlyPriceCents: cfg.parentSubscriptionPriceCents
     }, 200, request, env);
   }
 
-  // Parent or Adult Student redeems activation invite -> starts 7-day free trial (once only!) & links account
+  // Parent or Adult Student redeems activation invite OR Parent Connect Code -> starts 7-day free trial & links account
   if (action === 'redeem_invite') {
     const inviteToken = String((body && body.inviteToken) || '').trim();
-    if (!inviteToken) {
-      return jsonResponse({ error: 'Activation invite token is required' }, 400, request, env);
+    const rawConnect = String((body && (body.parentConnectCode || body.connectCode)) || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9-]/g, '')
+      .trim();
+
+    if (!inviteToken && !rawConnect) {
+      return jsonResponse({ error: 'Activation invite token or Parent Connect Code is required' }, 400, request, env);
     }
 
-    const stuRow = await env.DB.prepare('SELECT * FROM students WHERE activation_invite_token = ? AND archived = 0')
-      .bind(inviteToken).first();
+    if (rawConnect && env.APP_KV && typeof env.APP_KV.get === 'function') {
+      const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+      const rlKey = `pc_rl:${clientIp}`;
+      const attempts = parseInt((await env.APP_KV.get(rlKey)) || '0', 10) || 0;
+      if (attempts >= 15) {
+        return jsonResponse({ error: 'Too many code attempts. Please wait 10 minutes and try again.' }, 429, request, env);
+      }
+      await env.APP_KV.put(rlKey, String(attempts + 1), { expirationTtl: 600 });
+    }
+
+    let stuRow = null;
+    if (inviteToken) {
+      stuRow = await env.DB.prepare('SELECT * FROM students WHERE activation_invite_token = ? AND archived = 0')
+        .bind(inviteToken).first();
+    }
+    if (!stuRow && rawConnect) {
+      const bare = rawConnect.startsWith('PAR-') ? rawConnect.slice(4) : rawConnect;
+      const prefixed = `PAR-${bare}`;
+      stuRow = await env.DB.prepare(
+        'SELECT * FROM students WHERE archived = 0 AND (upper(trim(parent_connect_code)) = ? OR upper(trim(parent_connect_code)) = ? OR upper(trim(parent_connect_code)) = ?)'
+      ).bind(rawConnect, prefixed, bare).first();
+    }
     if (!stuRow) {
-      return jsonResponse({ error: 'Invalid or expired activation invite link.' }, 404, request, env);
+      return jsonResponse({ error: rawConnect ? 'Parent Connect Code not found. Check the code with your tutor.' : 'Invalid or expired activation invite link.' }, 404, request, env);
     }
 
     const isAdult = stuRow.learner_type === 'adult_student';

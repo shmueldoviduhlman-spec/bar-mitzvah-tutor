@@ -63,6 +63,7 @@ export function mapStudentRowToClient(row) {
     updatedAt: row.updated_at || '',
     learnerType: row.learner_type || profile.learnerType || 'child',
     portalStatus: row.portal_status || 'not_activated',
+    parentConnectCode: row.parent_connect_code || '',
     lessonRateCents: Number(row.lesson_rate_cents || 0),
     lessonCurrency: row.lesson_currency || 'USD',
     customBillingPolicy: safeJsonParse(row.custom_billing_policy_json, {}),
@@ -137,13 +138,20 @@ export async function onRequestGet(context) {
     guardiansByStudent.get(g.student_id).push(g);
   }
 
-  const students = ((studentsRes && studentsRes.results) || []).map(row => {
+  const students = await Promise.all(((studentsRes && studentsRes.results) || []).map(async row => {
     const mapped = mapStudentRowToClient(row);
+    let parentConnectCode = String(row.parent_connect_code || '').trim();
+    if (!parentConnectCode) {
+      parentConnectCode = 'PAR-' + crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+      await db.prepare("UPDATE students SET parent_connect_code = ? WHERE id = ? AND (parent_connect_code IS NULL OR parent_connect_code = '')")
+        .bind(parentConnectCode, row.id).run().catch(() => {});
+    }
     const stuSessions = sessionsByStudent.get(row.id) || [];
     const stuPayments = paymentsByStudent.get(row.id) || [];
     const stuRequests = requestsByStudent.get(row.id) || [];
     const stuSub = subByStudent.get(row.id) || null;
-    const stuAccess = evaluateStudentPortalAccess(stuSub, row);
+    const stuAccess = evaluateStudentPortalAccess(stuSub, row, user);
+    const portalUnlocked = Boolean(user.free_student_portals || (stuAccess && stuAccess.canLogin));
     const ledger = computeStudentLedgerSummary({
       studentRow: row,
       sessions: stuSessions,
@@ -154,7 +162,10 @@ export async function onRequestGet(context) {
     return {
       ...mapped,
       portalStatus: stuAccess.portalStatus,
+      portalUnlocked,
       portalAccess: stuAccess,
+      parentConnectCode,
+      studentAccessCode: portalUnlocked ? mapped.studentAccessCode : '',
       subscription: stuSub ? {
         status: stuSub.status,
         trialEndsAt: stuSub.trial_ends_at || '',
@@ -173,7 +184,7 @@ export async function onRequestGet(context) {
         linked: Boolean(g.guardian_user_id)
       }))
     };
-  });
+  }));
 
   const rawAccType = String(user.account_type || 'tutor').toLowerCase();
   let linkedAsFamily = false;
@@ -224,6 +235,7 @@ export async function onRequestGet(context) {
       redirectPortalRole: linkedAsFamily ? rawAccType : '',
       subscriptionStatus: user.subscription_status,
       hasActivePlan: effectiveAccessMode !== 'read_only',
+      freeStudentPortals: Boolean(user.free_student_portals),
       accessMode: effectiveAccessMode,
       readOnlyReason: (tutorBilling && tutorBilling.readOnlyReason) || '',
       trialDays: user.trial_days,

@@ -36,7 +36,7 @@ export async function onRequestGet(context) {
       LEFT JOIN user_api_keys k ON k.user_id = u.id
       ORDER BY CASE u.role WHEN 'super_admin' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, u.created_at DESC
     `).bind(todayUtc).all(),
-    db.prepare('SELECT email, full_name, organization, role, school_id, subscription_status, trial_days, ai_enabled, ai_tier_access, ai_daily_limit, ai_pro_daily_limit, preassigned_key_hint, admin_notes, invited_by, created_at FROM user_invites ORDER BY created_at DESC').all()
+    db.prepare('SELECT email, full_name, organization, role, school_id, subscription_status, trial_days, ai_enabled, ai_tier_access, ai_daily_limit, ai_pro_daily_limit, free_student_portals, preassigned_key_hint, admin_notes, invited_by, created_at FROM user_invites ORDER BY created_at DESC').all()
   ]);
 
   let users = ((usersRes && usersRes.results) || []).map(r => ({
@@ -59,6 +59,7 @@ export async function onRequestGet(context) {
     aiDailyLimit: r.ai_daily_limit,
     aiProDailyLimit: r.ai_pro_daily_limit,
     aiAllowPlatformFallback: !!r.ai_allow_platform_fallback,
+    freeStudentPortals: !!r.free_student_portals,
     hasCustomApiKey: !!r.custom_api_key_hint,
     customApiKeyHint: r.custom_api_key_hint || '',
     customApiKeyLabel: r.custom_api_key_label || '',
@@ -98,6 +99,7 @@ export async function onRequestGet(context) {
     trialDays: i.trial_days,
     aiEnabled: !!i.ai_enabled,
     aiTierAccess: i.ai_tier_access,
+    freeStudentPortals: !!i.free_student_portals,
     hasPreassignedKey: !!i.preassigned_key_hint,
     preassignedKeyHint: i.preassigned_key_hint || '',
     invitedBy: i.invited_by,
@@ -146,6 +148,9 @@ export async function onRequestPost(context) {
   const aiProDailyLimit = (body && body.aiProDailyLimit !== '' && body.aiProDailyLimit !== null && body.aiProDailyLimit !== undefined)
     ? parseInt(String(body.aiProDailyLimit), 10) : null;
   const aiAllowPlatformFallback = (body && body.aiAllowPlatformFallback) ? 1 : 0;
+  const freeStudentPortals = (body && (body.freeStudentPortals || body.grantFullFreeAccess)) ? 1 : 0;
+  const effectiveSubStatus = (body && body.grantFullFreeAccess) ? 'lifetime' : subStatus;
+  const effectiveTrialDays = (body && body.grantFullFreeAccess) ? 9999 : trialDays;
   const adminNotes = String((body && body.adminNotes) || '').trim();
 
   let keyCipher = '', keyIv = '', keyHint = '';
@@ -161,8 +166,8 @@ export async function onRequestPost(context) {
   const existingUser = await db.prepare('SELECT id FROM users WHERE lower(email) = lower(?)').bind(email).first();
 
   if (existingUser) {
-    const trialEndsAt = subStatus === 'trialing'
-      ? new Date(Date.now() + trialDays * 86400 * 1000).toISOString()
+    const trialEndsAt = effectiveSubStatus === 'trialing'
+      ? new Date(Date.now() + effectiveTrialDays * 86400 * 1000).toISOString()
       : '';
     await db.prepare(
       `UPDATE users SET
@@ -171,11 +176,11 @@ export async function onRequestPost(context) {
          role = CASE WHEN role = 'super_admin' THEN 'super_admin' ELSE ? END,
          subscription_status = ?, trial_days = ?, trial_ends_at = ?,
          ai_enabled = ?, ai_tier_access = ?, ai_daily_limit = ?, ai_pro_daily_limit = ?,
-         ai_allow_platform_fallback = ?, admin_notes = ?, updated_at = ?
+         ai_allow_platform_fallback = ?, free_student_portals = ?, admin_notes = ?, updated_at = ?
        WHERE id = ?`
     ).bind(
-      fullName, organization, organization, requestedRole, subStatus, trialDays, trialEndsAt,
-      aiEnabled, aiTierAccess, aiDailyLimit, aiProDailyLimit, aiAllowPlatformFallback, adminNotes, nowIso, existingUser.id
+      fullName, organization, organization, requestedRole, effectiveSubStatus, effectiveTrialDays, trialEndsAt,
+      aiEnabled, aiTierAccess, aiDailyLimit, aiProDailyLimit, aiAllowPlatformFallback, freeStudentPortals, adminNotes, nowIso, existingUser.id
     ).run();
 
     if (keyCipher) {
@@ -187,7 +192,7 @@ export async function onRequestPost(context) {
     }
 
     await logAdminAudit(db, auth.user, { id: existingUser.id, email }, 'update_or_provision_existing_user', {
-      role: requestedRole, subscriptionStatus: subStatus, trialDays, aiEnabled, hasCustomKey: !!keyCipher
+      role: requestedRole, subscriptionStatus: effectiveSubStatus, trialDays: effectiveTrialDays, aiEnabled, freeStudentPortals: !!freeStudentPortals, hasCustomKey: !!keyCipher
     });
 
     return jsonResponse({ ok: true, mode: 'updated_existing', email }, 200, request, env);
@@ -196,22 +201,23 @@ export async function onRequestPost(context) {
   await db.prepare(
     `INSERT INTO user_invites (
        email, full_name, organization, role, school_id, subscription_status, trial_days,
-       ai_enabled, ai_tier_access, ai_daily_limit, ai_pro_daily_limit, ai_allow_platform_fallback,
+       ai_enabled, ai_tier_access, ai_daily_limit, ai_pro_daily_limit, ai_allow_platform_fallback, free_student_portals,
        preassigned_key_cipher, preassigned_key_iv, preassigned_key_hint, admin_notes, invited_by, created_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(email) DO UPDATE SET
        full_name=excluded.full_name, organization=excluded.organization, role=excluded.role,
        school_id=excluded.school_id, subscription_status=excluded.subscription_status, trial_days=excluded.trial_days,
        ai_enabled=excluded.ai_enabled, ai_tier_access=excluded.ai_tier_access,
        ai_daily_limit=excluded.ai_daily_limit, ai_pro_daily_limit=excluded.ai_pro_daily_limit,
        ai_allow_platform_fallback=excluded.ai_allow_platform_fallback,
+       free_student_portals=excluded.free_student_portals,
        preassigned_key_cipher=CASE WHEN excluded.preassigned_key_cipher != '' THEN excluded.preassigned_key_cipher ELSE user_invites.preassigned_key_cipher END,
        preassigned_key_iv=CASE WHEN excluded.preassigned_key_iv != '' THEN excluded.preassigned_key_iv ELSE user_invites.preassigned_key_iv END,
        preassigned_key_hint=CASE WHEN excluded.preassigned_key_hint != '' THEN excluded.preassigned_key_hint ELSE user_invites.preassigned_key_hint END,
        admin_notes=excluded.admin_notes, invited_by=excluded.invited_by`
   ).bind(
-    email, fullName, organization, requestedRole, schoolId, subStatus, trialDays,
-    aiEnabled, aiTierAccess, aiDailyLimit, aiProDailyLimit, aiAllowPlatformFallback,
+    email, fullName, organization, requestedRole, schoolId, effectiveSubStatus, effectiveTrialDays,
+    aiEnabled, aiTierAccess, aiDailyLimit, aiProDailyLimit, aiAllowPlatformFallback, freeStudentPortals,
     keyCipher, keyIv, keyHint, adminNotes, auth.user.email, nowIso
   ).run();
 

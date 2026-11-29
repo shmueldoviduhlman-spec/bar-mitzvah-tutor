@@ -7822,10 +7822,58 @@
       return 'ST' + Math.random().toString(36).substr(2, 4).toUpperCase();
     }
 
+    function generateParentConnectCodeLocal(existingStudents) {
+      const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+      const used = new Set(
+        (Array.isArray(existingStudents) ? existingStudents : (APP_STATE.students || []))
+          .map(s => String((s && s.parentConnectCode) || '').toUpperCase().trim())
+          .filter(Boolean)
+      );
+      for (let attempt = 0; attempt < 25; attempt++) {
+        let code = 'PAR-';
+        for (let i = 0; i < 6; i++) {
+          code += alphabet[Math.floor(Math.random() * alphabet.length)];
+        }
+        if (!used.has(code)) return code;
+      }
+      return 'PAR-' + Math.random().toString(36).substr(2, 6).toUpperCase();
+    }
+
+    function isStudentPortalTabUnlocked(student) {
+      if (!student) return false;
+      const curUser = (typeof APP_STATE !== 'undefined' && APP_STATE.currentUser) || null;
+      if (curUser && curUser.freeStudentPortals === true) return true;
+      if (student.portalUnlocked === true) return true;
+      const st = String(student.portalStatus || '').toLowerCase().trim();
+      if (['trialing', 'active', 'comped', 'read_only'].includes(st)) return true;
+      if (['not_activated', 'invited'].includes(st)) return false;
+      if (typeof isHttpRuntime === 'function' && !isHttpRuntime() && !st) return true;
+      return false;
+    }
+
+    function copyParentConnectCode(studentId) {
+      const student = (APP_STATE.students || []).find(s => s && s.id === studentId);
+      if (!student) return;
+      if (!student.parentConnectCode) {
+        student.parentConnectCode = generateParentConnectCodeLocal(APP_STATE.students);
+        saveStudentsToStorage(true);
+        pushStudentToCloud(student);
+      }
+      const text = `TutorPilot Parent Connect Code for ${student.name}: ${student.parentConnectCode}\nSign in as Parent at https://tutorpilot.us and enter this code to link ${student.name} and start your 7-day free trial.`;
+      if (typeof copyToClipboardText === 'function') {
+        copyToClipboardText(text, `Parent Connect Code copied: ${student.parentConnectCode}`);
+      } else {
+        showToast(`Parent Code: ${student.parentConnectCode}`);
+      }
+    }
+
     function ensureStudentSkills(student) {
       if (!student) return;
-      if (!student.studentAccessCode || !String(student.studentAccessCode).trim()) {
+      if (isStudentPortalTabUnlocked(student) && (!student.studentAccessCode || !String(student.studentAccessCode).trim())) {
         student.studentAccessCode = generateStudentAccessCode(APP_STATE.students);
+      }
+      if (!student.parentConnectCode || !String(student.parentConnectCode).trim()) {
+        student.parentConnectCode = generateParentConnectCodeLocal(APP_STATE.students);
       }
       if (!Array.isArray(student.sharedNotes)) {
         student.sharedNotes = [];
@@ -9253,6 +9301,7 @@
             accountStatus: u.accountStatus || 'active',
             subscription_status: u.subscriptionStatus || 'trialing',
             hasActivePlan: u.hasActivePlan !== false,
+            freeStudentPortals: !!u.freeStudentPortals,
             accessMode: u.accessMode || (u.hasActivePlan !== false ? 'full' : 'read_only'),
             readOnlyReason: u.readOnlyReason || '',
             trial_days: typeof u.trialDays === 'number' ? u.trialDays : 35,
@@ -10050,6 +10099,11 @@
     function openStudentViewPreviewModal(studentId, focusQuizId) {
       const student = (APP_STATE.students || []).find(s => s.id === (studentId || APP_STATE.activeStudentDrawerId));
       if (!student) return;
+      if (typeof isStudentPortalTabUnlocked === 'function' && !isStudentPortalTabUnlocked(student)) {
+        showToast('Student View unlocks after Parent connects & activates (or Super Admin grants access).', true);
+        if (typeof openPortalActivationModal === 'function') openPortalActivationModal(student.id);
+        return;
+      }
       ensureStudentSkills(student);
       APP_STATE.previewPortalStudent = JSON.parse(JSON.stringify(student));
       if (focusQuizId && focusQuizId !== 'test') portalActiveQuizId = focusQuizId;
@@ -11812,7 +11866,10 @@
                 </div>
                 <div class="flex items-center gap-1.5 flex-wrap justify-end">
                   <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${u.subscriptionStatus === 'lifetime' ? 'bg-amber-500/15 text-amber-300' : (u.subscriptionStatus === 'active' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-brand-500/15 text-brand-300')}">${escapeHtml(u.subscriptionStatus)}${u.subscriptionStatus === 'trialing' ? ' (' + u.trialDays + 'd)' : ''}</span>
+                  ${u.freeStudentPortals ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/35">Free Portals</span>' : ''}
+                  <button onclick="adminPatchUser('${escapeHtml(u.id)}', { freeStudentPortals: ${!u.freeStudentPortals} })" class="px-2 py-1 rounded-lg ${u.freeStudentPortals ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-400/40' : 'bg-slate-800 text-emerald-300'} hover:bg-emerald-900/40 text-[10px] font-semibold">${u.freeStudentPortals ? 'Free Portals: ON' : 'Free Portals: OFF'}</button>
                   ${!isSuper ? `
+                    <button onclick="adminPatchUser('${escapeHtml(u.id)}', { grantFullFreeAccess: true })" class="px-2 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 border border-indigo-400/35 text-[10px] font-bold">Free Both (Tutor+Student)</button>
                     <button onclick="adminPatchUser('${escapeHtml(u.id)}', { extendDays: 14 })" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-semibold">+14d</button>
                     <button onclick="adminPatchUser('${escapeHtml(u.id)}', { subscriptionStatus: '${u.subscriptionStatus === 'lifetime' ? 'active' : 'lifetime'}' })" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-amber-900/40 text-amber-300 text-[10px] font-semibold">${u.subscriptionStatus === 'lifetime' ? 'Set Active' : 'Lifetime'}</button>
                     <button onclick="adminPatchUser('${escapeHtml(u.id)}', { aiEnabled: ${!u.aiEnabled} })" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-[10px] font-semibold">${u.aiEnabled ? 'Disable AI' : 'Enable AI'}</button>
@@ -11998,6 +12055,12 @@
           body: JSON.stringify(patchBody)
         });
         await fetchAdminUserDirectory(false);
+        if (APP_STATE.currentUser && APP_STATE.currentUser.id === userId && typeof bootstrapWorkspaceFromApi === 'function') {
+          await bootstrapWorkspaceFromApi();
+          if (APP_STATE.activeStudentDrawerId && typeof renderStudentDrawer === 'function') {
+            renderStudentDrawer(APP_STATE.activeStudentDrawerId, true);
+          }
+        }
         showToast('User updated');
       } catch (err) {
         showToast(err?.message || 'Failed to update user');
@@ -29355,6 +29418,11 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
     function copyStudentPortalInvite(studentId) {
       const student = (APP_STATE.students || []).find(s => s.id === studentId);
       if (!student) return;
+      if (typeof isStudentPortalTabUnlocked === 'function' && !isStudentPortalTabUnlocked(student)) {
+        showToast('Student Portal link & code unlock after Parent connects and activates.', true);
+        if (typeof openPortalActivationModal === 'function') openPortalActivationModal(student.id);
+        return;
+      }
       ensureStudentSkills(student);
       saveStudentsToStorage(true);
       pushStudentToCloud(student);
@@ -29370,6 +29438,10 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
     function regenerateStudentAccessCode(studentId) {
       const student = (APP_STATE.students || []).find(s => s.id === studentId);
       if (!student) return;
+      if (typeof isStudentPortalTabUnlocked === 'function' && !isStudentPortalTabUnlocked(student)) {
+        showToast('Student Code is locked until Parent activates or Super Admin unlocks Student Portals.', true);
+        return;
+      }
       student.studentAccessCode = generateStudentAccessCode(APP_STATE.students);
       saveStudentsToStorage(true);
       pushStudentToCloud(student);
@@ -29718,6 +29790,14 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                 <input type="email" id="drawer-student-own-email-input" value="${escapeHtml((student.studentContact && student.studentContact.email) || '')}" onchange="updateStudentDrawerOwnContactField('${student.id}', 'email', this.value)" placeholder="Optional student email" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-teal-400" />
               </div>
             </div>
+
+            <div class="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 flex-wrap text-xs">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-[10px] uppercase font-bold text-sky-300">Parent Connect Code:</span>
+                <code class="px-2 py-0.5 rounded-md bg-slate-950 border border-sky-500/40 text-sky-200 font-mono font-bold tracking-wider">${escapeHtml(student.parentConnectCode || 'Generating...')}</code>
+              </div>
+              <button type="button" onclick="copyParentConnectCode('${student.id}')" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35 text-[11px] font-bold transition">Copy Parent Code</button>
+            </div>
           </div>
         ` : `
           <div id="drawer-profile-summary-card" class="hidden" aria-hidden="true">
@@ -30064,23 +30144,32 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
         // 5. Student Portal Access Bar + Billing Ledger & Role Card + Shared Notes
         const noteRows = typeof estimateTextareaRows === 'function' ? estimateTextareaRows(student.notes || '', 3, 12) : 3;
         const sharedNotes = Array.isArray(student.sharedNotes) ? student.sharedNotes : [];
-        const portalCode = student.studentAccessCode || '';
-        const portalStatusRaw = String(student.portalStatus || 'not_activated');
-        const portalSubStatus = String((student.subscription && student.subscription.status) || portalStatusRaw || 'not_activated');
-        const portalBadgeCls = portalSubStatus === 'active'
+        const portalTabUnlocked = typeof isStudentPortalTabUnlocked === 'function' ? isStudentPortalTabUnlocked(student) : true;
+        const tutorFreePortalsGrant = Boolean(APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals);
+        const portalCode = portalTabUnlocked ? (student.studentAccessCode || '') : '';
+        const parentConnectCode = student.parentConnectCode || '';
+        const portalStatusRaw = String(student.portalStatus || (tutorFreePortalsGrant ? 'comped' : 'not_activated'));
+        const portalSubStatus = (tutorFreePortalsGrant && (portalStatusRaw === 'not_activated' || portalStatusRaw === 'invited'))
+          ? 'comped'
+          : String((student.subscription && student.subscription.status) || portalStatusRaw || 'not_activated');
+        const portalBadgeCls = portalSubStatus === 'comped'
           ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-          : (portalSubStatus === 'trialing'
-            ? 'bg-sky-500/15 text-sky-300 border-sky-500/35'
-            : ((portalSubStatus === 'past_due' || portalSubStatus === 'canceled' || portalSubStatus === 'read_only')
-              ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
-              : 'bg-slate-800/90 text-slate-300 border-slate-700'));
-        const portalBadgeLabel = portalSubStatus === 'active'
-          ? (isHe ? 'מנוי פעיל ($5)' : 'Active ($5/mo)')
-          : (portalSubStatus === 'trialing'
-            ? (isHe ? 'ניסיון 7 ימים' : '7-Day Trial')
-            : ((portalSubStatus === 'past_due' || portalSubStatus === 'canceled' || portalSubStatus === 'read_only')
-              ? (isHe ? 'קריאה בלבד' : 'Read-Only')
-              : (isHe ? 'לא הופעל עדיין' : 'Not Activated')));
+          : (portalSubStatus === 'active'
+            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+            : (portalSubStatus === 'trialing'
+              ? 'bg-sky-500/15 text-sky-300 border-sky-500/35'
+              : ((portalSubStatus === 'past_due' || portalSubStatus === 'canceled' || portalSubStatus === 'read_only')
+                ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                : 'bg-slate-800/90 text-slate-300 border-slate-700')));
+        const portalBadgeLabel = portalSubStatus === 'comped'
+          ? (isHe ? 'גישה חינמית ✓' : 'Free Grant ✓')
+          : (portalSubStatus === 'active'
+            ? (isHe ? 'מנוי פעיל ($5)' : 'Active ($5/mo)')
+            : (portalSubStatus === 'trialing'
+              ? (isHe ? 'ניסיון 7 ימים' : '7-Day Trial')
+              : ((portalSubStatus === 'past_due' || portalSubStatus === 'canceled' || portalSubStatus === 'read_only')
+                ? (isHe ? 'קריאה בלבד' : 'Read-Only')
+                : (isHe ? 'לא הופעל עדיין' : 'Not Activated'))));
 
         const ledger = typeof getStudentLedgerSnapshot === 'function'
           ? getStudentLedgerSnapshot(student)
@@ -30184,7 +30273,41 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           </div>
         `;
 
-        const portalAccessCardHtml = `
+        const parentConnectCardHtml = `
+          <div id="drawer-parent-connect-card" class="px-4 py-3 rounded-2xl ${portalTabUnlocked ? 'bg-slate-950/65 border border-sky-500/25' : 'bg-sky-950/25 border border-sky-500/35'} flex items-center justify-between gap-3 flex-wrap">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-8 h-8 rounded-xl bg-sky-500/20 border border-sky-400/35 text-sky-300 flex items-center justify-center shrink-0">
+                <i data-lucide="user-plus" class="w-4 h-4"></i>
+              </span>
+              <div class="min-w-0">
+                <div class="text-[11px] font-bold text-sky-200 flex items-center gap-2 flex-wrap">
+                  <span>${isHe ? 'חיבור הורה לאזור המשפחה' : 'Parent / Guardian Connect'}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${portalBadgeCls}">${escapeHtml(portalBadgeLabel)}</span>
+                </div>
+                <div class="text-xs text-slate-300 flex items-center gap-2 flex-wrap mt-0.5">
+                  <span>${isHe ? 'קוד חיבור להורה:' : 'Parent Connect Code:'} <code id="drawer-parent-connect-code" class="px-2 py-0.5 rounded-md bg-slate-950 border border-sky-400/40 text-sky-300 font-mono font-bold tracking-wider">${escapeHtml(parentConnectCode)}</code></span>
+                </div>
+                ${!portalTabUnlocked ? `<div class="text-[11px] text-slate-400 mt-1">${isHe ? 'אזור התלמיד והשיעורים המשותפים ייפתחו אוטומטית לאחר שההורה יתחבר עם הקוד או קישור ההפעלה.' : 'Student Portal & Shared Notes unlock automatically once the parent connects with this code or activation link.'}</div>` : ''}
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 min-w-0 max-w-full w-full sm:w-auto flex-wrap">
+              <button type="button" id="btn-copy-parent-connect-code" onclick="copyParentConnectCode('${student.id}')" class="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-[11px] transition active:scale-95 flex items-center gap-1.5 shadow">
+                <i data-lucide="copy" class="w-3 h-3"></i>
+                <span>${isHe ? 'העתק קוד הורה' : 'Copy Parent Code'}</span>
+              </button>
+              <button type="button" id="btn-drawer-activate-portal" onclick="openPortalActivationModal('${student.id}')" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35 font-bold text-[11px] transition active:scale-95 flex items-center gap-1.5">
+                <i data-lucide="link" class="w-3 h-3"></i>
+                <span>${isHe ? 'שלח הזמנת הפעלה' : 'Invite Parent Link'}</span>
+              </button>
+              <button type="button" id="btn-drawer-update-parent" onclick="openOutreachModal('${student.id}', 'parent', 'progress_summary')" class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/35 font-bold text-[11px] transition active:scale-95 flex items-center gap-1.5">
+                <i data-lucide="heart-handshake" class="w-3 h-3"></i>
+                <span>${isHe ? 'עדכון להורה' : 'Parent Summary'}</span>
+              </button>
+            </div>
+          </div>
+        `;
+
+        const portalAccessCardHtml = portalTabUnlocked ? `
           <div id="drawer-student-portal-access-card" class="px-4 py-3 rounded-2xl bg-indigo-950/35 border border-indigo-500/35 flex items-center justify-between gap-3 flex-wrap">
             <div class="flex items-center gap-2.5 min-w-0">
               <span class="w-8 h-8 rounded-xl bg-indigo-500/20 border border-indigo-400/35 text-indigo-300 flex items-center justify-center shrink-0">
@@ -30228,7 +30351,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
               </button>
             </div>
           </div>
-        `;
+        ` : '';
 
         const sharedNotesCardHtml = `
           <div id="drawer-shared-notes-card" class="p-4 rounded-2xl bg-slate-950/65 border border-indigo-500/25 space-y-2.5">
@@ -30261,7 +30384,11 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           </div>
         `;
 
-        const activeProfileTab = (typeof studentProfileTabMap !== 'undefined' && studentProfileTabMap[student.id]) || 'progress';
+        let activeProfileTab = (typeof studentProfileTabMap !== 'undefined' && studentProfileTabMap[student.id]) || 'progress';
+        if (!portalTabUnlocked) {
+          activeProfileTab = 'progress';
+          if (typeof studentProfileTabMap !== 'undefined') studentProfileTabMap[student.id] = 'progress';
+        }
         const activeProgressSubTab = (typeof drawerProgressSubTabMap !== 'undefined' && drawerProgressSubTabMap[student.id]) || 'continuity';
         const activePortalSubTab = (typeof drawerPortalSubTabMap !== 'undefined' && drawerPortalSubTabMap[student.id]) || 'homework';
 
@@ -30270,7 +30397,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           ${cardCrmGuardianHtml}
           ${billingLedgerCardHtml}
 
-          <!-- Clean 2-Tab Student Profile Switcher (1. Progress & Tutor Notes | 2. Student Portal & Shared) -->
+          <!-- Clean 2-Tab Student Profile Switcher (Tab 2 hidden until Parent activates or Super Admin unlocks) -->
           <div id="student-profile-tabs-bar" class="flex items-center gap-1.5 p-1.5 rounded-2xl bg-slate-950 border border-slate-800">
             <button
               type="button"
@@ -30281,19 +30408,22 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
               <i data-lucide="layers" class="w-4 h-4 shrink-0"></i>
               <span>${isHe ? '1. קורסים והערות מורה' : '1. Progress & Tutor Notes'}</span>
             </button>
-            <button
-              type="button"
-              id="btn-student-profile-tab-portal"
-              onclick="switchStudentProfileTab('${student.id}', 'portal')"
-              class="flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 leading-tight ${activeProfileTab === 'portal' ? 'bg-indigo-600 text-white shadow' : 'text-slate-400 hover:text-white'}"
-            >
-              <i data-lucide="share-2" class="w-4 h-4 shrink-0"></i>
-              <span>${isHe ? '2. אזור התלמיד ומשימות' : '2. Student Portal & Shared'}</span>
-            </button>
+            ${portalTabUnlocked ? `
+              <button
+                type="button"
+                id="btn-student-profile-tab-portal"
+                onclick="switchStudentProfileTab('${student.id}', 'portal')"
+                class="flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 leading-tight ${activeProfileTab === 'portal' ? 'bg-indigo-600 text-white shadow' : 'text-slate-400 hover:text-white'}"
+              >
+                <i data-lucide="share-2" class="w-4 h-4 shrink-0"></i>
+                <span>${isHe ? '2. אזור התלמיד ומשימות' : '2. Student Portal & Shared'}</span>
+              </button>
+            ` : ''}
           </div>
 
           <!-- TAB 1: PROGRESS & PRIVATE TUTOR NOTES (Divided into 3 Clean Clickable Sections) -->
           <div id="student-profile-panel-progress" class="${activeProfileTab === 'progress' ? 'space-y-4' : 'hidden space-y-4'}">
+            ${parentConnectCardHtml}
             <div id="drawer-progress-subtabs-bar" class="grid grid-cols-3 gap-2">
               <button type="button" id="btn-drawer-progress-sub-continuity" onclick="switchStudentDrawerProgressSubTab('${student.id}', 'continuity')" class="p-2.5 rounded-2xl border text-left rtl:text-right transition flex items-center gap-2 ${activeProgressSubTab === 'continuity' ? 'bg-indigo-500/20 border-indigo-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
                 <i data-lucide="compass" class="w-4 h-4 text-amber-400 shrink-0"></i>
@@ -30361,37 +30491,39 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           </div>
 
           <!-- TAB 2: STUDENT PORTAL ACCESS & 3 CLEAN SECTIONS (Homework | Custom Student Goals | Shared Notes with Student) -->
-          <div id="student-profile-panel-portal" class="${activeProfileTab === 'portal' ? 'space-y-4' : 'hidden space-y-4'}">
-            ${portalAccessCardHtml}
+          ${portalTabUnlocked ? `
+            <div id="student-profile-panel-portal" class="${activeProfileTab === 'portal' ? 'space-y-4' : 'hidden space-y-4'}">
+              ${portalAccessCardHtml}
 
-            <div id="drawer-portal-subtabs-bar" class="grid grid-cols-3 gap-2">
-              <button type="button" id="btn-drawer-portal-sub-homework" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'homework')" class="p-2.5 rounded-2xl border text-left rtl:text-right transition flex items-center gap-2 ${activePortalSubTab === 'homework' ? 'bg-amber-500/20 border-amber-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
-                <i data-lucide="clipboard-list" class="w-4 h-4 text-amber-400 shrink-0"></i>
-                <span class="text-xs font-bold truncate">${isHe ? 'שיעורי בית' : 'Homework'}</span>
-              </button>
-              <button type="button" id="btn-drawer-portal-sub-goals" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'goals')" class="p-2.5 rounded-2xl border text-left rtl:text-right transition flex items-center gap-2 ${activePortalSubTab === 'goals' ? 'bg-emerald-500/20 border-emerald-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
-                <i data-lucide="check-square" class="w-4 h-4 text-emerald-400 shrink-0"></i>
-                <span class="text-xs font-bold truncate">${isHe ? 'יעדים אישיים' : 'Custom Student Goals'}</span>
-              </button>
-              <button type="button" id="btn-drawer-portal-sub-shared_notes" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'shared_notes')" class="p-2.5 rounded-2xl border text-left rtl:text-right transition flex items-center gap-2 ${activePortalSubTab === 'shared_notes' ? 'bg-indigo-500/20 border-indigo-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
-                <i data-lucide="message-square-text" class="w-4 h-4 text-indigo-400 shrink-0"></i>
-                <span class="text-xs font-bold truncate">${isHe ? 'הערות לתלמיד' : 'Shared Notes with Student'}</span>
-              </button>
-            </div>
+              <div id="drawer-portal-subtabs-bar" class="grid grid-cols-3 gap-2">
+                <button type="button" id="btn-drawer-portal-sub-homework" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'homework')" class="p-2.5 rounded-2xl border text-left rtl:text-right transition flex items-center gap-2 ${activePortalSubTab === 'homework' ? 'bg-amber-500/20 border-amber-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
+                  <i data-lucide="clipboard-list" class="w-4 h-4 text-amber-400 shrink-0"></i>
+                  <span class="text-xs font-bold truncate">${isHe ? 'שיעורי בית' : 'Homework'}</span>
+                </button>
+                <button type="button" id="btn-drawer-portal-sub-goals" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'goals')" class="p-2.5 rounded-2xl border text-left rtl:text-right transition flex items-center gap-2 ${activePortalSubTab === 'goals' ? 'bg-emerald-500/20 border-emerald-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
+                  <i data-lucide="check-square" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+                  <span class="text-xs font-bold truncate">${isHe ? 'יעדים אישיים' : 'Custom Student Goals'}</span>
+                </button>
+                <button type="button" id="btn-drawer-portal-sub-shared_notes" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'shared_notes')" class="p-2.5 rounded-2xl border text-left rtl:text-right transition flex items-center gap-2 ${activePortalSubTab === 'shared_notes' ? 'bg-indigo-500/20 border-indigo-400/60 text-white shadow-sm' : 'bg-slate-950/60 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'}">
+                  <i data-lucide="message-square-text" class="w-4 h-4 text-indigo-400 shrink-0"></i>
+                  <span class="text-xs font-bold truncate">${isHe ? 'הערות לתלמיד' : 'Shared Notes with Student'}</span>
+                </button>
+              </div>
 
-            <div id="drawer-portal-section-homework" class="${activePortalSubTab === 'homework' ? 'space-y-4' : 'hidden space-y-4'}">
-              ${homeworkBannerHtml}
-              ${assignedTestSummaryHtml}
-            </div>
+              <div id="drawer-portal-section-homework" class="${activePortalSubTab === 'homework' ? 'space-y-4' : 'hidden space-y-4'}">
+                ${homeworkBannerHtml}
+                ${assignedTestSummaryHtml}
+              </div>
 
-            <div id="drawer-portal-section-goals" class="${activePortalSubTab === 'goals' ? 'space-y-4' : 'hidden space-y-4'}">
-              ${cardCustomGoalsHtml}
-            </div>
+              <div id="drawer-portal-section-goals" class="${activePortalSubTab === 'goals' ? 'space-y-4' : 'hidden space-y-4'}">
+                ${cardCustomGoalsHtml}
+              </div>
 
-            <div id="drawer-portal-section-shared_notes" class="${activePortalSubTab === 'shared_notes' ? 'space-y-4' : 'hidden space-y-4'}">
-              ${sharedNotesCardHtml}
+              <div id="drawer-portal-section-shared_notes" class="${activePortalSubTab === 'shared_notes' ? 'space-y-4' : 'hidden space-y-4'}">
+                ${sharedNotesCardHtml}
+              </div>
             </div>
-          </div>
+          ` : ''}
 
           ${cardParshaReadingHtml}
         `;
@@ -30414,6 +30546,13 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
 
     function switchStudentProfileTab(studentId, tabName) {
       if (!studentId) return;
+      const student = (APP_STATE.students || []).find(s => s.id === studentId);
+      if (tabName === 'portal' && typeof isStudentPortalTabUnlocked === 'function' && !isStudentPortalTabUnlocked(student)) {
+        studentProfileTabMap[studentId] = 'progress';
+        if (typeof openPortalActivationModal === 'function') openPortalActivationModal(studentId);
+        renderStudentDrawer(studentId, true);
+        return;
+      }
       studentProfileTabMap[studentId] = tabName === 'portal' ? 'portal' : 'progress';
       renderStudentDrawer(studentId, true);
     }
@@ -30947,7 +31086,10 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
         },
         outreachLog: {},
         hourlyRate: hourlyRate,
-        studentAccessCode: generateStudentAccessCode(APP_STATE.students),
+        parentConnectCode: typeof generateParentConnectCodeLocal === 'function' ? generateParentConnectCodeLocal(APP_STATE.students) : '',
+        portalStatus: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? 'comped' : 'not_activated',
+        portalUnlocked: Boolean(APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals),
+        studentAccessCode: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? generateStudentAccessCode(APP_STATE.students) : '',
         sharedNotes: [],
         avatar: APP_STATE.newStudentPendingAvatar || '',
         orderIndex: APP_STATE.students.length,
@@ -34275,7 +34417,10 @@ Respond ONLY with strict JSON (no markdown fences):
         },
         outreachLog: {},
         hourlyRate: d.hourlyRate || '',
-        studentAccessCode: generateStudentAccessCode(APP_STATE.students),
+        parentConnectCode: typeof generateParentConnectCodeLocal === 'function' ? generateParentConnectCodeLocal(APP_STATE.students) : '',
+        portalStatus: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? 'comped' : 'not_activated',
+        portalUnlocked: Boolean(APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals),
+        studentAccessCode: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? generateStudentAccessCode(APP_STATE.students) : '',
         sharedNotes: [],
         avatar: '',
         orderIndex: (APP_STATE.students || []).length,
@@ -34625,7 +34770,10 @@ Guidelines:
           },
           outreachLog: {},
           hourlyRate: hourlyRate,
-          studentAccessCode: generateStudentAccessCode(APP_STATE.students),
+          parentConnectCode: typeof generateParentConnectCodeLocal === 'function' ? generateParentConnectCodeLocal(APP_STATE.students) : '',
+          portalStatus: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? 'comped' : 'not_activated',
+          portalUnlocked: Boolean(APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals),
+          studentAccessCode: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? generateStudentAccessCode(APP_STATE.students) : '',
           sharedNotes: [],
           avatar: '',
           orderIndex: (APP_STATE.students || []).length,
@@ -37947,7 +38095,10 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
           studentContact: { phone: '', email: '' },
           outreachLog: {},
           hourlyRate: '',
-          studentAccessCode: typeof generateStudentAccessCode === 'function' ? generateStudentAccessCode(APP_STATE.students) : 'TP2026',
+          parentConnectCode: typeof generateParentConnectCodeLocal === 'function' ? generateParentConnectCodeLocal(APP_STATE.students) : '',
+          portalStatus: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? 'comped' : 'not_activated',
+          portalUnlocked: Boolean(APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals),
+          studentAccessCode: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals && typeof generateStudentAccessCode === 'function') ? generateStudentAccessCode(APP_STATE.students) : '',
           sharedNotes: [{
             id: 'snote_starter_' + sTs,
             text: pack.sharedNote,
@@ -38055,8 +38206,12 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
         showToast('Please select or add a student first.');
         return;
       }
+      const portalUnlocked = typeof isStudentPortalTabUnlocked === 'function' ? isStudentPortalTabUnlocked(student) : true;
       outreachState.studentId = student.id;
-      outreachState.recipient = recipient === 'student' ? 'student' : 'parent';
+      if (recipient === 'student' && !portalUnlocked) {
+        showToast('Student Portal & Remind Student unlock after Parent connects and activates.', true);
+      }
+      outreachState.recipient = (recipient === 'student' && portalUnlocked) ? 'student' : 'parent';
       outreachState.preset = preset || (outreachState.recipient === 'student' ? 'practice_nudge' : 'progress_summary');
       outreachState.lang = APP_STATE.lang === 'he' ? 'he' : 'en';
       outreachState.aiPolishing = false;
@@ -38072,6 +38227,11 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
     }
 
     function switchOutreachRecipient(recipient) {
+      const student = (APP_STATE.students || []).find(s => s.id === outreachState.studentId);
+      if (recipient === 'student' && typeof isStudentPortalTabUnlocked === 'function' && !isStudentPortalTabUnlocked(student)) {
+        showToast('Student Portal & reminders unlock after Parent connects and activates.', true);
+        return;
+      }
       outreachState.recipient = recipient === 'student' ? 'student' : 'parent';
       outreachState.preset = outreachState.recipient === 'student' ? 'practice_nudge' : 'progress_summary';
       renderOutreachModalContent(true);
@@ -38127,29 +38287,43 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       const guardianName = (student.parentContact && student.parentContact.name) ? student.parentContact.name.trim() : '';
       const firstName = String(student.name || 'Student').trim().split(' ')[0];
       const tutorName = (APP_STATE.currentUser && (isHe ? (APP_STATE.currentUser.name_he || APP_STATE.currentUser.name_en) : (APP_STATE.currentUser.name_en || APP_STATE.currentUser.name))) || (isHe ? 'המורה שלך' : 'Your Tutor');
-      const portalUrl = getStudentPortalDirectUrl(student);
+      const portalUnlocked = typeof isStudentPortalTabUnlocked === 'function' ? isStudentPortalTabUnlocked(student) : true;
+      const portalUrl = portalUnlocked ? getStudentPortalDirectUrl(student) : 'https://tutorpilot.us';
+      const parentConnectCode = student.parentConnectCode || '';
+      const portalAccessLineEn = portalUnlocked
+        ? `Student Portal (1-tap access, no password):\n${portalUrl}`
+        : `Connect as a Parent on https://tutorpilot.us to unlock Student Portal & updates${parentConnectCode ? ` (Parent Connect Code: ${parentConnectCode})` : ''}.`;
+      const portalAccessLineHe = portalUnlocked
+        ? `קישור ישיר לתלמיד (ללא סיסמה):\n${portalUrl}`
+        : `להתחברות לאזור ההורים ב-tutorpilot.us ופתיחת פורטל התלמיד${parentConnectCode ? ` (קוד חיבור להורה: ${parentConnectCode})` : ''}.`;
 
       let subject = '';
       let body = '';
 
       if (recipient === 'student') {
+        const studentLinkBlockHe = portalUnlocked
+          ? `\n\nכנס בקליק אחד לתרגול:\n${portalUrl}\n(קוד כניסה: ${student.studentAccessCode || ''})`
+          : '';
+        const studentLinkBlockEn = portalUnlocked
+          ? `\n\nTap below to open your portal right on your phone:\n${portalUrl}\n(Name: ${student.name} | Code: ${student.studentAccessCode || ''})`
+          : '';
         if (isHe) {
           subject = `תזכורת תרגול קצרה מ${tutorName} · ${student.name}`;
           if (preset === 'new_homework') {
-            body = `היי ${firstName}! העליתי עבורך משימת תרגול והערות חדשות באזור התלמיד שלך.${hwTask ? '\n\nמשימה לשבוע:\n' + hwTask : ''}\n\nכנס בקליק אחד לתרגול:\n${portalUrl}\n(קוד כניסה: ${student.studentAccessCode})\n\nבהצלחה,\n${tutorName}`;
+            body = `היי ${firstName}! העליתי עבורך משימת תרגול והערות חדשות.${hwTask ? '\n\nמשימה לשבוע:\n' + hwTask : ''}${studentLinkBlockHe}\n\nבהצלחה,\n${tutorName}`;
           } else if (preset === 'upcoming_class') {
-            body = `היי ${firstName}! מחכים לשיעור הקרוב שלנו.${nextTeach ? ' נמשיך עם: ' + nextTeach + '.' : ''}${hwTask && !hwDone ? '\n\nתזכורת קטנה לעבור על: ' + hwTask : ''}\n\nפתח את האזור האישי שלך בקליק:\n${portalUrl}\n\nנתראה בשיעור,\n${tutorName}`;
+            body = `היי ${firstName}! מחכים לשיעור הקרוב שלנו.${nextTeach ? ' נמשיך עם: ' + nextTeach + '.' : ''}${hwTask && !hwDone ? '\n\nתזכורת קטנה לעבור על: ' + hwTask : ''}${portalUnlocked ? '\n\nפתח את האזור האישי שלך בקליק:\n' + portalUrl : ''}\n\nנתראה בשיעור,\n${tutorName}`;
           } else {
-            body = `היי ${firstName}! תזכורת חברית לפתוח ל-5 דקות את פורטל התלמיד שלך ולסמן את היעדים השבועיים.${hwTask ? '\n\nלביצוע השבוע:\n' + hwTask : ''}\n\nפתיחה בקליק אחד (ללא סיסמה):\n${portalUrl}\n(שם: ${student.name} | קוד: ${student.studentAccessCode})\n\n${tutorName}`;
+            body = `היי ${firstName}! תזכורת חברית ${portalUnlocked ? 'לפתוח ל-5 דקות את פורטל התלמיד שלך ולסמן' : 'לעבור היום 5 דקות על החומר ו'}את היעדים השבועיים.${hwTask ? '\n\nלביצוע השבוע:\n' + hwTask : ''}${studentLinkBlockHe}\n\n${tutorName}`;
           }
         } else {
           subject = `Quick Practice Reminder for ${firstName} from ${tutorName}`;
           if (preset === 'new_homework') {
-            body = `Hi ${firstName}! I just posted fresh practice notes and homework in your Student Portal.${hwTask ? '\n\nHomework Focus:\n' + hwTask : ''}\n\nTap below to open your portal right on your phone:\n${portalUrl}\n(Name: ${student.name} | Code: ${student.studentAccessCode})\n\nBest,\n${tutorName}`;
+            body = `Hi ${firstName}! I just posted fresh practice notes and homework.${hwTask ? '\n\nHomework Focus:\n' + hwTask : ''}${studentLinkBlockEn}\n\nBest,\n${tutorName}`;
           } else if (preset === 'upcoming_class') {
-            body = `Hey ${firstName}! Looking forward to our upcoming session${nextTeach ? ' (' + nextTeach + ')' : ''}.${hwTask && !hwDone ? '\n\nQuick reminder to review: ' + hwTask : ''}\n\nOpen your Student Portal in 1 tap:\n${portalUrl}\n\nSee you soon,\n${tutorName}`;
+            body = `Hey ${firstName}! Looking forward to our upcoming session${nextTeach ? ' (' + nextTeach + ')' : ''}.${hwTask && !hwDone ? '\n\nQuick reminder to review: ' + hwTask : ''}${portalUnlocked ? '\n\nOpen your Student Portal in 1 tap:\n' + portalUrl : ''}\n\nSee you soon,\n${tutorName}`;
           } else {
-            body = `Hey ${firstName}! Quick friendly nudge to check your TutorPilot Student Portal for 5 minutes today and stay ahead of your goals.${hwTask ? '\n\nThis week’s practice:\n' + hwTask : ''}\n\n1-Tap Student Portal Link:\n${portalUrl}\n(Code: ${student.studentAccessCode})\n\nKeep going!\n${tutorName}`;
+            body = `Hey ${firstName}! Quick friendly nudge to spend 5 minutes practicing today and stay ahead of your goals.${hwTask ? '\n\nThis week’s practice:\n' + hwTask : ''}${studentLinkBlockEn}\n\nKeep going!\n${tutorName}`;
           }
         }
       } else {
@@ -38157,21 +38331,21 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
           subject = `עדכון התקדמות: ${student.name} · ${tutorName}`;
           const greeting = guardianName ? `שלום ${guardianName},` : 'שלום וברכה,';
           if (preset === 'great_class') {
-            body = `${greeting}\n\nרציתי לשתף ש${firstName} התקדם בצורה נהדרת בשיעור היום!${lastTaught ? '\n📖 למדנו היום: ' + lastTaught : ''}${hwTask ? '\n📝 לתרגול בבית: ' + hwTask : ''}\n\nאפשר לצפות בכל היעדים והחומרים בקישור לאזור התלמיד:\n${portalUrl}\n\nבברכה,\n${tutorName}`;
+            body = `${greeting}\n\nרציתי לשתף ש${firstName} התקדם בצורה נהדרת בשיעור היום!${lastTaught ? '\n📖 למדנו היום: ' + lastTaught : ''}${hwTask ? '\n📝 לתרגול בבית: ' + hwTask : ''}\n\n${portalAccessLineHe}\n\nבברכה,\n${tutorName}`;
           } else if (preset === 'milestone_checkin') {
-            body = `${greeting}\n\nעדכון ביניים על ההתקדמות של ${student.name}:\n📊 השלמת מסלול: ${progress.overallPct}%${goals.length ? ' · יעדים שהושלמו: ' + doneGoals + '/' + goals.length : ''}${nextTeach ? '\n🎯 היעד הבא שלנו: ' + nextTeach : ''}\n\nפורטל תרגול ישיר לתלמיד:\n${portalUrl}\n\nשבוע טוב ומבורך,\n${tutorName}`;
+            body = `${greeting}\n\nעדכון ביניים על ההתקדמות של ${student.name}:\n📊 השלמת מסלול: ${progress.overallPct}%${goals.length ? ' · יעדים שהושלמו: ' + doneGoals + '/' + goals.length : ''}${nextTeach ? '\n🎯 היעד הבא שלנו: ' + nextTeach : ''}\n\n${portalAccessLineHe}\n\nשבוע טוב ומבורך,\n${tutorName}`;
           } else {
-            body = `${greeting}\n\nהנה סיכום התקדמות עדכני עבור ${student.name}:${lastTaught ? '\n📖 נלמד לאחרונה: ' + lastTaught : ''}${nextTeach ? '\n➡️ בשיעור הבא: ' + nextTeach : ''}\n📊 התקדמות כוללת: ${progress.overallPct}% (${progress.completedClasses}/${progress.totalClasses} שיעורים)${hwTask ? '\n📝 שיעורי בית: ' + hwTask : ''}\n\nקישור ישיר לתלמיד (ללא סיסמה):\n${portalUrl}\n\nבברכה,\n${tutorName}`;
+            body = `${greeting}\n\nהנה סיכום התקדמות עדכני עבור ${student.name}:${lastTaught ? '\n📖 נלמד לאחרונה: ' + lastTaught : ''}${nextTeach ? '\n➡️ בשיעור הבא: ' + nextTeach : ''}\n📊 התקדמות כוללת: ${progress.overallPct}% (${progress.completedClasses}/${progress.totalClasses} שיעורים)${hwTask ? '\n📝 שיעורי בית: ' + hwTask : ''}\n\n${portalAccessLineHe}\n\nבברכה,\n${tutorName}`;
           }
         } else {
           subject = `Progress Update: ${student.name} · ${tutorName}`;
           const greeting = guardianName ? `Hi ${guardianName},` : 'Hello!';
           if (preset === 'great_class') {
-            body = `${greeting}\n\nQuick note to share that ${firstName} did a fantastic job in class today!${lastTaught ? '\n📖 Covered today: ' + lastTaught : ''}${hwTask ? '\n📝 Home practice: ' + hwTask : ''}\n\n${firstName} can tap straight into their Student Portal anytime here:\n${portalUrl}\n\nWarm regards,\n${tutorName}`;
+            body = `${greeting}\n\nQuick note to share that ${firstName} did a fantastic job in class today!${lastTaught ? '\n📖 Covered today: ' + lastTaught : ''}${hwTask ? '\n📝 Home practice: ' + hwTask : ''}\n\n${portalAccessLineEn}\n\nWarm regards,\n${tutorName}`;
           } else if (preset === 'milestone_checkin') {
-            body = `${greeting}\n\nHere is a milestone check-in on ${student.name}'s progress:\n📊 Course Progress: ${progress.overallPct}% (${progress.completedClasses}/${progress.totalClasses} classes)${goals.length ? ' | Goals mastered: ' + doneGoals + '/' + goals.length : ''}${nextTeach ? '\n🎯 Up next: ' + nextTeach : ''}\n\n1-Tap Student Portal Link:\n${portalUrl}\n\nBest,\n${tutorName}`;
+            body = `${greeting}\n\nHere is a milestone check-in on ${student.name}'s progress:\n📊 Course Progress: ${progress.overallPct}% (${progress.completedClasses}/${progress.totalClasses} classes)${goals.length ? ' | Goals mastered: ' + doneGoals + '/' + goals.length : ''}${nextTeach ? '\n🎯 Up next: ' + nextTeach : ''}\n\n${portalAccessLineEn}\n\nBest,\n${tutorName}`;
           } else {
-            body = `${greeting}\n\nHere is a quick progress summary for ${student.name}:${lastTaught ? '\n📖 Last taught: ' + lastTaught : ''}${nextTeach ? '\n➡️ Up next: ' + nextTeach : ''}\n📊 Overall progress: ${progress.overallPct}%${goals.length ? ' (' + doneGoals + '/' + goals.length + ' goals completed)' : ''}${hwTask ? '\n📝 Practice / Homework: ' + hwTask : ''}\n\nStudent Portal (1-tap access, no password):\n${portalUrl}\n\nBest regards,\n${tutorName}`;
+            body = `${greeting}\n\nHere is a quick progress summary for ${student.name}:${lastTaught ? '\n📖 Last taught: ' + lastTaught : ''}${nextTeach ? '\n➡️ Up next: ' + nextTeach : ''}\n📊 Overall progress: ${progress.overallPct}%${goals.length ? ' (' + doneGoals + '/' + goals.length + ' goals completed)' : ''}${hwTask ? '\n📝 Practice / Homework: ' + hwTask : ''}\n\n${portalAccessLineEn}\n\nBest regards,\n${tutorName}`;
           }
         }
       }
@@ -40079,9 +40253,19 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       if (!body || !activePortalInviteState) return;
       const st = activePortalInviteState;
       const student = (APP_STATE.students || []).find(s => s.id === st.studentId);
+      const connectCode = (st.result && st.result.parentConnectCode) || (student && student.parentConnectCode) || '';
 
       body.innerHTML = `
         <div class="space-y-4 text-xs">
+          ${connectCode ? `
+            <div class="p-3.5 rounded-2xl bg-sky-950/35 border border-sky-500/35 flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <div class="text-[11px] font-bold text-sky-200">Parent Connect Code</div>
+                <div class="text-[11px] text-slate-300 mt-0.5">Parents can enter <code class="px-1.5 py-0.5 rounded bg-slate-950 border border-sky-400/40 text-sky-300 font-mono font-bold">${escapeHtml(connectCode)}</code> in Parent Portal after signing up.</div>
+              </div>
+              <button type="button" onclick="copyParentConnectCode('${st.studentId}')" class="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-[11px] shrink-0">Copy Code</button>
+            </div>
+          ` : ''}
           ${st.result ? `
             <div class="p-4 rounded-2xl bg-emerald-950/35 border border-emerald-500/40 space-y-2.5">
               <div class="font-extrabold text-emerald-300">Portal Activation Invite Ready!</div>
@@ -40089,7 +40273,7 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
               <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 font-mono text-[11px] break-all text-white">${escapeHtml(st.result.activateUrl || '')}</div>
               <div class="flex items-center gap-2 flex-wrap">
                 <button type="button" onclick="copyToClipboardText('${escapeHtml(st.result.activateUrl || '')}', 'Activation link copied!')" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold">Copy Activation Link</button>
-                <a href="https://wa.me/?text=${encodeURIComponent(`Hi! Join TutorPilot to track ${student ? student.name : 'your'} lessons & homework (7-day free trial): ${st.result.activateUrl}`)}" target="_blank" rel="noopener" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold">Send on WhatsApp</a>
+                <a href="https://wa.me/?text=${encodeURIComponent(`Hi! Join TutorPilot to track ${student ? student.name : 'your'} lessons & homework (7-day free trial): ${st.result.activateUrl}${connectCode ? ` (or use Parent Connect Code: ${connectCode})` : ''}`)}" target="_blank" rel="noopener" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold">Send on WhatsApp</a>
               </div>
             </div>
           ` : `
@@ -40136,6 +40320,8 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
         const student = (APP_STATE.students || []).find(s => s.id === st.studentId);
         if (student) {
           student.learnerType = st.learnerType;
+          if (res && res.parentConnectCode) student.parentConnectCode = res.parentConnectCode;
+          if (!student.portalStatus || student.portalStatus === 'not_activated') student.portalStatus = 'invited';
           if (st.learnerType === 'child') {
             student.parentContact = { ...(student.parentContact || {}), name: st.name, email: st.email, phone: st.phone };
           }
@@ -40300,10 +40486,21 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
             </div>
           </div>
 
+          <div class="p-4 sm:p-5 rounded-3xl bg-slate-900/90 border border-sky-500/35 flex items-center justify-between gap-3 flex-wrap">
+            <div class="space-y-0.5 text-xs">
+              <div class="font-extrabold text-sky-200">Connect Student With Parent Connect Code</div>
+              <div class="text-slate-400">Have a code from your tutor (like <span class="font-mono text-sky-300">PAR-XXXXXX</span>)? Enter it to link the student and start your 7-day trial.</div>
+            </div>
+            <form id="form-parent-connect-code" onsubmit="submitParentConnectCode(event)" class="flex items-center gap-2 w-full sm:w-auto">
+              <input id="input-parent-connect-code" type="text" required placeholder="PAR-XXXXXX" autocomplete="off" class="flex-1 sm:w-44 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono uppercase tracking-wider focus:outline-none focus:border-sky-400" />
+              <button type="submit" id="btn-submit-parent-connect-code" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs shrink-0 transition">Connect</button>
+            </form>
+          </div>
+
           ${linked.length === 0 ? `
             <div class="p-8 rounded-3xl bg-slate-900 border border-slate-800 text-center space-y-2 text-sm text-slate-300">
               <div class="text-3xl">👨‍👩‍👧</div>
-              <p>No student profiles are linked to <strong>${escapeHtml(user.email || 'this email')}</strong> yet. Ask your tutor for your activation link or ensure your guardian email matches.</p>
+              <p>No student profiles are linked to <strong>${escapeHtml(user.email || 'this email')}</strong> yet. Enter your Parent Connect Code above, ask your tutor for your activation link, or ensure your guardian email matches.</p>
             </div>
           ` : linked.map(stu => {
             const ledger = getStudentLedgerSnapshot(stu);
@@ -40388,6 +40585,27 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
         </div>
       `;
       if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+    }
+
+    async function submitParentConnectCode(e) {
+      e.preventDefault();
+      const inp = document.getElementById('input-parent-connect-code');
+      const code = (inp && inp.value || '').trim().toUpperCase();
+      if (!code) {
+        showToast('Please enter the Parent Connect Code from your tutor.', true);
+        return;
+      }
+      try {
+        const res = await apiFetch('/api/family-portal/activate', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'redeem_invite', parentConnectCode: code })
+        });
+        if (inp) inp.value = '';
+        showToast((res && res.alreadyLinked) ? 'Student already linked to your account.' : 'Student connected! 7-day trial started.');
+        if (typeof enterFamilyPortalMode === 'function') await enterFamilyPortalMode();
+      } catch (err) {
+        showToast((err && err.message) || 'Could not redeem Parent Connect Code.', true);
+      }
     }
 
     // =========================================================================

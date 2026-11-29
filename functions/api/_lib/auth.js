@@ -284,8 +284,8 @@ export async function ensureD1User(db, clerkProfile, env, requestedAccountType =
         id, email, full_name, display_name_he, organization, role, school_id,
         account_type, account_status, suspended_reason, subscription_status, trial_days, trial_ends_at,
         ai_enabled, ai_tier_access, ai_daily_limit, ai_pro_daily_limit, ai_allow_platform_fallback,
-        admin_notes, last_active_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        free_student_portals, admin_notes, last_active_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(
       clerkProfile.sub,
       email,
@@ -303,6 +303,7 @@ export async function ensureD1User(db, clerkProfile, env, requestedAccountType =
       invite ? invite.ai_daily_limit : null,
       invite ? invite.ai_pro_daily_limit : null,
       invite ? invite.ai_allow_platform_fallback : 0,
+      invite && invite.free_student_portals ? 1 : 0,
       (invite && invite.admin_notes) || '',
       nowIso,
       nowIso,

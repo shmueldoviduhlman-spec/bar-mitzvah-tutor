@@ -99,7 +99,19 @@ export async function stripeApiRequest(env, method, apiPath, formObj = null, ext
   };
 }
 
-export function evaluateStudentPortalAccess(subRow, studentRow = null) {
+export function evaluateStudentPortalAccess(subRow, studentRow = null, tutorUser = null) {
+  if (tutorUser && Number(tutorUser.free_student_portals || 0) === 1) {
+    return {
+      portalStatus: 'comped',
+      canLogin: true,
+      readOnly: false,
+      reason: '',
+      unlockedByAdminGrant: true,
+      trialEndsAt: (subRow && subRow.trial_ends_at) || '',
+      currentPeriodEnd: (subRow && subRow.current_period_end) || '',
+      trialDaysLeft: 0
+    };
+  }
   const statusRaw = String((subRow && subRow.status) || (studentRow && studentRow.portal_status) || 'not_activated').toLowerCase();
   if (!subRow && (!studentRow || !studentRow.portal_status || statusRaw === 'not_activated')) {
     return { portalStatus: 'not_activated', canLogin: false, readOnly: true, reason: 'not_activated', trialDaysLeft: 0 };

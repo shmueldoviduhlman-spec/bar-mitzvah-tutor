@@ -2,6 +2,7 @@ import { handleOptions, jsonResponse } from '../_lib/cors.js';
 import { requireTutorAuth, requireTutorWriteAccess } from '../_lib/auth.js';
 import { ensureM142Schema } from '../_lib/billing_config.js';
 import { loadStudentBillingSnapshot } from '../_lib/ledger_ops.js';
+import { evaluateStudentPortalAccess } from '../_lib/reconcile_billing.js';
 import { mapStudentRowToClient } from '../workspace/bootstrap.js';
 import { buildStudentDbFields } from './index.js';
 
@@ -21,9 +22,16 @@ export async function onRequestGet(context) {
     return jsonResponse({ error: 'Student not found' }, 404, context.request, context.env);
   }
   const snap = await loadStudentBillingSnapshot(context.env.DB, row).catch(() => null);
+  const stuAccess = evaluateStudentPortalAccess(snap && snap.subscription, row, auth.user);
+  const portalUnlocked = Boolean(auth.user.free_student_portals || (stuAccess && stuAccess.canLogin));
+  const mapped = mapStudentRowToClient(row);
   return jsonResponse({
     student: {
-      ...mapStudentRowToClient(row),
+      ...mapped,
+      portalStatus: stuAccess.portalStatus,
+      portalUnlocked,
+      parentConnectCode: row.parent_connect_code || '',
+      studentAccessCode: portalUnlocked ? mapped.studentAccessCode : '',
       ...(snap ? { ledger: snap.ledger, sessionInstances: snap.sessions.slice(0, 60) } : {})
     }
   }, 200, context.request, context.env);
@@ -56,9 +64,9 @@ export async function onRequestPut(context) {
       status, archived, archived_at, sort_order, parsha_or_date, profile_json,
       private_notes, shared_notes_json, skills_json, schedule_json, progress_json,
       updated_by, created_at, updated_at,
-      learner_type, portal_status, lesson_rate_cents, lesson_currency,
+      learner_type, portal_status, parent_connect_code, lesson_rate_cents, lesson_currency,
       custom_billing_policy_json, opening_lessons_taught, opening_balance_cents
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
       access_code = excluded.access_code,
@@ -77,6 +85,7 @@ export async function onRequestPut(context) {
       updated_by = excluded.updated_by,
       updated_at = excluded.updated_at,
       learner_type = excluded.learner_type,
+      parent_connect_code = CASE WHEN students.parent_connect_code = '' OR students.parent_connect_code IS NULL THEN excluded.parent_connect_code ELSE students.parent_connect_code END,
       lesson_rate_cents = excluded.lesson_rate_cents,
       lesson_currency = excluded.lesson_currency,
       custom_billing_policy_json = excluded.custom_billing_policy_json,
@@ -87,7 +96,7 @@ export async function onRequestPut(context) {
     f.status, f.archived, f.archived_at, f.sort_order, f.parsha_or_date, f.profile_json,
     f.private_notes, f.shared_notes_json, f.skills_json, f.schedule_json, f.progress_json,
     f.updated_by, f.created_at, f.updated_at,
-    f.learner_type, f.portal_status, f.lesson_rate_cents, f.lesson_currency,
+    f.learner_type, f.portal_status, f.parent_connect_code, f.lesson_rate_cents, f.lesson_currency,
     f.custom_billing_policy_json, f.opening_lessons_taught, f.opening_balance_cents
   ).run();
 
@@ -95,7 +104,16 @@ export async function onRequestPut(context) {
   let studentOut = saved ? mapStudentRowToClient(saved) : null;
   if (studentOut && saved) {
     const snap = await loadStudentBillingSnapshot(env.DB, saved).catch(() => null);
-    if (snap) studentOut = { ...studentOut, ledger: snap.ledger, sessionInstances: snap.sessions.slice(0, 60) };
+    const stuAccess = evaluateStudentPortalAccess(snap && snap.subscription, saved, auth.user);
+    const portalUnlocked = Boolean(auth.user.free_student_portals || (stuAccess && stuAccess.canLogin));
+    studentOut = {
+      ...studentOut,
+      portalStatus: stuAccess.portalStatus,
+      portalUnlocked,
+      parentConnectCode: saved.parent_connect_code || f.parent_connect_code || '',
+      studentAccessCode: portalUnlocked ? studentOut.studentAccessCode : '',
+      ...(snap ? { ledger: snap.ledger, sessionInstances: snap.sessions.slice(0, 60) } : {})
+    };
   }
   return jsonResponse({ ok: true, student: studentOut }, 200, request, env);
 }

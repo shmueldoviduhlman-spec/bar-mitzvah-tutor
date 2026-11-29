@@ -6980,14 +6980,17 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     sandbox.APP_STATE.customCourses[0].format_type === 'custom_blueprint' &&
     sandbox.APP_STATE.customCourses[0].lessons.length === 2 &&
     sandbox.APP_STATE.students.length === 1 &&
-    sandbox.APP_STATE.students[0].studentAccessCode.length >= 6,
-    'completeOnboardingWizard seeds a custom_blueprint 2-lesson course and sample student with Portal code'
+    sandbox.APP_STATE.students[0].parentConnectCode.startsWith('PAR-'),
+    'completeOnboardingWizard seeds a custom_blueprint 2-lesson course and sample student with Parent Connect Code'
   );
   sandbox.closeFirstLoginOnboardingModal(true);
   assert(getOrCreateElem('modal-first-login-onboarding').classList.contains('hidden'), 'closeFirstLoginOnboardingModal closes cleanly');
 
-  // 4. Parent Progress Summary & Student Practice Reminder Outreach Composer (WhatsApp / SMS / Email + 1-Tap URL)
+  // 4. Parent Progress Summary & Student Practice Reminder Outreach Composer (WhatsApp / SMS / Email + 1-Tap URL once portal unlocked)
   const sampleStu72 = sandbox.APP_STATE.students[0];
+  sampleStu72.portalStatus = 'trialing';
+  sampleStu72.portalUnlocked = true;
+  sandbox.ensureStudentSkills(sampleStu72);
   const directUrl72 = sandbox.getStudentPortalDirectUrl(sampleStu72);
   assert(
     directUrl72.includes('?student=1') &&
@@ -7451,6 +7454,117 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.accessMode = prevAccess74;
   sandbox.APP_STATE.studentPortalStudent = prevSp74;
   sandbox.studentPortalActiveTab = prevTab74;
+
+  // =========================================================================
+  // GATE 75: Unactivated Student Portal Tab 2 Lock, Parent Connect Code & Admin Comp Grants
+  // =========================================================================
+  console.log('\n[GATE 75] Checking Tab 2 lock until Parent connects, Parent Connect Code flow & Super Admin grants...');
+  const prevStudents75 = sandbox.APP_STATE.students;
+  const prevUser75 = sandbox.APP_STATE.currentUser;
+  const prevDrawerId75 = sandbox.APP_STATE.activeStudentDrawerId;
+
+  sandbox.APP_STATE.currentUser = { id: 'usr_std_75', email: 'tutor75@example.com', role: 'user', freeStudentPortals: false };
+  const lockedStu75 = {
+    id: 'stu_locked_75',
+    name: 'Noam Locked',
+    subject: 'Shoftim',
+    gradeLevel: 'Middle School (7th)',
+    status: 'active',
+    portalStatus: 'not_activated',
+    portalUnlocked: false,
+    parentConnectCode: 'PAR-75LOCK',
+    studentAccessCode: '',
+    parentContact: { name: 'Sarah Locked', phone: '555-7500', email: 'sarah75@example.com' },
+    studentContact: { phone: '', email: '' },
+    skills: sandbox.getDefaultStudentSkills(),
+    schedule: [],
+    sharedNotes: [],
+    notes: 'Private tutor note 75'
+  };
+  sandbox.APP_STATE.students = [lockedStu75];
+  sandbox.APP_STATE.activeStudentDrawerId = lockedStu75.id;
+  sandbox.renderStudentDrawer(lockedStu75.id, true);
+  const lockedDrawerHtml75 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    !lockedDrawerHtml75.includes('btn-student-profile-tab-portal') &&
+    !lockedDrawerHtml75.includes('student-profile-panel-portal') &&
+    !lockedDrawerHtml75.includes('drawer-student-access-code') &&
+    !lockedDrawerHtml75.includes('btn-copy-student-invite') &&
+    !lockedDrawerHtml75.includes('btn-preview-student-portal') &&
+    !lockedDrawerHtml75.includes('btn-drawer-remind-student') &&
+    lockedDrawerHtml75.includes('drawer-parent-connect-card') &&
+    lockedDrawerHtml75.includes('PAR-75LOCK') &&
+    lockedDrawerHtml75.includes('btn-student-profile-tab-progress'),
+    'Unactivated student completely hides Tab 2 & Student Code/View/Remind controls while showing Parent Connect Code in Tab 1'
+  );
+
+  // Guard check: attempting to switch to Tab 2 or preview while locked keeps Tab 1 active & never mints studentAccessCode
+  sandbox.switchStudentProfileTab(lockedStu75.id, 'portal');
+  assert(
+    sandbox.studentProfileTabMap[lockedStu75.id] === 'progress' && !lockedStu75.studentAccessCode,
+    'switchStudentProfileTab refuses Tab 2 and ensureStudentSkills keeps studentAccessCode redacted when locked'
+  );
+
+  // Outreach check: Parent Summary draft omits student_code & includes Parent Connect Code when locked
+  const parentDraft75 = sandbox.buildOutreachDraftText(lockedStu75, { recipient: 'parent', preset: 'progress_summary', lang: 'en', includeViral: false });
+  assert(
+    !String(parentDraft75.body).includes('student_code=') &&
+    String(parentDraft75.body).includes('PAR-75LOCK'),
+    'Outreach draft shares Parent Connect Code instead of Student Portal login link when student is unactivated'
+  );
+
+  // Super Admin Free Student Portals unlock check on Tutor account
+  sandbox.APP_STATE.currentUser = { id: 'usr_super_75', email: 'shmueldoviduhlman@gmail.com', role: 'super_admin', freeStudentPortals: true };
+  sandbox.renderStudentDrawer(lockedStu75.id, true);
+  const compedDrawerHtml75 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    compedDrawerHtml75.includes('btn-student-profile-tab-portal') &&
+    compedDrawerHtml75.includes('student-profile-panel-portal') &&
+    compedDrawerHtml75.includes('drawer-student-access-code') &&
+    compedDrawerHtml75.includes('Free Grant'),
+    'Tutor with Super Admin freeStudentPortals grant unlocks Tab 2 and Student Portal controls immediately'
+  );
+
+  // Parent activation unlock check for standard Tutor without freeStudentPortals grant
+  sandbox.APP_STATE.currentUser = { id: 'usr_std_75', email: 'tutor75@example.com', role: 'user', freeStudentPortals: false };
+  lockedStu75.portalStatus = 'trialing';
+  lockedStu75.portalUnlocked = true;
+  sandbox.renderStudentDrawer(lockedStu75.id, true);
+  const parentActivatedDrawerHtml75 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    parentActivatedDrawerHtml75.includes('btn-student-profile-tab-portal') &&
+    parentActivatedDrawerHtml75.includes('drawer-student-access-code') &&
+    !!lockedStu75.studentAccessCode,
+    'Standard tutor unlocks Tab 2 & generates Student Access Code once Parent connects/activates (trialing/active)'
+  );
+
+  // Backend & Migration Contract Assertions for Comp Grants & Parent Connect Code
+  const { evaluateStudentPortalAccess } = await import('./functions/api/_lib/reconcile_billing.js');
+  const blockedAccess75 = evaluateStudentPortalAccess(null, { portal_status: 'not_activated' }, { free_student_portals: 0 });
+  const grantedAccess75 = evaluateStudentPortalAccess(null, { portal_status: 'not_activated' }, { free_student_portals: 1 });
+  assert(
+    blockedAccess75.canLogin === false && blockedAccess75.portalStatus === 'not_activated' &&
+    grantedAccess75.canLogin === true && grantedAccess75.portalStatus === 'comped' && grantedAccess75.unlockedByAdminGrant === true,
+    'evaluateStudentPortalAccess enforces Parent activation by default and unlocks comped portal when tutor has free_student_portals=1'
+  );
+
+  const activateSrc75 = fs.readFileSync(path.join(__dirname, 'functions/api/family-portal/activate.js'), 'utf8');
+  const adminIdSrc75 = fs.readFileSync(path.join(__dirname, 'functions/api/admin/users/[id].js'), 'utf8');
+  const bootstrapSrc75 = fs.readFileSync(path.join(__dirname, 'functions/api/workspace/bootstrap.js'), 'utf8');
+  const mig0003Sql75 = fs.readFileSync(path.join(__dirname, 'migrations/0003_parent_connect_and_comp_grants.sql'), 'utf8');
+  assert(
+    activateSrc75.includes('parentConnectCode') &&
+    adminIdSrc75.includes('freeStudentPortals') &&
+    adminIdSrc75.includes('grantFullFreeAccess') &&
+    bootstrapSrc75.includes('portalUnlocked') &&
+    mig0003Sql75.includes('parent_connect_code') &&
+    mig0003Sql75.includes('free_student_portals'),
+    'Backend API endpoints & migration 0003 implement Parent Connect Code, studentAccessCode redaction, and Super Admin dual grants'
+  );
+
+  sandbox.APP_STATE.students = prevStudents75;
+  sandbox.APP_STATE.currentUser = prevUser75;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawerId75;
 
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
