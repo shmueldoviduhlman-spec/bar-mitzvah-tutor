@@ -7637,6 +7637,30 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     'Student Portal renders compact horizontal 3-column mobile strip for children and 2x2/4-col strip for adults'
   );
 
+  // Duplicate session instances deduplication check (same student + date + startTime across schedule + multiple cs_ instances)
+  const dupStu76 = {
+    id: 'stu_dup_76',
+    name: 'Evi DupTest',
+    archived: false,
+    schedule: [{ id: 'les_dup_1', dateStr: '2026-11-24', time: '3:30 PM', status: 'scheduled', repeatWeekly: false }],
+    sessionInstances: [
+      { id: 'cs_old_1', student_id: 'stu_dup_76', session_date: '2026-11-24', start_time: '3:30 PM', status: 'scheduled', updated_at: '2026-11-29T22:01:00Z' },
+      { id: 'cs_mid_2', student_id: 'stu_dup_76', session_date: '2026-11-24', start_time: '3:30 PM', status: 'completed', updated_at: '2026-11-29T22:05:00Z' },
+      { id: 'cs_new_3', student_id: 'stu_dup_76', session_date: '2026-11-24', start_time: '3:30 PM', status: 'completed', updated_at: '2026-11-29T22:06:47Z' }
+    ]
+  };
+  sandbox.APP_STATE.students = [dupStu76];
+  const dedupedSessions76 = sandbox.getScheduledSessionsForDate(new Date('2026-11-24T12:00:00'));
+  const ledgerOpsSrc76 = fs.readFileSync(path.join(__dirname, 'functions/api/_lib/ledger_ops.js'), 'utf8');
+  assert(
+    dedupedSessions76.length === 1 &&
+    dedupedSessions76[0].status === 'completed' &&
+    dedupedSessions76[0].sessionInstanceId === 'cs_new_3' &&
+    !ledgerOpsSrc76.includes('if (!existingSess && !requestedId)') &&
+    ledgerOpsSrc76.includes('lookupSeriesKey'),
+    'getScheduledSessionsForDate deduplicates multiple same-time calendar_sessions and ledger_ops matches non-cs slot IDs cleanly'
+  );
+
   sandbox.APP_STATE.studentPortalMode = false;
   sandbox.APP_STATE.students = prevStudents76;
   sandbox.APP_STATE.activeStudentDrawerId = prevDrawer76;

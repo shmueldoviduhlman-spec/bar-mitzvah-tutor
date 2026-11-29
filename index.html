@@ -31421,21 +31421,34 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       const dayOfWeek = targetDate.getDay();
 
       const sessions = [];
+      const seenStudentTimeKeys = new Set();
       (APP_STATE.students || []).forEach(student => {
         if (!student || student.archived) return;
         const parshaInfo = getStudentParshaAndDate(student);
-        const instances = Array.isArray(student.sessionInstances) ? student.sessionInstances : [];
+        const instances = (Array.isArray(student.sessionInstances) ? student.sessionInstances : [])
+          .slice()
+          .sort((a, b) => String((b && (b.updated_at || b.updatedAt || b.created_at || b.createdAt)) || '').localeCompare(String((a && (a.updated_at || a.updatedAt || a.created_at || a.createdAt)) || '')));
         const matchedInstanceIds = new Set();
         (student.schedule || []).forEach(s => {
           const matchesWeekly = !!(s.repeatWeekly && s.dayOfWeek === dayOfWeek);
           const matchesSingle = !!(!s.repeatWeekly && s.dateStr === dateStr);
           if (!matchesWeekly && !matchesSingle) return;
 
-          const inst = instances.find(item =>
-            item && (item.session_date === dateStr || item.sessionDate === dateStr) &&
-            ((item.series_schedule_id || item.schedule_slot_id || item.scheduleSlotId) === s.id || (!(item.series_schedule_id || item.schedule_slot_id || item.scheduleSlotId) && (item.start_time || item.startTime) === (s.time || '')))
-          );
-          if (inst && inst.id) matchedInstanceIds.add(inst.id);
+          const slotTimeKey = `${student.id}|${dateStr}|${String(s.time || '').trim().toLowerCase()}`;
+          if (seenStudentTimeKeys.has(slotTimeKey)) return;
+          seenStudentTimeKeys.add(slotTimeKey);
+
+          const matchingInsts = instances.filter(item => {
+            if (!item || (item.session_date !== dateStr && item.sessionDate !== dateStr)) return false;
+            const itemSeries = item.series_schedule_id || item.schedule_slot_id || item.scheduleSlotId || '';
+            const itemTime = String(item.start_time || item.startTime || '').trim().toLowerCase();
+            if (itemSeries && itemSeries === s.id) return true;
+            if (!itemSeries && itemTime && itemTime === String(s.time || '').trim().toLowerCase()) return true;
+            if (itemTime && itemTime === String(s.time || '').trim().toLowerCase()) return true;
+            return false;
+          });
+          matchingInsts.forEach(item => { if (item && item.id) matchedInstanceIds.add(item.id); });
+          const inst = matchingInsts[0] || null;
           const perDateStatus = (s.dateStatuses && s.dateStatuses[dateStr]) || '';
           const resolvedStatus = (inst && inst.status) || (s.repeatWeekly ? (perDateStatus || 'scheduled') : (s.status || perDateStatus || 'scheduled'));
 
@@ -31459,10 +31472,14 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           if (!inst || matchedInstanceIds.has(inst.id)) return;
           const instDate = inst.session_date || inst.sessionDate || '';
           if (instDate !== dateStr) return;
+          const instTime = String(inst.start_time || inst.startTime || '').trim();
+          const instTimeKey = `${student.id}|${dateStr}|${instTime.toLowerCase()}`;
+          if (seenStudentTimeKeys.has(instTimeKey)) return;
+          seenStudentTimeKeys.add(instTimeKey);
           sessions.push({
             id: inst.series_schedule_id || inst.schedule_slot_id || inst.id,
             sessionInstanceId: inst.id,
-            time: inst.start_time || inst.startTime || '',
+            time: instTime,
             dateStr,
             repeatWeekly: false,
             status: inst.status || 'scheduled',

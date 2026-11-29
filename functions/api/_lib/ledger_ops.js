@@ -100,23 +100,6 @@ export async function upsertCalendarSessionAndSyncStudent(db, {
     overrideChargeCents: overrideCents
   });
 
-  let existingSess = null;
-  if (requestedId) {
-    existingSess = await db.prepare(
-      'SELECT * FROM calendar_sessions WHERE id = ? AND student_id = ?'
-    ).bind(requestedId, studentRow.id).first().catch(() => null);
-  }
-  if (!existingSess && seriesId) {
-    existingSess = await db.prepare(
-      'SELECT * FROM calendar_sessions WHERE student_id = ? AND session_date = ? AND series_schedule_id = ?'
-    ).bind(studentRow.id, sessionDate, seriesId).first().catch(() => null);
-  }
-  if (!existingSess && !requestedId) {
-    existingSess = await db.prepare(
-      'SELECT * FROM calendar_sessions WHERE student_id = ? AND session_date = ? ORDER BY created_at DESC LIMIT 1'
-    ).bind(studentRow.id, sessionDate).first().catch(() => null);
-  }
-
   // Pull time / topic / series context from matching schedule_json slot if present
   const schedule = safeJsonParse(studentRow.schedule_json, []).map(item => ({ ...(item || {}) }));
   const parsedDateObj = /^\d{4}-\d{2}-\d{2}$/.test(sessionDate) ? new Date(`${sessionDate}T12:00:00`) : new Date();
@@ -132,9 +115,35 @@ export async function upsertCalendarSessionAndSyncStudent(db, {
   });
 
   const matchingSchedSlot = matchingSchedIdx >= 0 ? schedule[matchingSchedIdx] : null;
+  const lookupSeriesKey = seriesId || (requestedId && !requestedId.startsWith('cs_') ? requestedId : '');
+  const lookupTime = String(body.startTime || body.time || (matchingSchedSlot && (matchingSchedSlot.time || matchingSchedSlot.timeSlot)) || '').trim();
+
+  let existingSess = null;
+  if (requestedId) {
+    existingSess = await db.prepare(
+      'SELECT * FROM calendar_sessions WHERE id = ? AND student_id = ?'
+    ).bind(requestedId, studentRow.id).first().catch(() => null);
+  }
+  if (!existingSess && lookupSeriesKey) {
+    existingSess = await db.prepare(
+      'SELECT * FROM calendar_sessions WHERE student_id = ? AND session_date = ? AND series_schedule_id = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1'
+    ).bind(studentRow.id, sessionDate, lookupSeriesKey).first().catch(() => null);
+  }
+  if (!existingSess && lookupTime) {
+    existingSess = await db.prepare(
+      'SELECT * FROM calendar_sessions WHERE student_id = ? AND session_date = ? AND start_time = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1'
+    ).bind(studentRow.id, sessionDate, lookupTime).first().catch(() => null);
+  }
+  if (!existingSess) {
+    existingSess = await db.prepare(
+      'SELECT * FROM calendar_sessions WHERE student_id = ? AND session_date = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1'
+    ).bind(studentRow.id, sessionDate).first().catch(() => null);
+  }
+
   const resolvedSeriesId = (existingSess && existingSess.series_schedule_id)
     || seriesId
-    || (matchingSchedSlot && matchingSchedSlot.repeatWeekly ? matchingSchedSlot.id : '');
+    || (matchingSchedSlot && matchingSchedSlot.id)
+    || (requestedId && !requestedId.startsWith('cs_') ? requestedId : '');
 
   const csId = (existingSess && existingSess.id)
     || (requestedId && requestedId.startsWith('cs_') ? requestedId : '')
