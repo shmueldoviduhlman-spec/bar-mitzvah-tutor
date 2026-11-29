@@ -356,7 +356,7 @@ async function handleAction(action, params, auth, env, cors) {
     if (isMissed || (markCompleted && params.lastTaught !== undefined)) {
       const targetUiStatus = outcome === 'canceled' ? 'cancelled' : outcome;
       if (todaySess) {
-        if (todaySess.repeatWeekly && isMissed) {
+        if (todaySess.repeatWeekly) {
           todaySess.dateStatuses = { ...(todaySess.dateStatuses || {}), [todayYMD]: targetUiStatus };
         } else if (todaySess.status !== 'cancelled' || isMissed) {
           todaySess.status = targetUiStatus;
@@ -375,7 +375,10 @@ async function handleAction(action, params, auth, env, cors) {
     try {
       const tutorRow = await env.DB.prepare('SELECT billing_policy_json FROM users WHERE id = ?').bind(auth.userId).first();
       const policy = safeParse(tutorRow && tutorRow.billing_policy_json, {});
-      const rateCents = Number(studentRow.lesson_rate_cents || 0) || Number(policy.defaultRateCents || 0);
+      const profileObj = safeParse(studentRow.profile_json, {});
+      const hourlyNum = Number(String(profileObj.hourlyRate || '').replace(/[^0-9.]/g, ''));
+      const profileRateCents = Number.isFinite(hourlyNum) && hourlyNum > 0 ? Math.round(hourlyNum * 100) : 0;
+      const rateCents = Number(studentRow.lesson_rate_cents || 0) || profileRateCents || Number(policy.defaultRateCents || 0);
       const currency = String(studentRow.lesson_currency || policy.currency || 'USD');
       let chargeCents = 0;
       if (params.waiveFee === true) {
@@ -388,9 +391,17 @@ async function handleAction(action, params, auth, env, cors) {
         if (r.mode === 'percent') chargeCents = Math.round((rateCents * Number(r.value || 0)) / 100);
         else if (r.mode === 'flat') chargeCents = Math.max(0, Math.round(Number(r.value || 0)));
       }
-      const existingCs = await env.DB.prepare(
-        'SELECT id FROM calendar_sessions WHERE student_id = ? AND session_date = ? LIMIT 1'
-      ).bind(studentRow.id, todayYMD).first();
+      const seriesKey = todaySess ? (todaySess.id || '') : '';
+      let existingCs = seriesKey
+        ? await env.DB.prepare(
+            'SELECT id FROM calendar_sessions WHERE student_id = ? AND session_date = ? AND series_schedule_id = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1'
+          ).bind(studentRow.id, todayYMD, seriesKey).first().catch(() => null)
+        : null;
+      if (!existingCs) {
+        existingCs = await env.DB.prepare(
+          'SELECT id FROM calendar_sessions WHERE student_id = ? AND session_date = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1'
+        ).bind(studentRow.id, todayYMD).first().catch(() => null);
+      }
       const csId = (existingCs && existingCs.id) || `cs_ext_${todayYMD}_${studentRow.id.slice(-8)}`;
       await env.DB.prepare(
         `INSERT INTO calendar_sessions (
@@ -401,6 +412,7 @@ async function handleAction(action, params, auth, env, cors) {
           completed_at, canceled_at, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, '', '', ?, ?, 60, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'external_agent', ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
+          series_schedule_id = CASE WHEN excluded.series_schedule_id != '' THEN excluded.series_schedule_id ELSE calendar_sessions.series_schedule_id END,
           status = excluded.status,
           counts_as_taught = excluded.counts_as_taught,
           charge_cents = excluded.charge_cents,
@@ -414,7 +426,7 @@ async function handleAction(action, params, auth, env, cors) {
         auth.schoolId,
         auth.userId,
         studentRow.id,
-        (todaySess && todaySess.repeatWeekly) ? (todaySess.id || '') : '',
+        seriesKey,
         todayYMD,
         (todaySess && (todaySess.time || todaySess.timeSlot)) || '4:30 PM',
         (!isMissed && params.lastTaught) ? String(params.lastTaught).trim() : ((todaySess && todaySess.topic) || 'Tutoring Session'),

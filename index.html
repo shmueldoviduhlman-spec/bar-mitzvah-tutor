@@ -34898,6 +34898,28 @@ Guidelines:
         if (args.nextToTeach !== undefined && student.skills) {
           student.skills.nextToTeach = String(args.nextToTeach).trim();
         }
+        if (args.lastTaught !== undefined && typeof syncSessionRecapToCloud === 'function' && isHttpRuntime()) {
+          const nowSyncObj = new Date();
+          const syncYMD = typeof formatDateToYMD === 'function' ? formatDateToYMD(nowSyncObj) : nowSyncObj.toISOString().split('T')[0];
+          const syncDow = nowSyncObj.getDay();
+          const matchedSyncSess = Array.isArray(student.schedule)
+            ? student.schedule.find(sess => sess && (sess.dateStr === syncYMD || (sess.repeatWeekly && sess.dayOfWeek === syncDow)))
+            : null;
+          if (!matchedSyncSess || (matchedSyncSess.status !== 'cancelled' && matchedSyncSess.status !== 'canceled')) {
+            syncSessionRecapToCloud({
+              studentId: student.id,
+              studentNameOrId: student.name,
+              sessionId: (matchedSyncSess && matchedSyncSess.id) || '',
+              sessionDate: syncYMD,
+              startTime: (matchedSyncSess && matchedSyncSess.time) || '4:30 PM',
+              outcome: 'completed',
+              summaryTaught: student.skills ? (student.skills.lastTaught || '') : String(args.lastTaught || '').trim(),
+              homeworkTask: args.homeworkTask || '',
+              nextToTeach: student.skills ? (student.skills.nextToTeach || '') : String(args.nextToTeach || '').trim(),
+              recapSource: 'ai_agent'
+            });
+          }
+        }
 
         saveStudentsToStorage(true);
         pushStudentToCloud(student);
@@ -36384,18 +36406,21 @@ WORKFLOW RULES & SAFETY BOUNDARIES (ENFORCED BY SERVER):
             const timeLabel = sess.time || '';
             const nextToTeach = resolveStudentNextToTeach(studentObj, sess.topic);
             return `
-              <button type="button" onclick="switchTab('calendar'); openCalendarDateView('${escapeHtml(todayYMD)}', '${escapeHtml(sess.id)}');" class="w-full p-2.5 rounded-xl bg-slate-800/55 hover:bg-slate-800 border border-slate-800/75 text-left rtl:text-right transition space-y-1">
+              <div class="w-full p-2.5 rounded-xl bg-slate-800/55 hover:bg-slate-800 border border-slate-800/75 transition space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-1.5 min-w-0">
+                  <button type="button" onclick="switchTab('calendar'); openCalendarDateView('${escapeHtml(todayYMD)}', '${escapeHtml(sess.id)}');" class="flex items-center gap-1.5 min-w-0 flex-1 text-left rtl:text-right">
                     <span class="w-1.5 h-1.5 rounded-full shrink-0 ${isDone ? 'bg-emerald-400' : 'bg-amber-400'}"></span>
                     <span class="text-xs font-bold text-white truncate">${escapeHtml(studentName)}</span>
+                  </button>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <span class="text-[10px] font-mono text-indigo-400 font-semibold">${escapeHtml(timeLabel)}</span>
+                    <button type="button" onclick="openSessionRecapModal('${escapeHtml(sess.studentId)}', '${escapeHtml(sess.id)}', '${escapeHtml(todayYMD)}', '${escapeHtml(timeLabel)}')" class="px-1.5 py-0.5 rounded-md ${isDone ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35' : 'bg-indigo-500/25 hover:bg-indigo-500/40 text-indigo-200 border border-indigo-400/35'} text-[10px] font-bold transition">${isDone ? (isHe ? 'ערוך' : '✓ Edit') : (isHe ? 'סיכום' : 'Recap')}</button>
                   </div>
-                  <span class="text-[10px] font-mono text-indigo-400 font-semibold shrink-0">${escapeHtml(timeLabel)}</span>
                 </div>
-                <div dir="auto" class="text-[11px] leading-snug line-clamp-2 pl-3 rtl:pl-0 rtl:pr-3 ${nextToTeach ? 'text-slate-200 font-medium' : 'text-slate-500 italic'}">
+                <button type="button" onclick="switchTab('calendar'); openCalendarDateView('${escapeHtml(todayYMD)}', '${escapeHtml(sess.id)}');" dir="auto" class="w-full text-left rtl:text-right text-[11px] leading-snug line-clamp-2 pl-3 rtl:pl-0 rtl:pr-3 ${nextToTeach ? 'text-slate-200 font-medium' : 'text-slate-500 italic'}">
                   ${nextToTeach ? escapeHtml(nextToTeach) : (isHe ? 'לחץ להגדיר מה ללמד' : 'Click to set what to teach')}
-                </div>
-              </button>
+                </button>
+              </div>
             `;
           }).join('')}
           ${todaySessions.length > 6 ? `<button type="button" onclick="switchTab('calendar'); openCalendarDateView('${escapeHtml(todayYMD)}');" class="w-full text-center text-[10px] font-semibold text-indigo-400 hover:text-indigo-300 py-1">+${todaySessions.length - 6} ${isHe ? 'תלמידים נוספים' : 'more students'}</button>` : ''}
@@ -38827,7 +38852,7 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
     // =========================================================================
     // M142 BILLING, SESSION RECAPS, 2-STEP PAYMENTS & FAMILY PORTAL CONTROLLERS
     // =========================================================================
-    let activeSessionRecapState = null;
+    var activeSessionRecapState = null;
     let activeBillingSettingsTab = 'plan';
     let activePaymentRequestState = null;
     let activePublicPaymentState = { token: '', data: null, loading: false, error: '' };
@@ -39203,7 +39228,7 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
     // -------------------------------------------------------------------------
     // MODAL 1: END-OF-SESSION AI RECAP & MISSED SESSION LOGGER
     // -------------------------------------------------------------------------
-    function openSessionRecapModal(studentId, sessionId, dateStr) {
+    function openSessionRecapModal(studentId, sessionId, dateStr, startTime) {
       if (!guardTutorWriteAllowed()) return;
       const students = Array.isArray(APP_STATE.students) ? APP_STATE.students.filter(s => s && !s.archived) : [];
       const fallbackStu = studentId ? students.find(s => s.id === studentId) : students[0];
@@ -39218,7 +39243,7 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
         studentId: fallbackStu ? fallbackStu.id : '',
         sessionId: chosenSess ? chosenSess.id : (sessionId || ''),
         sessionDate: chosenDate,
-        startTime: (chosenSess && chosenSess.time) || '',
+        startTime: startTime || (chosenSess && chosenSess.time) || '',
         outcome: 'completed',
         rawNote: '',
         summaryTaught: '',
@@ -39385,6 +39410,11 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
             if (inferred.homeworkTask && !activeSessionRecapState.homeworkTask) activeSessionRecapState.homeworkTask = inferred.homeworkTask;
             if (inferred.nextToTeach && !activeSessionRecapState.nextToTeach) activeSessionRecapState.nextToTeach = inferred.nextToTeach;
             if (inferred.cancelReason && !activeSessionRecapState.cancelReason) activeSessionRecapState.cancelReason = inferred.cancelReason;
+            renderSessionRecapModalBody();
+            if (typeof applySmartParseOnRecapNote === 'function') {
+              applySmartParseOnRecapNote();
+            }
+            return;
           }
           renderSessionRecapModalBody();
         };
@@ -39403,18 +39433,44 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       }
     }
 
+    function buildRecapCourseContextForStudent(student) {
+      if (!student) return '';
+      const sk = student.skills || {};
+      const lines = [];
+      if (student.subject) lines.push(`Subject: ${student.subject}`);
+      if (sk.lastTaught) lines.push(`Previous Last Taught: ${sk.lastTaught}`);
+      if (sk.nextToTeach) lines.push(`Previously Planned Next Topic: ${sk.nextToTeach}`);
+      const courses = Array.isArray(APP_STATE.customCourses) ? APP_STATE.customCourses.filter(c => c && !c.archived) : [];
+      const enrolled = Array.isArray(student.enrolledCourseIds) ? student.enrolledCourseIds : [];
+      const relevantCourses = enrolled.length > 0 ? courses.filter(c => enrolled.includes(c.id)) : courses.slice(0, 2);
+      relevantCourses.slice(0, 3).forEach(c => {
+        const titles = (Array.isArray(c.lessons) ? c.lessons : [])
+          .filter(l => l && !l.archived)
+          .slice(0, 25)
+          .map((l, idx) => `${l.lesson_num || (idx + 1)}. ${l.title || l.title_en || l.title_he || ''}`)
+          .filter(Boolean);
+        if (titles.length > 0) {
+          lines.push(`Course "${c.title || 'Course'}" lessons: ${titles.join(' | ')}`);
+        }
+      });
+      return lines.join('\n');
+    }
+
     async function applySmartParseOnRecapNote() {
       if (!activeSessionRecapState) return;
       const rawEl = document.getElementById('input-recap-raw-note');
       if (rawEl) activeSessionRecapState.rawNote = rawEl.value;
       const rawText = String(activeSessionRecapState.rawNote || '').trim();
       let inferred = parseSessionRecapIntentDeterministic(rawText);
+      const student = (APP_STATE.students || []).find(s => s.id === activeSessionRecapState.studentId) || null;
+      const syllabusCtx = buildRecapCourseContextForStudent(student);
 
       if (rawText && (typeof shouldUseAiProxy === 'function' && shouldUseAiProxy() || getEffectiveGeminiApiKey())) {
         try {
           activeSessionRecapState.aiBusy = true;
+          renderSessionRecapModalBody();
           const aiJsonText = await callGeminiApi(
-            `Analyze this end-of-session tutor note and return strict JSON ONLY with keys: outcome ("completed"|"canceled"|"late_canceled"|"no_show"), waiveFee (boolean), summaryTaught (string), homeworkTask (string), nextToTeach (string), cancelReason (string).\nNote: "${rawText}"`,
+            `Analyze this end-of-session tutor note and return strict JSON ONLY with keys: outcome ("completed"|"canceled"|"late_canceled"|"no_show"), waiveFee (boolean), summaryTaught (string), homeworkTask (string), nextToTeach (string), cancelReason (string).\nIf outcome is "completed" and the note mentions finishing a lesson without specifying nextToTeach, deduce the very next sequential lesson title from the syllabus context below.\n${syllabusCtx ? `Syllabus Context for ${student ? student.name : 'Student'}:\n${syllabusCtx}\n` : ''}Note: "${rawText}"`,
             undefined,
             { responseMimeType: 'application/json', timeoutMs: 12000 }
           );
@@ -39436,6 +39492,7 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
         }
       }
 
+      if (!activeSessionRecapState) return;
       activeSessionRecapState.outcome = inferred.outcome;
       activeSessionRecapState.waiveFee = inferred.waiveFee;
       if (inferred.outcome === 'completed') {
@@ -39501,8 +39558,8 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
                   <i data-lucide="mic" class="w-3 h-3"></i>
                   <span>${isSessionRecapVoiceActive ? 'Listening...' : 'Speak'}</span>
                 </button>
-                <button type="button" onclick="applySmartParseOnRecapNote()" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/35 text-indigo-200 text-[11px] font-bold">
-                  Auto-Detect
+                <button type="button" id="btn-recap-smart-parse" onclick="applySmartParseOnRecapNote()" ${st.aiBusy ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 disabled:opacity-60 border border-indigo-400/35 text-indigo-200 text-[11px] font-bold flex items-center gap-1">
+                  ${st.aiBusy ? '<i data-lucide="loader-2" class="w-3 h-3 animate-spin"></i><span>Analyzing...</span>' : '<span>Auto-Detect</span>'}
                 </button>
               </div>
             </div>
@@ -39547,9 +39604,13 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
             </div>
           </div>
 
-          <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+          <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-800 flex-wrap">
             <button type="button" onclick="closeSessionRecapModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold">Cancel</button>
-            <button type="submit" id="btn-submit-session-recap" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold shadow">Save Session Recap</button>
+            <button type="button" id="btn-submit-session-recap-parent" ${st.saving ? 'disabled' : ''} onclick="if(activeSessionRecapState){ activeSessionRecapState.openParentSummaryAfterSave = true; } submitSessionRecapForm(event);" class="px-4 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-extrabold shadow flex items-center gap-1.5">
+              <i data-lucide="heart-handshake" class="w-3.5 h-3.5"></i>
+              <span>${st.saving ? 'Saving...' : 'Save & Parent Update'}</span>
+            </button>
+            <button type="submit" id="btn-submit-session-recap" ${st.saving ? 'disabled' : ''} onclick="if(activeSessionRecapState){ activeSessionRecapState.openParentSummaryAfterSave = false; }" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-extrabold shadow">${st.saving ? 'Saving...' : 'Save Session Recap'}</button>
           </div>
         </form>
       `;
@@ -39557,8 +39618,8 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
     }
 
     async function submitSessionRecapForm(e) {
-      e.preventDefault();
-      if (!guardTutorWriteAllowed() || !activeSessionRecapState) return;
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      if (!guardTutorWriteAllowed() || !activeSessionRecapState || activeSessionRecapState.saving) return;
       const st = activeSessionRecapState;
       const student = (APP_STATE.students || []).find(s => s.id === st.studentId);
       if (!student) {
@@ -39566,55 +39627,71 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
         return;
       }
 
-      const rawEl = document.getElementById('input-recap-raw-note');
-      if (rawEl) st.rawNote = rawEl.value;
-      const inferred = parseSessionRecapIntentDeterministic(st.rawNote);
-      const summaryTaught = (st.summaryTaught || '').trim() || (st.outcome === 'completed' ? (st.rawNote || '').trim() : '');
-      const homeworkTask = (st.homeworkTask || inferred.homeworkTask || '').trim();
-      const nextToTeach = (st.nextToTeach || inferred.nextToTeach || '').trim();
-      const cancelReason = (st.cancelReason || (st.outcome !== 'completed' ? (st.rawNote || '').trim() : '')).trim();
-      const overrideCents = st.overrideDollars !== '' ? parseDollarsInputToCents(st.overrideDollars) : undefined;
+      st.saving = true;
+      const openParentSummary = !!st.openParentSummaryAfterSave;
+      const outcomeSnapshot = st.outcome;
+      renderSessionRecapModalBody();
 
-      const session = Array.isArray(student.schedule)
-        ? (student.schedule.find(s => s.id === st.sessionId) || student.schedule.find(s => s.dateStr === st.sessionDate) || null)
-        : null;
-      if (session) {
-        if (session.repeatWeekly) {
-          if (!session.dateStatuses || typeof session.dateStatuses !== 'object') session.dateStatuses = {};
-          session.dateStatuses[st.sessionDate] = st.outcome === 'canceled' ? 'cancelled' : st.outcome;
-        } else {
-          session.status = st.outcome === 'canceled' ? 'cancelled' : st.outcome;
+      try {
+        const rawEl = document.getElementById('input-recap-raw-note');
+        if (rawEl) st.rawNote = rawEl.value;
+        const inferred = parseSessionRecapIntentDeterministic(st.rawNote);
+        const summaryTaught = (st.summaryTaught || '').trim() || (st.outcome === 'completed' ? (st.rawNote || '').trim() : '');
+        const homeworkTask = (st.homeworkTask || inferred.homeworkTask || '').trim();
+        const nextToTeach = (st.nextToTeach || inferred.nextToTeach || '').trim();
+        const cancelReason = (st.cancelReason || (st.outcome !== 'completed' ? (st.rawNote || '').trim() : '')).trim();
+        const overrideCents = st.overrideDollars !== '' ? parseDollarsInputToCents(st.overrideDollars) : undefined;
+
+        const session = Array.isArray(student.schedule)
+          ? (student.schedule.find(s => s.id === st.sessionId) || student.schedule.find(s => s.dateStr === st.sessionDate) || null)
+          : null;
+        if (session) {
+          if (session.repeatWeekly) {
+            if (!session.dateStatuses || typeof session.dateStatuses !== 'object') session.dateStatuses = {};
+            session.dateStatuses[st.sessionDate] = st.outcome === 'canceled' ? 'cancelled' : st.outcome;
+          } else {
+            session.status = st.outcome === 'canceled' ? 'cancelled' : st.outcome;
+          }
+        }
+
+        applyLocalSessionOutcomeUpdate(student, session, st.outcome, st.sessionDate, {
+          summaryTaught,
+          homeworkTask,
+          nextToTeach,
+          cancelReason,
+          waiveFee: st.waiveFee,
+          overrideChargeCents: overrideCents
+        });
+        saveStudentsToStorage(true);
+        await syncSessionRecapToCloud({
+          studentId: student.id,
+          sessionId: st.sessionId || (session && session.id) || '',
+          sessionDate: st.sessionDate,
+          startTime: st.startTime || (session && session.time) || '',
+          outcome: st.outcome,
+          summaryTaught,
+          homeworkTask,
+          nextToTeach,
+          cancelReason,
+          waiveFee: !!st.waiveFee,
+          overrideChargeCents: overrideCents,
+          recapSource: 'modal'
+        });
+        renderStudents();
+        renderCalendar();
+        if (typeof renderSidebarDailyOverview === 'function') renderSidebarDailyOverview();
+        if (APP_STATE.activeStudentDrawerId === student.id) renderStudentDrawer(student.id, true);
+        closeSessionRecapModal();
+        showToast('Session recap & balance updated!');
+        if (openParentSummary && typeof openOutreachModal === 'function') {
+          openOutreachModal(student.id, 'parent', outcomeSnapshot === 'completed' ? 'great_class' : 'progress_summary');
+        }
+      } finally {
+        if (activeSessionRecapState) {
+          activeSessionRecapState.saving = false;
+          activeSessionRecapState.openParentSummaryAfterSave = false;
         }
       }
-
-      applyLocalSessionOutcomeUpdate(student, session, st.outcome, st.sessionDate, {
-        summaryTaught,
-        homeworkTask,
-        nextToTeach,
-        cancelReason,
-        waiveFee: st.waiveFee,
-        overrideChargeCents: overrideCents
-      });
-      saveStudentsToStorage(true);
-      await syncSessionRecapToCloud({
-        studentId: student.id,
-        sessionId: st.sessionId || (session && session.id) || '',
-        sessionDate: st.sessionDate,
-        startTime: st.startTime || (session && session.time) || '',
-        outcome: st.outcome,
-        summaryTaught,
-        homeworkTask,
-        nextToTeach,
-        cancelReason,
-        waiveFee: !!st.waiveFee,
-        overrideChargeCents: overrideCents,
-        recapSource: 'modal'
-      });
-      renderStudents();
-      renderCalendar();
-      if (APP_STATE.activeStudentDrawerId === student.id) renderStudentDrawer(student.id, true);
-      closeSessionRecapModal();
-      showToast('Session recap & balance updated!');
     }
 
     // -------------------------------------------------------------------------

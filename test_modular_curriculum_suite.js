@@ -7665,6 +7665,79 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.students = prevStudents76;
   sandbox.APP_STATE.activeStudentDrawerId = prevDrawer76;
 
+  // =========================================================================
+  // GATE 77: Daily Workflow Reliability (External Recurring Isolation, Sync, Course-Aware Recap, 1-Tap Overview)
+  // =========================================================================
+  console.log('\n[GATE 77] Checking daily AI workflow fixes & 1-tap Overview Recap...');
+  const extSrc77 = fs.readFileSync(path.join(__dirname, 'functions/api/external-agent.js'), 'utf8');
+  assert(
+    !extSrc77.includes('import ') &&
+    !extSrc77.includes('if (todaySess.repeatWeekly && isMissed)') &&
+    extSrc77.includes('seriesKey = todaySess ? (todaySess.id ||') &&
+    extSrc77.includes('profileRateCents'),
+    'external-agent.js isolates repeatWeekly statuses per date, links series_schedule_id, and applies hourlyRate fallback'
+  );
+
+  // Course-aware syllabus context helper & busy spinner check
+  const prevStudents77 = sandbox.APP_STATE.students;
+  const prevCourses77 = sandbox.APP_STATE.customCourses;
+  const crs77 = {
+    id: 'crs_77',
+    title: 'Parsha Mastery',
+    lessons: [
+      { id: 'l1', lesson_num: 1, title: 'Aliyah 1 Intro' },
+      { id: 'l2', lesson_num: 2, title: 'Aliyah 2 Trop' }
+    ]
+  };
+  const stu77 = {
+    id: 'stu_77',
+    name: 'Ari Overview',
+    subject: 'Parsha Mastery',
+    enrolledCourseIds: ['crs_77'],
+    skills: { ...sandbox.getDefaultStudentSkills(), lastTaught: 'Aliyah 1 Intro', nextToTeach: 'Aliyah 2 Trop' },
+    schedule: [{ id: 'les_77', dateStr: sandbox.formatDateToYMD(new Date()), time: '5:00 PM', status: 'scheduled', repeatWeekly: false }]
+  };
+  sandbox.APP_STATE.customCourses = [crs77];
+  sandbox.APP_STATE.students = [stu77];
+  const ctxText77 = sandbox.buildRecapCourseContextForStudent(stu77);
+  assert(
+    ctxText77.includes('Parsha Mastery') &&
+    ctxText77.includes('Aliyah 2 Trop') &&
+    ctxText77.includes('Previous Last Taught: Aliyah 1 Intro'),
+    'buildRecapCourseContextForStudent prepares student syllabus and continuity context for Gemini parsing'
+  );
+
+  sandbox.openSessionRecapModal(stu77.id, 'les_77', stu77.schedule[0].dateStr, '5:00 PM');
+  sandbox.activeSessionRecapState.aiBusy = true;
+  sandbox.renderSessionRecapModalBody();
+  const busyHtml77 = getOrCreateElem('modal-session-recap-body').innerHTML;
+  assert(
+    busyHtml77.includes('Analyzing...') &&
+    busyHtml77.includes('btn-submit-session-recap-parent') &&
+    busyHtml77.includes('Save & Parent Update'),
+    'Session Recap modal renders Analyzing spinner during AI parse and 1-click Save & Parent Update action'
+  );
+  sandbox.closeSessionRecapModal();
+
+  // Today's Overview 1-tap Recap button check
+  sandbox.renderSidebarDailyOverview();
+  const overviewHtml77 = getOrCreateElem('sidebar-daily-overview-body').innerHTML;
+  assert(
+    overviewHtml77.includes("openSessionRecapModal('stu_77', 'les_77'") &&
+    overviewHtml77.includes('Recap'),
+    'Today Overview sidebar renders 1-tap Recap button next to each scheduled student'
+  );
+
+  // Check update_student_progress cloud sync wiring in index.html
+  assert(
+    indexHtml.includes("recapSource: 'ai_agent'") &&
+    indexHtml.indexOf('syncSessionRecapToCloud({', indexHtml.indexOf("if (name === 'update_student_progress')")) !== -1,
+    'update_student_progress syncs completed today lessons to calendar_sessions via syncSessionRecapToCloud'
+  );
+
+  sandbox.APP_STATE.students = prevStudents77;
+  sandbox.APP_STATE.customCourses = prevCourses77;
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);
