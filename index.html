@@ -9423,6 +9423,7 @@
           _lastCloudSyncTs = Date.now();
           lastCloudDeltaCheckTs = _lastCloudSyncTs;
           updateCloudStatusPill('connected');
+          if (typeof loadAiMessagesFromStorage === 'function') loadAiMessagesFromStorage();
           updateUserSessionDisplay(mappedUser);
           if (typeof updateTutorReadOnlyBanner === 'function') updateTutorReadOnlyBanner();
           if (typeof updateAiStatusPill === 'function') updateAiStatusPill();
@@ -33554,6 +33555,10 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       const container = document.getElementById('ai-chat-messages');
       if (!container) return;
 
+      if (typeof saveAiMessagesToStorage === 'function' && Array.isArray(APP_STATE.aiMessages) && APP_STATE.aiMessages.length > 0) {
+        saveAiMessagesToStorage();
+      }
+
       const isHe = APP_STATE.lang === 'he';
 
       if (!APP_STATE.aiMessages || APP_STATE.aiMessages.length === 0) {
@@ -33795,10 +33800,49 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       if (banner) banner.classList.add('hidden');
     }
 
+    function getAiChatStorageKey() {
+      const u = APP_STATE.currentUser || {};
+      const rawScope = String(u.email || u.id || getActiveSchoolId() || 'default').toLowerCase().trim().replace(/[^a-z0-9_@.-]/g, '_');
+      return `tutorpilot_ai_chat_v1_${rawScope}`;
+    }
+
+    function saveAiMessagesToStorage() {
+      if (typeof localStorage === 'undefined') return;
+      try {
+        const list = (Array.isArray(APP_STATE.aiMessages) ? APP_STATE.aiMessages : []).slice(-40).map(m => ({
+          role: m.role === 'user' ? 'user' : 'model',
+          content: String(m.content || ''),
+          actionBadges: Array.isArray(m.actionBadges) ? m.actionBadges : null,
+          actionCards: Array.isArray(m.actionCards) ? m.actionCards : null,
+          createdLesson: m.createdLesson || null,
+          createdCourse: m.createdCourse || null
+        }));
+        localStorage.setItem(getAiChatStorageKey(), JSON.stringify(list));
+      } catch (_) {}
+    }
+
+    function loadAiMessagesFromStorage() {
+      if (typeof localStorage === 'undefined') return false;
+      try {
+        const raw = localStorage.getItem(getAiChatStorageKey());
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          APP_STATE.aiMessages = parsed;
+          renderAiMessages();
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
     function clearAiChat() {
       const t = I18N[APP_STATE.lang];
       APP_STATE.aiMessages = [];
       APP_STATE.aiIsThinking = false;
+      if (typeof localStorage !== 'undefined') {
+        try { localStorage.removeItem(getAiChatStorageKey()); } catch (_) {}
+      }
       renderAiMessages();
       showToast(t.toastChatCleared || 'Chat cleared');
     }
@@ -34552,7 +34596,7 @@ Respond ONLY with strict JSON (no markdown fences):
       const portalContext = getPortalContextData();
 
       const now = new Date();
-      const todayStr = now.toISOString().split('T')[0];
+      const todayStr = typeof formatDateToYMD === 'function' ? formatDateToYMD(now) : now.toISOString().split('T')[0];
       const weekdayStr = now.toLocaleDateString('en-US', { weekday: 'long' });
 
       const systemInstruction = `You are "My Agent", the personal teaching assistant inside TutorPilot.
@@ -34578,7 +34622,7 @@ Portal Capabilities & Your Authorized Tools:
 2. update_student: Rename a student, update their notes, or set their parsha.
 3. schedule_lesson: Schedule a calendar tutoring session (date YYYY-MM-DD, time slot e.g. "5:30 PM", subject). If the student does not exist yet in the roster, they are automatically created and scheduled.
 4. cancel_lesson: Remove a scheduled lesson.
-5. mark_topic_progress: Mark a Jewish Concept as completed or incomplete.
+5. mark_topic_progress: Mark ANY custom Course lesson, Booklet/Reading unit, or Jewish Concept as taught/completed (pass exact lesson ID or lesson title in English/Hebrew; you may call this for each taught lesson to check off a student's past courses accurately).
 6. mark_parsha_progress: Mark a Chumash Parsha as completed or incomplete.
 7. add_study_material: Add custom teaching notes, stories, explanation points, or discussion questions to a concept or parsha curriculum card.
 8. get_portal_data: Retrieve the live student roster, calendar schedule, and courses.
@@ -34869,12 +34913,13 @@ Guidelines:
           };
         }
         if (args.lastTaught !== undefined && student.skills) {
-          student.skills.lastTaught = String(args.lastTaught).trim();
-          student.skills.lastTaughtAt = new Date().toISOString().split('T')[0];
-          // Auto-mark today's session completed when logging what was just taught today
-          if (Array.isArray(student.schedule)) {
-            const nowObj = new Date();
-            const todayYMD = typeof formatDateToYMD === 'function' ? formatDateToYMD(nowObj) : student.skills.lastTaughtAt;
+          const trimmedLast = String(args.lastTaught || '').trim();
+          const nowObj = new Date();
+          const todayYMD = typeof formatDateToYMD === 'function' ? formatDateToYMD(nowObj) : nowObj.toISOString().split('T')[0];
+          student.skills.lastTaught = trimmedLast;
+          student.skills.lastTaughtAt = trimmedLast ? todayYMD : '';
+          // Only mark today completed & sync calendar session when logging actual taught content (never on empty clear)
+          if (trimmedLast.length > 0 && Array.isArray(student.schedule)) {
             const todayDow = nowObj.getDay();
             const todaySess = student.schedule.find(sess => sess && (sess.dateStr === todayYMD || (sess.repeatWeekly && sess.dayOfWeek === todayDow)));
             if (todaySess && todaySess.status !== 'cancelled' && todaySess.status !== 'canceled') {
@@ -34898,7 +34943,7 @@ Guidelines:
         if (args.nextToTeach !== undefined && student.skills) {
           student.skills.nextToTeach = String(args.nextToTeach).trim();
         }
-        if (args.lastTaught !== undefined && typeof syncSessionRecapToCloud === 'function' && isHttpRuntime()) {
+        if (args.lastTaught !== undefined && String(args.lastTaught || '').trim().length > 0 && typeof syncSessionRecapToCloud === 'function' && isHttpRuntime()) {
           const nowSyncObj = new Date();
           const syncYMD = typeof formatDateToYMD === 'function' ? formatDateToYMD(nowSyncObj) : nowSyncObj.toISOString().split('T')[0];
           const syncDow = nowSyncObj.getDay();
@@ -35024,7 +35069,7 @@ Guidelines:
         const rawOut = String(args.outcome || 'completed').toLowerCase().trim();
         const outcome = rawOut === 'cancelled' ? 'canceled'
           : (['completed', 'canceled', 'late_canceled', 'no_show'].includes(rawOut) ? rawOut : 'completed');
-        const targetDate = String(args.date || new Date().toISOString().split('T')[0]).trim();
+        const targetDate = String(args.date || (typeof formatDateToYMD === 'function' ? formatDateToYMD(new Date()) : new Date().toISOString().split('T')[0])).trim();
         if (!Array.isArray(student.schedule)) student.schedule = [];
 
         const dayOfWeek = (new Date(targetDate + 'T12:00:00')).getDay();
@@ -35240,23 +35285,93 @@ Guidelines:
         if (!student.completedTopics) student.completedTopics = {};
         if (!student.completed_topics) student.completed_topics = {};
 
-        if (args.completed) {
-          student.completedTopics[args.topicId] = true;
-          student.completed_topics[args.topicId] = true;
-        } else {
-          delete student.completedTopics[args.topicId];
-          delete student.completed_topics[args.topicId];
-        }
+        const rawTargets = Array.isArray(args.topicId)
+          ? args.topicId
+          : String(args.topicId || '').split(/[,\n]+/).map(s => s.trim()).filter(Boolean);
+        const coursesList = Array.isArray(APP_STATE.customCourses) ? APP_STATE.customCourses : [];
+        const resolvedLabels = [];
+
+        rawTargets.forEach(rawKey => {
+          const targetLower = String(rawKey || '').trim().toLowerCase();
+          if (!targetLower) return;
+          let matchedCourseLesson = false;
+
+          for (const course of coursesList) {
+            if (!course || course.archived) continue;
+            const lessonsArr = Array.isArray(course.lessons) ? course.lessons : [];
+            for (const lesson of lessonsArr) {
+              if (!lesson || lesson.archived) continue;
+              const courseLessonKey = typeof getCourseLessonTopicKey === 'function'
+                ? getCourseLessonTopicKey(course.id, lesson.id)
+                : `${course.id}::${lesson.id}`;
+              const titles = [
+                lesson.id,
+                courseLessonKey,
+                lesson.title,
+                lesson.title_en,
+                lesson.title_he
+              ].filter(Boolean).map(t => String(t).trim().toLowerCase());
+              const exactOrTitleHit = titles.some(t => t === targetLower || (targetLower.length >= 3 && t.includes(targetLower)));
+              if (exactOrTitleHit) {
+                matchedCourseLesson = true;
+                if (args.completed !== false) {
+                  student.completedTopics[courseLessonKey] = true;
+                  student.completedTopics[lesson.id] = true;
+                  student.completed_topics[courseLessonKey] = true;
+                  student.completed_topics[lesson.id] = true;
+                  if (Array.isArray(lesson.pages) && typeof getBookletPageTopicKey === 'function') {
+                    lesson.pages.forEach(pg => {
+                      const pgKey = getBookletPageTopicKey(course.id, lesson.id, pg.pageNum);
+                      student.completedTopics[pgKey] = true;
+                      student.completed_topics[pgKey] = true;
+                    });
+                  }
+                  if (!Array.isArray(student.enrolledCourseIds)) student.enrolledCourseIds = [];
+                  if (!student.enrolledCourseIds.includes(course.id)) student.enrolledCourseIds.push(course.id);
+                } else {
+                  delete student.completedTopics[courseLessonKey];
+                  delete student.completedTopics[lesson.id];
+                  delete student.completed_topics[courseLessonKey];
+                  delete student.completed_topics[lesson.id];
+                  if (Array.isArray(lesson.pages) && typeof getBookletPageTopicKey === 'function') {
+                    lesson.pages.forEach(pg => {
+                      const pgKey = getBookletPageTopicKey(course.id, lesson.id, pg.pageNum);
+                      delete student.completedTopics[pgKey];
+                      delete student.completed_topics[pgKey];
+                    });
+                  }
+                }
+                resolvedLabels.push(`${lesson.title_en || lesson.title || lesson.title_he || lesson.id} (${course.title_en || course.title || course.id})`);
+              }
+            }
+          }
+
+          if (!matchedCourseLesson) {
+            if (args.completed !== false) {
+              student.completedTopics[rawKey] = true;
+              student.completed_topics[rawKey] = true;
+            } else {
+              delete student.completedTopics[rawKey];
+              delete student.completed_topics[rawKey];
+            }
+            resolvedLabels.push(rawKey);
+          }
+        });
 
         saveStudentsToStorage(true);
         pushStudentToCloud(student);
         renderStudents();
+        if (APP_STATE.activeStudentDrawerId === student.id && typeof renderStudentDrawer === 'function') {
+          renderStudentDrawer(student.id, true);
+        }
 
+        const labelSummary = resolvedLabels.join(', ') || String(args.topicId || '');
         return {
           success: true,
+          resolvedTopics: resolvedLabels,
           message: isHe
-            ? `סומן ${args.topicId} עבור ${student.name}`
-            : `Marked topic ${args.topicId} for ${student.name}`
+            ? `סומן "${labelSummary}" עבור ${student.name}`
+            : `Marked "${labelSummary}" for ${student.name}`
         };
       }
 
@@ -35764,6 +35879,7 @@ Guidelines:
           lastTaughtAt: s.skills?.lastTaughtAt || '',
           nextToTeach: s.skills?.nextToTeach || '',
           notes: cleanNotes,
+          completedTopicIds: topicsCompleted,
           completedTopicsCount: topicsCompleted.length,
           completedParshiotCount: parshiotCompleted.length,
           customGoals: ((s.skills && Array.isArray(s.skills.customGoals)) ? s.skills.customGoals : []).map(g => ({
@@ -39232,7 +39348,7 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       if (!guardTutorWriteAllowed()) return;
       const students = Array.isArray(APP_STATE.students) ? APP_STATE.students.filter(s => s && !s.archived) : [];
       const fallbackStu = studentId ? students.find(s => s.id === studentId) : students[0];
-      const chosenDate = dateStr || (APP_STATE.calendar && APP_STATE.calendar.selectedDateStr) || new Date().toISOString().split('T')[0];
+      const chosenDate = dateStr || (APP_STATE.calendar && APP_STATE.calendar.selectedDateStr) || (typeof formatDateToYMD === 'function' ? formatDateToYMD(new Date()) : new Date().toISOString().split('T')[0]);
       let chosenSess = null;
       if (fallbackStu && Array.isArray(fallbackStu.schedule)) {
         chosenSess = (sessionId && fallbackStu.schedule.find(item => item.id === sessionId)) ||

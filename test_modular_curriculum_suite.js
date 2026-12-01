@@ -7738,6 +7738,92 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.students = prevStudents77;
   sandbox.APP_STATE.customCourses = prevCourses77;
 
+  // =========================================================================
+  // GATE 78: My Agent Chat Persistence, mark_topic_progress Course Resolution & Empty lastTaught Guard
+  // =========================================================================
+  console.log('\n[GATE 78] Checking My Agent chat persistence, course lesson marking, and empty lastTaught guard...');
+  const prevStudents78 = sandbox.APP_STATE.students;
+  const prevCourses78 = sandbox.APP_STATE.customCourses;
+  const prevMsgs78 = sandbox.APP_STATE.aiMessages;
+  const prevUser78 = sandbox.APP_STATE.currentUser;
+
+  sandbox.APP_STATE.currentUser = { id: 'usr_78', email: 'tutor78@example.com', role: 'user' };
+  sandbox.APP_STATE.aiMessages = [
+    { role: 'user', content: 'Finished Chumash lesson 1 with Ari' },
+    { role: 'model', content: 'Updated Ari and marked Lesson 1 taught!' }
+  ];
+  sandbox.saveAiMessagesToStorage();
+  sandbox.APP_STATE.aiMessages = [];
+  const restored78 = sandbox.loadAiMessagesFromStorage();
+  assert(
+    restored78 === true &&
+    sandbox.APP_STATE.aiMessages.length === 2 &&
+    sandbox.APP_STATE.aiMessages[0].content.includes('Finished Chumash lesson 1'),
+    'saveAiMessagesToStorage & loadAiMessagesFromStorage persist My Agent chat across reloads'
+  );
+  sandbox.clearAiChat();
+  assert(
+    sandbox.APP_STATE.aiMessages.length === 0 &&
+    sandbox.loadAiMessagesFromStorage() === false,
+    'clearAiChat removes persisted My Agent chat history from localStorage cleanly'
+  );
+
+  // Course lesson matching in mark_topic_progress (English & Hebrew titles)
+  const crs78 = {
+    id: 'crs_78',
+    title_en: 'Tefillah Foundations',
+    title_he: 'יסודות התפילה',
+    lessons: [
+      { id: 'les_78_1', lesson_num: 1, title_en: 'Modeh Ani Mastery', title_he: 'מודה אני' },
+      { id: 'les_78_2', lesson_num: 2, title_en: 'Shema Focus', title_he: 'קריאת שמע' }
+    ]
+  };
+  const todayLocal78 = sandbox.formatDateToYMD(new Date());
+  const stu78 = {
+    id: 'stu_78',
+    name: 'Moshe Test78',
+    enrolledCourseIds: [],
+    completedTopics: {},
+    completedParshiot: {},
+    skills: { ...sandbox.getDefaultStudentSkills(), lastTaught: 'Old summary', lastTaughtAt: '2026-11-20' },
+    schedule: [{ id: 'slot_78', dateStr: todayLocal78, time: '4:00 PM', status: 'scheduled', repeatWeekly: false }]
+  };
+  sandbox.APP_STATE.customCourses = [crs78];
+  sandbox.APP_STATE.students = [stu78];
+
+  const markRes78 = sandbox.executeAiToolCall({
+    name: 'mark_topic_progress',
+    args: { studentNameOrId: 'Moshe Test78', topicId: 'מודה אני', completed: true }
+  });
+  const expectedKey78 = typeof sandbox.getCourseLessonTopicKey === 'function'
+    ? sandbox.getCourseLessonTopicKey('crs_78', 'les_78_1')
+    : 'crs_78::les_78_1';
+  assert(
+    markRes78.success === true &&
+    stu78.completedTopics[expectedKey78] === true &&
+    stu78.completedTopics['les_78_1'] === true &&
+    stu78.enrolledCourseIds.includes('crs_78'),
+    'mark_topic_progress resolves course lessons by Hebrew/English title, sets both lesson & composite keys, and auto-enrolls course'
+  );
+
+  // Empty lastTaught clear must NOT mark today scheduled session completed
+  const clearLastRes78 = sandbox.executeAiToolCall({
+    name: 'update_student',
+    args: { studentNameOrId: 'Moshe Test78', lastTaught: '' }
+  });
+  assert(
+    clearLastRes78.success === true &&
+    stu78.skills.lastTaught === '' &&
+    stu78.skills.lastTaughtAt === '' &&
+    stu78.schedule[0].status === 'scheduled',
+    'update_student clearing lastTaught to empty string does NOT falsely mark today scheduled lesson completed'
+  );
+
+  sandbox.APP_STATE.students = prevStudents78;
+  sandbox.APP_STATE.customCourses = prevCourses78;
+  sandbox.APP_STATE.aiMessages = prevMsgs78;
+  sandbox.APP_STATE.currentUser = prevUser78;
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);
