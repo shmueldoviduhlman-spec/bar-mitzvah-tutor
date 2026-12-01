@@ -211,11 +211,14 @@ export async function onRequestGet(context) {
   });
 
   const collections = { readingMaterials: [], milestones: [], studyAdditions: {} };
+  let aiChatHistory = [];
+  const chatCollectionKey = `ai_chat_${String(user.id || '').trim()}`;
   for (const cRow of ((collectionsRes && collectionsRes.results) || [])) {
     const parsed = safeJsonParse(cRow.data_json, null);
     if (cRow.collection_type === 'reading_materials' && Array.isArray(parsed)) collections.readingMaterials = parsed;
     if (cRow.collection_type === 'milestones' && Array.isArray(parsed)) collections.milestones = parsed;
     if (cRow.collection_type === 'study_materials' && parsed && typeof parsed === 'object') collections.studyAdditions = parsed;
+    if (cRow.collection_type === chatCollectionKey && Array.isArray(parsed)) aiChatHistory = parsed;
   }
 
   const dailyLimit = user.ai_daily_limit != null ? Number(user.ai_daily_limit) : (Number(settings.default_ai_daily_limit) || 25);
@@ -270,6 +273,7 @@ export async function onRequestGet(context) {
     students,
     courses,
     collections,
+    aiChatHistory,
     platform: {
       defaultTrialDays: Number(settings.default_trial_days || 35),
       globalAiEnabled: settings.global_ai_enabled !== false,

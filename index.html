@@ -9423,7 +9423,13 @@
           _lastCloudSyncTs = Date.now();
           lastCloudDeltaCheckTs = _lastCloudSyncTs;
           updateCloudStatusPill('connected');
-          if (typeof loadAiMessagesFromStorage === 'function') loadAiMessagesFromStorage();
+          if (Array.isArray(activeBoot.aiChatHistory) && activeBoot.aiChatHistory.length > 0) {
+            APP_STATE.aiMessages = activeBoot.aiChatHistory;
+            if (typeof saveAiMessagesToStorage === 'function') saveAiMessagesToStorage(true);
+            if (typeof renderAiMessages === 'function') renderAiMessages();
+          } else if (typeof loadAiMessagesFromStorage === 'function') {
+            loadAiMessagesFromStorage();
+          }
           updateUserSessionDisplay(mappedUser);
           if (typeof updateTutorReadOnlyBanner === 'function') updateTutorReadOnlyBanner();
           if (typeof updateAiStatusPill === 'function') updateAiStatusPill();
@@ -33056,6 +33062,21 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       showToast(t.toastLessonScheduled);
     }
 
+    async function deleteSessionFromCloud({ studentId, sessionDate, sessionId }) {
+      if (!isHttpRuntime() || (!studentId && !sessionId)) return false;
+      try {
+        const qs = new URLSearchParams();
+        if (studentId) qs.set('studentId', studentId);
+        if (sessionDate) qs.set('sessionDate', sessionDate);
+        if (sessionId) qs.set('sessionId', sessionId);
+        await apiFetch(`/api/sessions?${qs.toString()}`, { method: 'DELETE' });
+        return true;
+      } catch (err) {
+        console.warn('deleteSessionFromCloud skipped:', err);
+        return false;
+      }
+    }
+
     function deleteScheduledLesson(studentId, lessonId, e) {
       if (e && e.stopPropagation) e.stopPropagation();
       const t = I18N[APP_STATE.lang];
@@ -33064,16 +33085,29 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
 
       if (!confirm(t.deleteLessonConfirm(student.name))) return;
 
+      const targetSess = student.schedule.find(s => s && s.id === lessonId) || null;
+      const targetDate = (targetSess && targetSess.dateStr) || (APP_STATE.calendar && APP_STATE.calendar.selectedDateStr) || '';
       student.schedule = student.schedule.filter(s => s.id !== lessonId);
+      if (Array.isArray(student.sessionInstances)) {
+        student.sessionInstances = student.sessionInstances.filter(inst =>
+          inst &&
+          inst.id !== lessonId &&
+          inst.series_schedule_id !== lessonId &&
+          inst.schedule_slot_id !== lessonId &&
+          !(targetDate && !targetSess?.repeatWeekly && (inst.session_date === targetDate || inst.sessionDate === targetDate))
+        );
+      }
 
       saveStudentsToStorage(true);
       pushStudentToCloud(student);
+      deleteSessionFromCloud({ studentId: student.id, sessionDate: targetDate, sessionId: lessonId });
 
       if (APP_STATE.calendar.selectedSessionId === lessonId) {
         APP_STATE.calendar.selectedSessionId = null;
       }
 
       renderCalendar();
+      if (typeof renderSidebarDailyOverview === 'function') renderSidebarDailyOverview();
       renderExistingLessonsInModal();
       showToast(t.toastLessonRemoved);
       lucide.createIcons();
@@ -33594,7 +33628,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
             </div>
             <div class="max-w-[85%] sm:max-w-[80%] rounded-2xl p-3 text-xs leading-relaxed ${isUser ? 'bg-brand-600 text-white rounded-tr-none' : 'bg-slate-950/80 border border-slate-800 text-slate-200 rounded-tl-none'} space-y-1.5">
               ${msg.actionBadges ? `<div class="space-y-1">${msg.actionBadges.map(b => `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-mono mr-1 mb-1"><i data-lucide="check" class="w-3 h-3"></i>${escapeHtml(b)}</span>`).join('')}</div>` : ''}
-              <div class="whitespace-pre-wrap">${formatAiMarkdown(msg.content)}</div>
+              <div dir="auto" class="whitespace-pre-wrap leading-relaxed text-start">${formatAiMarkdown(msg.content)}</div>
               ${(msg.actionCards && msg.actionCards.length > 0) ? `
                 <div class="space-y-1.5 pt-1">
                   ${msg.actionCards.map(card => {
@@ -33806,7 +33840,17 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       return `tutorpilot_ai_chat_v1_${rawScope}`;
     }
 
-    function saveAiMessagesToStorage() {
+    var _aiChatCloudSyncTimer = null;
+    function syncAiMessagesToCloudNow() {
+      if (!isHttpRuntime() || !APP_STATE.currentUser) return;
+      const list = Array.isArray(APP_STATE.aiMessages) ? APP_STATE.aiMessages : [];
+      apiFetch('/api/ai-chat', {
+        method: 'PUT',
+        body: JSON.stringify({ messages: list.slice(-40) })
+      }).catch(() => {});
+    }
+
+    function saveAiMessagesToStorage(skipCloud) {
       if (typeof localStorage === 'undefined') return;
       try {
         const list = (Array.isArray(APP_STATE.aiMessages) ? APP_STATE.aiMessages : []).slice(-40).map(m => ({
@@ -33819,6 +33863,10 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
         }));
         localStorage.setItem(getAiChatStorageKey(), JSON.stringify(list));
       } catch (_) {}
+      if (!skipCloud && isHttpRuntime() && APP_STATE.currentUser) {
+        clearTimeout(_aiChatCloudSyncTimer);
+        _aiChatCloudSyncTimer = setTimeout(syncAiMessagesToCloudNow, 500);
+      }
     }
 
     function loadAiMessagesFromStorage() {
@@ -33840,8 +33888,12 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       const t = I18N[APP_STATE.lang];
       APP_STATE.aiMessages = [];
       APP_STATE.aiIsThinking = false;
+      clearTimeout(_aiChatCloudSyncTimer);
       if (typeof localStorage !== 'undefined') {
         try { localStorage.removeItem(getAiChatStorageKey()); } catch (_) {}
+      }
+      if (isHttpRuntime() && APP_STATE.currentUser) {
+        apiFetch('/api/ai-chat', { method: 'DELETE' }).catch(() => {});
       }
       renderAiMessages();
       showToast(t.toastChatCleared || 'Chat cleared');
@@ -34598,6 +34650,15 @@ Respond ONLY with strict JSON (no markdown fences):
       const now = new Date();
       const todayStr = typeof formatDateToYMD === 'function' ? formatDateToYMD(now) : now.toISOString().split('T')[0];
       const weekdayStr = now.toLocaleDateString('en-US', { weekday: 'long' });
+      const upcomingDaysRef = [];
+      for (let offset = -1; offset <= 7; offset++) {
+        const dRef = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+        const ymdRef = typeof formatDateToYMD === 'function' ? formatDateToYMD(dRef) : dRef.toISOString().split('T')[0];
+        const wdRef = dRef.toLocaleDateString('en-US', { weekday: 'long' });
+        const wdHe = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'][dRef.getDay()];
+        const tag = offset === -1 ? 'Yesterday' : (offset === 0 ? 'TODAY' : (offset === 1 ? 'TOMORROW' : `+${offset}d`));
+        upcomingDaysRef.push(`${tag}: ${wdRef} (יום ${wdHe}) = ${ymdRef}`);
+      }
 
       const systemInstruction = `You are "My Agent", the personal teaching assistant inside TutorPilot.
 Your 3 primary jobs are:
@@ -34612,10 +34673,13 @@ Current Website Layout & How To Guide (Accurate Reference):
 - Students: Lists enrolled students. Click a student to open their profile (Tab 1: Teaching Continuity Last Taught & Next to Teach + Courses checklist + Private Tutor Notes; Tab 2: Student Portal access code, Homework, Goals & Shared Notes).
 - Schedule: Full-width Month or Week calendar. When Hebrew Date is turned on in Settings, the Hebrew month/year fits neatly in the Schedule header and Hebrew dates appear on each day. Click any date to go into that date's clean view showing scheduled students and times, then click a student to view/edit what to teach him or jump to AI After Class.
 
-Current Reference Date:
+Current Reference Calendar (EXACT LOCAL DATES — NEVER CONFUSE WEEKDAYS):
 Today is ${weekdayStr}, ${todayStr}.
-When the user mentions days of the week like "this Thursday", "tomorrow", or "next Sunday", calculate the exact YYYY-MM-DD date based on today (${todayStr}).
-When the user gives a time like "530" or "5:30", convert to standard time slot (e.g. "5:30 PM").
+${upcomingDaysRef.join('\n')}
+CRITICAL DATE RULES:
+- Use the EXACT YYYY-MM-DD above matching the weekday or word ("today", "היום", "Monday" vs "tomorrow", "מחר", "Tuesday"). NEVER invent or shift dates by 1 day!
+- When removing/deleting an accidental or non-existent lesson from a date ("remove from Monday", "never had a lesson on day X"), ALWAYS call cancel_lesson with that exact YYYY-MM-DD date so it completely disappears from both the schedule and calendar_sessions. Only use record_session_recap (canceled/no_show) when an actual booked lesson was missed.
+- When the user gives a time like "330" or "5:30", convert cleanly to "3:30 PM" or "5:30 PM".
 
 Portal Capabilities & Your Authorized Tools:
 1. add_student: Add a new student to the database.
@@ -35261,20 +35325,52 @@ Guidelines:
         const student = findStudentFlexible(args.studentNameOrId);
         if (!student) return { success: false, error: `Student not found: ${args.studentNameOrId}` };
 
+        const targetDate = String(args.date || '').trim();
+        const targetId = String(args.lessonId || '').trim();
+        let removedIds = [];
+
         if (Array.isArray(student.schedule)) {
-          student.schedule = student.schedule.filter(l => l.dateStr !== args.date && l.id !== args.lessonId);
+          student.schedule = student.schedule.filter(l => {
+            if (!l) return false;
+            const matchById = !!(targetId && l.id === targetId);
+            const matchByDate = !!(targetDate && !l.repeatWeekly && l.dateStr === targetDate);
+            if (matchById || matchByDate) {
+              if (l.id) removedIds.push(l.id);
+              return false;
+            }
+            return true;
+          });
+        }
+        if (Array.isArray(student.sessionInstances)) {
+          student.sessionInstances = student.sessionInstances.filter(inst => {
+            if (!inst) return false;
+            const instDate = inst.session_date || inst.sessionDate || '';
+            const matchById = !!(targetId && (inst.id === targetId || inst.series_schedule_id === targetId || inst.schedule_slot_id === targetId)) ||
+              removedIds.includes(inst.series_schedule_id || '') ||
+              removedIds.includes(inst.schedule_slot_id || '');
+            const matchByDate = !!(targetDate && instDate === targetDate);
+            return !(matchById || matchByDate);
+          });
         }
         if (student.completed_topics && student.completed_topics._meta && Array.isArray(student.completed_topics._meta.lessons)) {
-          student.completed_topics._meta.lessons = student.completed_topics._meta.lessons.filter(l => l.date !== args.date && l.id !== args.lessonId);
+          student.completed_topics._meta.lessons = student.completed_topics._meta.lessons.filter(l => l.date !== targetDate && l.id !== targetId && !removedIds.includes(l.id));
         }
 
         saveStudentsToStorage(true);
         pushStudentToCloud(student);
+        if (typeof deleteSessionFromCloud === 'function') {
+          deleteSessionFromCloud({ studentId: student.id, sessionDate: targetDate, sessionId: targetId || removedIds[0] || '' });
+        }
+        renderStudents();
         renderCalendar();
+        if (typeof renderSidebarDailyOverview === 'function') renderSidebarDailyOverview();
+        if (APP_STATE.activeStudentDrawerId === student.id && typeof renderStudentDrawer === 'function') {
+          renderStudentDrawer(student.id, true);
+        }
 
         return {
           success: true,
-          message: isHe ? `שיעור בוטל עבור ${student.name}` : `Cancelled lesson for ${student.name}`
+          message: isHe ? `השיעור הוסר עבור ${student.name}${targetDate ? ` (${targetDate})` : ''}` : `Removed lesson for ${student.name}${targetDate ? ` (${targetDate})` : ''}`
         };
       }
 

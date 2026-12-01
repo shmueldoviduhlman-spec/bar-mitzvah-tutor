@@ -137,3 +137,42 @@ export async function onRequestPost(context) {
   const saved = await env.DB.prepare('SELECT * FROM calendar_sessions WHERE id = ?').bind(csId).first();
   return jsonResponse({ ok: true, session: saved }, 201, request, env);
 }
+
+export async function onRequestDelete(context) {
+  const auth = await requireTutorWriteAccess(context);
+  if (auth.errorResponse) return auth.errorResponse;
+  const { request, env } = context;
+  await ensureM142Schema(env.DB);
+
+  const u = new URL(request.url);
+  let body = {};
+  try {
+    if (request.headers.get('content-type')?.includes('application/json')) {
+      body = await request.json();
+    }
+  } catch (_) {}
+
+  const studentId = String(u.searchParams.get('studentId') || (body && body.studentId) || '').trim();
+  const sessionDate = String(u.searchParams.get('sessionDate') || u.searchParams.get('date') || (body && (body.sessionDate || body.date)) || '').trim();
+  const sessionId = String(u.searchParams.get('sessionId') || (body && body.sessionId) || '').trim();
+
+  if (!studentId && !sessionId) {
+    return jsonResponse({ error: 'studentId or sessionId is required' }, 400, request, env);
+  }
+
+  let deleted = 0;
+  if (sessionId) {
+    const res1 = await env.DB.prepare(
+      'DELETE FROM calendar_sessions WHERE school_id = ? AND (id = ? OR series_schedule_id = ?)' + (sessionDate ? ' AND session_date = ?' : '')
+    ).bind(...(sessionDate ? [auth.user.school_id, sessionId, sessionId, sessionDate] : [auth.user.school_id, sessionId, sessionId])).run();
+    deleted += Number((res1 && res1.meta && res1.meta.changes) || 0);
+  }
+  if (studentId && sessionDate && /^\d{4}-\d{2}-\d{2}$/.test(sessionDate)) {
+    const res2 = await env.DB.prepare(
+      'DELETE FROM calendar_sessions WHERE school_id = ? AND student_id = ? AND session_date = ?'
+    ).bind(auth.user.school_id, studentId, sessionDate).run();
+    deleted += Number((res2 && res2.meta && res2.meta.changes) || 0);
+  }
+
+  return jsonResponse({ ok: true, deleted }, 200, request, env);
+}

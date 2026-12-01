@@ -7824,6 +7824,60 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.aiMessages = prevMsgs78;
   sandbox.APP_STATE.currentUser = prevUser78;
 
+  // =========================================================================
+  // GATE 79: Real Session Deletion, Day Table Context, Hebrew RTL dir=auto & Cross-Device Chat Sync
+  // =========================================================================
+  console.log('\n[GATE 79] Checking DELETE /api/sessions, cancel_lesson cleanup, RTL dir=auto & cross-device AI chat API...');
+  const sessionsApiSrc79 = fs.readFileSync(path.join(__dirname, 'functions/api/sessions/index.js'), 'utf8');
+  const aiChatApiSrc79 = fs.readFileSync(path.join(__dirname, 'functions/api/ai-chat.js'), 'utf8');
+  const bootApiSrc79 = fs.readFileSync(path.join(__dirname, 'functions/api/workspace/bootstrap.js'), 'utf8');
+  assert(
+    sessionsApiSrc79.includes('export async function onRequestDelete') &&
+    sessionsApiSrc79.includes('DELETE FROM calendar_sessions') &&
+    aiChatApiSrc79.includes('export async function onRequestGet') &&
+    aiChatApiSrc79.includes('export async function onRequestPut') &&
+    aiChatApiSrc79.includes('export async function onRequestDelete') &&
+    bootApiSrc79.includes('aiChatHistory'),
+    'Backend implements DELETE /api/sessions, GET/PUT/DELETE /api/ai-chat, and hydrates aiChatHistory in bootstrap'
+  );
+
+  // cancel_lesson must wipe BOTH student.schedule AND student.sessionInstances for that date
+  const prevStudents79 = sandbox.APP_STATE.students;
+  const prevMsgs79 = sandbox.APP_STATE.aiMessages;
+  const cancelStu79 = {
+    id: 'stu_cancel_79',
+    name: 'אבי CancelTest',
+    schedule: [{ id: 'les_79_mon', dateStr: '2026-11-30', time: '4:30 PM', status: 'completed', repeatWeekly: false }],
+    sessionInstances: [{ id: 'cs_79_mon', student_id: 'stu_cancel_79', series_schedule_id: 'les_79_mon', session_date: '2026-11-30', start_time: '4:30 PM', status: 'completed' }],
+    completed_topics: { _meta: { lessons: [{ id: 'les_79_mon', date: '2026-11-30', timeSlot: '4:30 PM' }] } }
+  };
+  sandbox.APP_STATE.students = [cancelStu79];
+  const cancelRes79 = sandbox.executeAiToolCall({
+    name: 'cancel_lesson',
+    args: { studentNameOrId: 'stu_cancel_79', date: '2026-11-30' }
+  });
+  const monSessionsAfterCancel79 = sandbox.getScheduledSessionsForDate(new Date('2026-11-30T12:00:00'));
+  assert(
+    cancelRes79.success === true &&
+    cancelStu79.schedule.length === 0 &&
+    cancelStu79.sessionInstances.length === 0 &&
+    monSessionsAfterCancel79.length === 0,
+    'cancel_lesson completely removes target lesson from schedule, sessionInstances, and rendered calendar date'
+  );
+
+  // renderAiMessages must set dir="auto" for clean Hebrew + mixed RTL/LTR formatting
+  sandbox.APP_STATE.aiMessages = [{ role: 'model', content: '1. הסרתי את השיעור מיום שני (2026-11-30).' }];
+  sandbox.renderAiMessages();
+  const chatHtml79 = getOrCreateElem('ai-chat-messages').innerHTML;
+  assert(
+    chatHtml79.includes('dir="auto" class="whitespace-pre-wrap leading-relaxed text-start"') &&
+    indexHtml.includes('Current Reference Calendar (EXACT LOCAL DATES'),
+    'renderAiMessages applies dir="auto" for clean Hebrew RTL text and sendAiPromptToGemini passes explicit 8-day reference calendar'
+  );
+
+  sandbox.APP_STATE.students = prevStudents79;
+  sandbox.APP_STATE.aiMessages = prevMsgs79;
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);
