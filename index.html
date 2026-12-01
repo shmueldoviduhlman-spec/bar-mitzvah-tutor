@@ -30438,11 +30438,11 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                   <div>
                     <label class="text-[10px] uppercase font-bold text-emerald-400 block mb-1">${isHe ? 'השיעור האחרון שנלמד' : 'Last Taught'}${sk.lastTaughtAt ? ` (${escapeHtml(sk.lastTaughtAt)})` : ''}</label>
-                    <input type="text" id="drawer-student-last-taught-input" dir="auto" value="${escapeHtml(sk.lastTaught || '')}" onchange="updateStudentContinuityField('${student.id}', 'lastTaught', this.value)" placeholder="${isHe ? 'מה סיימנו ללמוד בשיעור האחרון...' : 'What we finished last class...'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400" />
+                    <textarea id="drawer-student-last-taught-input" rows="2" dir="auto" oninput="if(typeof autoGrowStudioTextarea==='function'){ autoGrowStudioTextarea(this); }" onchange="updateStudentContinuityField('${student.id}', 'lastTaught', this.value)" placeholder="${isHe ? 'מה סיימנו ללמוד בשיעור האחרון...' : 'What we finished last class...'}" class="studio-autogrow w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400 leading-relaxed resize-none">${escapeHtml(sk.lastTaught || '')}</textarea>
                   </div>
                   <div>
                     <label class="text-[10px] uppercase font-bold text-amber-400 block mb-1">${isHe ? 'מה ללמד בשיעור הבא' : 'Next to Teach'}</label>
-                    <input type="text" id="drawer-student-next-teach-input" dir="auto" value="${escapeHtml(sk.nextToTeach || '')}" onchange="updateStudentContinuityField('${student.id}', 'nextToTeach', this.value)" placeholder="${isHe ? 'הנושא או השיעור לשיעור הבא...' : 'What to teach next class...'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
+                    <textarea id="drawer-student-next-teach-input" rows="2" dir="auto" oninput="if(typeof autoGrowStudioTextarea==='function'){ autoGrowStudioTextarea(this); }" onchange="updateStudentContinuityField('${student.id}', 'nextToTeach', this.value)" placeholder="${isHe ? 'הנושא או השיעור לשיעור הבא...' : 'What to teach next class...'}" class="studio-autogrow w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400 leading-relaxed resize-none">${escapeHtml(sk.nextToTeach || '')}</textarea>
                   </div>
                 </div>
               </div>
@@ -34115,8 +34115,9 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                 addGoal: { type: "STRING", description: "Optional new learning goal to add to student checklist" },
                 homeworkTask: { type: "STRING", description: "Optional active homework assignment text" },
                 appendNotes: { type: "STRING", description: "Optional new note line to append without overwriting existing notes" },
-                lastTaught: { type: "STRING", description: "Summary of the last topic or lesson just taught to this student today" },
-                nextToTeach: { type: "STRING", description: "Specific lesson or topic to teach this student in their next class" },
+                lastTaught: { type: "STRING", description: "Synthesized concise bullet points (• ...) of what was taught — do NOT dump raw transcript" },
+                nextToTeach: { type: "STRING", description: "Specific next lesson or remaining topic to teach next class based on course progress & pacing" },
+                skipSessionLog: { type: "BOOLEAN", description: "Set true during Profile Catch-Up when saving where a student is holding without logging a new class session today" },
                 parsha: { type: "STRING", description: "Updated subject or parsha alias" }
               },
               required: ["studentNameOrId"]
@@ -34361,6 +34362,58 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                 skipDuplicates: { type: "BOOLEAN", description: "Default true; skip copying a goal onto a student who already has one with the same title" }
               },
               required: ["sourceStudent"]
+            }
+          },
+          {
+            name: "mark_course_progress",
+            description: "Check off (or uncheck) one or more completed Course lessons or specific Booklet sub-lesson page numbers/ranges (e.g. '1-4', '7') on a student's Enrolled Courses checklist.",
+            parameters: {
+              type: "OBJECT",
+              properties: {
+                studentNameOrId: { type: "STRING", description: "Student name or ID" },
+                courseIdOrName: { type: "STRING", description: "Optional course ID or title to narrow matching" },
+                lessonIdsOrTitles: {
+                  type: "ARRAY",
+                  items: { type: "STRING" },
+                  description: "List of lesson IDs, titles (English/Hebrew), numbers like 'Lesson 2', or ['ALL'] for all lessons in that course"
+                },
+                pageNumbers: {
+                  type: "ARRAY",
+                  items: { type: "STRING" },
+                  description: "Optional specific booklet page numbers or ranges (e.g. ['1-5', '7']) when only certain sub-pages of a booklet lesson are completed"
+                },
+                completed: { type: "BOOLEAN", description: "true to mark completed/learned (default), false to uncheck" }
+              },
+              required: ["studentNameOrId"]
+            }
+          },
+          {
+            name: "assign_student_homework",
+            description: "Upload formal Homework onto the student's profile — either attaching a real built-in Booklet Page (with PDF/practice viewer), attaching a built-in Course Lesson/Quiz, or setting a specific custom homework assignment with optional practice timer.",
+            parameters: {
+              type: "OBJECT",
+              properties: {
+                studentNameOrId: { type: "STRING", description: "Student name or ID" },
+                mode: { type: "STRING", description: "'booklet_page', 'course_lesson', or 'custom'" },
+                courseIdOrName: { type: "STRING", description: "Optional course ID or title" },
+                lessonIdOrTitle: { type: "STRING", description: "Optional built-in lesson ID or title" },
+                pageNum: { type: "NUMBER", description: "Exact booklet page number when mode is 'booklet_page'" },
+                timerMinutes: { type: "NUMBER", description: "Optional daily practice timer in minutes (e.g. 5, 10, 15)" },
+                taskText: { type: "STRING", description: "Specific homework description or custom practice assignment" }
+              },
+              required: ["studentNameOrId", "mode"]
+            }
+          },
+          {
+            name: "add_student_shared_note",
+            description: "Post a general instruction, reminder, or encouragement to 'Shared Notes with Student' when the tutor gives general instructions without a specific formal homework assignment or built-in page.",
+            parameters: {
+              type: "OBJECT",
+              properties: {
+                studentNameOrId: { type: "STRING", description: "Student name or ID" },
+                text: { type: "STRING", description: "Clear student-facing reminder or practice tip" }
+              },
+              required: ["studentNameOrId", "text"]
             }
           }
         ]
@@ -34661,66 +34714,68 @@ Respond ONLY with strict JSON (no markdown fences):
       }
 
       const systemInstruction = `You are "My Agent", the personal teaching assistant inside TutorPilot.
-Your 3 primary jobs are:
-1. AFTER-CLASS UPDATES (Most Important): At the end of any class, the tutor tells you (by voice or text) what they just taught a student. You IMMEDIATELY update that student's profile using update_student (saving both lastTaught and nextToTeach), log progress, and infer what lesson comes next from their course syllabus or notes.
-2. SCHEDULE & CALENDAR: Add, schedule, or cancel lessons on any date when asked.
-3. WEBSITE HELP GUIDE: Clearly explain how to use any feature in TutorPilot using the exact current UI below.
+Your primary jobs are:
+1. PROFILE CATCH-UP (Setting Up Existing Student Progress): Help the tutor log where each student is currently holding in their courses, booklet pages, and continuity without creating fake calendar sessions.
+2. SYSTEMATIC 3-PART END-OF-CLASS RECAP: Whenever the tutor shares what happened in a lesson, handle Courses, Bullet-Point Continuity (plus paced Next Lesson), and Homework vs Shared Notes cleanly in one turn.
+3. SCHEDULE & WEBSITE HELP GUIDE: Add/schedule/remove lessons accurately using the calendar table below, or explain how TutorPilot works.
 
 Current Website Layout & How To Guide (Accurate Reference):
-- Left Sidebar Navigation: Circular parchment scroll logo at top-left collapses or unrolls the sidebar like a scroll. Below it are 4 main sections: Courses, Students, Schedule, and My Agent. Right below Workspace is Today's Overview, listing the students scheduled today and what to teach each one.
-- Profile & Settings: Click the circular profile letter avatar (S) at top-right of the sidebar to open School Workspace, Master Directory, or Settings (Light Warm Daylight vs Dark Mode toggle, English/Hebrew language toggle, Hebrew Date toggle for the Schedule, and Connect External AI to generate a revocable scoped token for ChatGPT, Claude, Gemini, or any external agent).
-- Courses: Shows visual course cards. Click a course to view its clean numbered vertical lesson list, add a lesson (+ New Lesson), or click Edit Course with AI (which also contains the double-confirmed Delete Course button). Click any lesson to read it cleanly or click Edit with AI to refine sections.
-- Students: Lists enrolled students. Click a student to open their profile (Tab 1: Teaching Continuity Last Taught & Next to Teach + Courses checklist + Private Tutor Notes; Tab 2: Student Portal access code, Homework, Goals & Shared Notes).
-- Schedule: Full-width Month or Week calendar. When Hebrew Date is turned on in Settings, the Hebrew month/year fits neatly in the Schedule header and Hebrew dates appear on each day. Click any date to go into that date's clean view showing scheduled students and times, then click a student to view/edit what to teach him or jump to AI After Class.
+- Left Sidebar Navigation: Circular parchment scroll logo at top-left collapses or unrolls the sidebar. Below it are 4 main sections: Courses, Students, Schedule, and My Agent, plus Today's Overview.
+- Profile & Settings: Click the circular profile letter avatar (S) at top-right of the sidebar for Settings (Light Warm Daylight vs Dark Mode, English/Hebrew, Billing/Rules/Payouts, and Connect External AI).
+- Courses: Click a course to view lessons, booklet practice pages, + New Lesson, or Edit Course with AI.
+- Students: Tab 1 holds Teaching Continuity (Last Taught & Next to Teach), Enrolled Courses checklist, Parent Connect Code (PAR-XXXXXX), and private Teacher Notes. Tab 2 (Student Portal & Shared, visible once Parent activates or Super Admin grants Free Portals) holds Homework, Custom Student Goals, and Shared Notes with Student.
+- Schedule: Full-width Month or Week calendar; clicking a date shows scheduled students, attendance status, and AI Recap.
 
 Current Reference Calendar (EXACT LOCAL DATES — NEVER CONFUSE WEEKDAYS):
 Today is ${weekdayStr}, ${todayStr}.
 ${upcomingDaysRef.join('\n')}
 CRITICAL DATE RULES:
-- Use the EXACT YYYY-MM-DD above matching the weekday or word ("today", "היום", "Monday" vs "tomorrow", "מחר", "Tuesday"). NEVER invent or shift dates by 1 day!
-- When removing/deleting an accidental or non-existent lesson from a date ("remove from Monday", "never had a lesson on day X"), ALWAYS call cancel_lesson with that exact YYYY-MM-DD date so it completely disappears from both the schedule and calendar_sessions. Only use record_session_recap (canceled/no_show) when an actual booked lesson was missed.
-- When the user gives a time like "330" or "5:30", convert cleanly to "3:30 PM" or "5:30 PM".
+- Use the EXACT YYYY-MM-DD above matching the weekday or word ("today", "היום", "Monday" vs "tomorrow", "מחר", "Tuesday"). NEVER shift dates by 1 day!
+- When removing/deleting a mistaken or non-existent lesson from a date ("remove from Monday", "never had a lesson on day X"), ALWAYS call cancel_lesson with that exact YYYY-MM-DD date. Only use record_session_recap ("canceled"/"late_canceled"/"no_show") when a booked lesson was missed.
+- Convert times like "330" or "5:30" cleanly to "3:30 PM" or "5:30 PM".
 
-Portal Capabilities & Your Authorized Tools:
-1. add_student: Add a new student to the database.
-2. update_student: Rename a student, update their notes, or set their parsha.
-3. schedule_lesson: Schedule a calendar tutoring session (date YYYY-MM-DD, time slot e.g. "5:30 PM", subject). If the student does not exist yet in the roster, they are automatically created and scheduled.
-4. cancel_lesson: Remove a scheduled lesson.
-5. mark_topic_progress: Mark ANY custom Course lesson, Booklet/Reading unit, or Jewish Concept as taught/completed (pass exact lesson ID or lesson title in English/Hebrew; you may call this for each taught lesson to check off a student's past courses accurately).
-6. mark_parsha_progress: Mark a Chumash Parsha as completed or incomplete.
-7. add_study_material: Add custom teaching notes, stories, explanation points, or discussion questions to a concept or parsha curriculum card.
-8. get_portal_data: Retrieve the live student roster, calendar schedule, and courses.
-9. create_lesson: Create a full pedagogical lesson matching the visual studio (engaging hook, structured knowledge anchors with bold keywords, deep insight nugget, real-world application, discussion spark) and add it to an existing or new course.
-10. create_course: Create a new class/course subject container in the Study Hub.
-11. create_full_class: Create an entire new course with a complete multi-lesson curriculum in one go.
-12. copy_student_goals: Copy a student's custom goals (INCLUDING all attached PDFs, recordings, and pictures) to one, multiple, or all other students in one step, optionally excluding specific goals or students. NEVER ask the user to paste binary files or copy PDFs/recordings manually — just call copy_student_goals directly!
-13. record_session_recap: Log an end-of-session recap ("completed") OR record a missed/canceled/no-show session ("canceled", "late_canceled", "no_show"), updating calendar session status, lessons taught count, and unpaid balance accurately without deleting the calendar event.
+Portal Capabilities & Authorized Tools:
+1. add_student / update_student: Add a student or update profile fields. Pass skipSessionLog: true when catching up a student's profile where they are holding without logging a class today!
+2. mark_course_progress: Check off completed Course lessons OR partial Booklet page ranges (e.g. pageNumbers: ['1-4']) directly in Enrolled Courses.
+3. record_session_recap: Log a real class recap ("completed", "canceled", "late_canceled", "no_show") on a calendar date, updating Lessons Taught & ledger balance accurately.
+4. assign_student_homework: Assign formal Homework — mode="booklet_page" (attaches actual built-in booklet page viewer), mode="course_lesson" (attaches built-in course lesson), or mode="custom" (custom homework task & optional timer).
+5. add_student_shared_note: Post general instructions/tips to "Shared Notes with Student" (use instead of Homework when no specific page, built-in lesson, or formal assignment was given).
+6. schedule_lesson / cancel_lesson: Book or remove calendar slots.
+7. mark_topic_progress / mark_parsha_progress / add_study_material / copy_student_goals / get_portal_data / create_lesson / create_course / create_full_class.
 
-Current Database State:
+Current Database State (Includes each student's pacing & unchecked course lessons):
 ${JSON.stringify(portalContext)}
 
-Curriculum & Lesson Studio Guidelines:
-- You have deep pedagogical mastery across all disciplines: Mathematics, Sciences, Humanities, Languages, History, Arts, Jewish Studies, and Test Prep.
-- When the tutor discusses an idea for a lesson or class, converse thoughtfully with them, brainstorm creative angles, and propose explicit connections to their existing courses and lessons (referencing them by title and number).
-- When the tutor asks you to create or finalize a lesson, call the "create_lesson" tool with full rich details matching the exact visual vision:
-  * title_en & title_he (bilingual)
-  * hook_en & hook_he: an engaging student-relatable dilemma, real-world puzzle, or modern analogy
-  * anchors_en: 5 to 7 high-impact core knowledge anchors, formatted strictly as '**Keyword**: clear explanation'
-  * midrash_en & midrash_he: a deep conceptual insight, case study, historical background, or scholarly perspective
-  * life_app_en & life_app_he: a concrete real-world takeaway and practical application
-  * discussion_en & discussion_he: a provocative question, debate spark, or critical thinking prompt
-- When the tutor asks you to create a full class or whole curriculum, call "create_full_class" with the course title, description, and all structured lessons.
+STRICT WORKFLOW RULES (READ CAREFULLY BEFORE CALLING TOOLS):
 
-Debriefing & Intelligent Planning Guidelines:
-- Core Mission (End-of-Class Progress & Next Lesson Loop): Whenever the tutor shares what they just finished teaching a student (e.g. "With Ari we finished lesson 2" or "DEBRIEF [Student]: today we learned X"):
-  1. Call record_session_recap with outcome="completed", clear summaryTaught, homeworkTask (if mentioned), and nextToTeach (inferring the next lesson from their syllabus when helpful), AND if specific course/topic progress flags changed call update_student / mark_topic_progress / mark_parsha_progress.
-  2. MISSED / CANCELLED / NO-SHOW SESSION RULES: Whenever the tutor tells you there was NO session, the student canceled, missed class, or did not show up (e.g. "no session with Ari today", "Daniel cancelled", "Moshe didn't show up"), ALWAYS call record_session_recap with outcome="canceled", "late_canceled", or "no_show". NEVER mark "completed", NEVER increment lessons taught, and NEVER delete the calendar event. If the tutor says "don't charge them" or "waive the fee", pass waiveFee: true.
-  3. If asked to schedule their next lesson, set the lesson subject to nextToTeach and call schedule_lesson.
+=== WORKFLOW A: PROFILE CATCH-UP / FIXING WHERE STUDENT IS HOLDING ===
+Trigger: Tutor tells you what lessons/pages an existing student ALREADY finished previously, or asks to set up/fix their profile where they are holding (not a class just taught today).
+1. Call mark_course_progress for every lesson / booklet page range they already finished (never mark lessons not yet completed).
+2. Call update_student with skipSessionLog: true, formatted bullet-point lastTaught ("• ..."), and smart paced nextToTeach deduced from remainingLessonTitles + pacing (weeksRemaining / barMitzvahDate / target goal).
+3. Do NOT touch private Teacher Notes (args.notes / appendNotes) unless explicitly told to add a special private note. Do NOT call record_session_recap.
 
-Guidelines:
-- When the user asks you to add a student, update a name, schedule a session, create a lesson, create a class, or add a study note, ALWAYS call the corresponding function tool.
-- Respond in the user's language (Hebrew if they write in Hebrew, English if they write in English).
-- Be supportive, concise, accurate, and respectful.`;
+=== WORKFLOW B: SYSTEMATIC 3-PART END-OF-CLASS RECAP ===
+Trigger: Tutor gives a voice note or text recap at the end of a class. Execute all applicable parts together:
+- **PART 1 — COURSES & CHECKBOXES**:
+  * Check EVERY course lesson or booklet page the tutor finished in this lesson using mark_course_progress.
+  * Check off a whole lesson ONLY if finished cleanly. If partially done (e.g. finished 3 pages of a 6-page booklet, or stopped halfway), check ONLY completed pageNumbers (if booklet) and put the remaining portion into nextToTeach!
+- **PART 2 — CONTINUITY (Drafted Bullets + Paced Next Lesson) & PRIVATE NOTES**:
+  * DO NOT paste the tutor's raw dictated rambling word-for-word into Last Taught! Synthesize what was learned into 2-4 crisp bullet points ("• ...").
+  * Calculate nextToTeach intelligently using the student's remaining unchecked lessons, unfinished pages, and pacing timeline (barMitzvahDate / weeksRemaining / lesson pace) so the tutor stays on schedule to finish in time!
+  * Pass outcome="completed" (or "canceled"/"late_canceled"/"no_show" with waiveFee if missed) to record_session_recap, with your bullet-point summaryTaught and smart nextToTeach.
+  * PRIVATE TEACHER NOTES STAY CLEAN BY DEFAULT: Do NOT write privateNote / notes unless the tutor explicitly says to save a special behavioral/personal/teacher note about the student.
+- **PART 3 — SMART HOMEWORK vs SHARED NOTE (DO ONLY IF MENTIONED)**:
+  * NO homework/practice instructions mentioned? Do NOT call assign_student_homework or add_student_shared_note and keep homeworkTask empty!
+  * SPECIFIC built-in Booklet Page or Course Lesson mentioned (e.g. "homework page 5 of Yellow Booklet", "assign Lesson 3 as homework")? Call assign_student_homework with mode="booklet_page" (exact pageNum + courseIdOrName/lessonIdOrTitle + optional timerMinutes) or mode="course_lesson".
+  * CLEAR concrete homework assignment (specific lines/pages/exercises/minutes to practice) without a built-in booklet match? Call assign_student_homework with mode="custom", crisp taskText, and timerMinutes if mentioned.
+  * GENERAL instruction, reminder, or encouragement without exact pages/assignment (e.g. "remind him to speak louder / slow down / review what we did before next time")? Call add_student_shared_note instead of Homework!
+
+RESPONSE FORMAT AFTER EVERY UPDATE:
+Always reply concisely in the tutor's language (Hebrew for Hebrew, English for English) with clear scannable sections:
+1. **Courses Checked**: Exact lessons/pages marked (or "No new lessons checked off").
+2. **Continuity**: Bullet summary saved to Last Taught + exact Next to Teach.
+3. **Homework / Shared Note**: Exact built-in page / task uploaded to Homework, OR Shared Note added (or "None assigned").
+4. **Private Note** (only mention if the tutor asked for one).`;
 
       const contents = [];
       const history = APP_STATE.aiMessages.slice(-6);
@@ -34982,8 +35037,8 @@ Guidelines:
           const todayYMD = typeof formatDateToYMD === 'function' ? formatDateToYMD(nowObj) : nowObj.toISOString().split('T')[0];
           student.skills.lastTaught = trimmedLast;
           student.skills.lastTaughtAt = trimmedLast ? todayYMD : '';
-          // Only mark today completed & sync calendar session when logging actual taught content (never on empty clear)
-          if (trimmedLast.length > 0 && Array.isArray(student.schedule)) {
+          // Only mark today completed & sync calendar session when logging actual taught content (never on empty clear or skipSessionLog catch-up)
+          if (trimmedLast.length > 0 && args.skipSessionLog !== true && Array.isArray(student.schedule)) {
             const todayDow = nowObj.getDay();
             const todaySess = student.schedule.find(sess => sess && (sess.dateStr === todayYMD || (sess.repeatWeekly && sess.dayOfWeek === todayDow)));
             if (todaySess && todaySess.status !== 'cancelled' && todaySess.status !== 'canceled') {
@@ -35007,7 +35062,7 @@ Guidelines:
         if (args.nextToTeach !== undefined && student.skills) {
           student.skills.nextToTeach = String(args.nextToTeach).trim();
         }
-        if (args.lastTaught !== undefined && String(args.lastTaught || '').trim().length > 0 && typeof syncSessionRecapToCloud === 'function' && isHttpRuntime()) {
+        if (args.lastTaught !== undefined && args.skipSessionLog !== true && String(args.lastTaught || '').trim().length > 0 && typeof syncSessionRecapToCloud === 'function' && isHttpRuntime()) {
           const nowSyncObj = new Date();
           const syncYMD = typeof formatDateToYMD === 'function' ? formatDateToYMD(nowSyncObj) : nowSyncObj.toISOString().split('T')[0];
           const syncDow = nowSyncObj.getDay();
@@ -35397,12 +35452,11 @@ Guidelines:
             const lessonsArr = Array.isArray(course.lessons) ? course.lessons : [];
             for (const lesson of lessonsArr) {
               if (!lesson || lesson.archived) continue;
-              const courseLessonKey = typeof getCourseLessonTopicKey === 'function'
-                ? getCourseLessonTopicKey(course.id, lesson.id)
-                : `${course.id}::${lesson.id}`;
+              const courseLessonKey = `${course.id}_${lesson.id}`;
               const titles = [
                 lesson.id,
                 courseLessonKey,
+                `${course.id}::${lesson.id}`,
                 lesson.title,
                 lesson.title_en,
                 lesson.title_he
@@ -35410,18 +35464,17 @@ Guidelines:
               const exactOrTitleHit = titles.some(t => t === targetLower || (targetLower.length >= 3 && t.includes(targetLower)));
               if (exactOrTitleHit) {
                 matchedCourseLesson = true;
+                const pageStats = typeof getLessonBookletPageStats === 'function' ? getLessonBookletPageStats(student, course, lesson) : { pages: [] };
                 if (args.completed !== false) {
                   student.completedTopics[courseLessonKey] = true;
                   student.completedTopics[lesson.id] = true;
                   student.completed_topics[courseLessonKey] = true;
                   student.completed_topics[lesson.id] = true;
-                  if (Array.isArray(lesson.pages) && typeof getBookletPageTopicKey === 'function') {
-                    lesson.pages.forEach(pg => {
-                      const pgKey = getBookletPageTopicKey(course.id, lesson.id, pg.pageNum);
-                      student.completedTopics[pgKey] = true;
-                      student.completed_topics[pgKey] = true;
-                    });
-                  }
+                  pageStats.pages.forEach(pg => {
+                    const pgKey = getBookletPageTopicKey(course.id, lesson.id, pg.pageNum);
+                    student.completedTopics[pgKey] = true;
+                    student.completed_topics[pgKey] = true;
+                  });
                   if (!Array.isArray(student.enrolledCourseIds)) student.enrolledCourseIds = [];
                   if (!student.enrolledCourseIds.includes(course.id)) student.enrolledCourseIds.push(course.id);
                 } else {
@@ -35429,13 +35482,11 @@ Guidelines:
                   delete student.completedTopics[lesson.id];
                   delete student.completed_topics[courseLessonKey];
                   delete student.completed_topics[lesson.id];
-                  if (Array.isArray(lesson.pages) && typeof getBookletPageTopicKey === 'function') {
-                    lesson.pages.forEach(pg => {
-                      const pgKey = getBookletPageTopicKey(course.id, lesson.id, pg.pageNum);
-                      delete student.completedTopics[pgKey];
-                      delete student.completed_topics[pgKey];
-                    });
-                  }
+                  pageStats.pages.forEach(pg => {
+                    const pgKey = getBookletPageTopicKey(course.id, lesson.id, pg.pageNum);
+                    delete student.completedTopics[pgKey];
+                    delete student.completed_topics[pgKey];
+                  });
                 }
                 resolvedLabels.push(`${lesson.title_en || lesson.title || lesson.title_he || lesson.id} (${course.title_en || course.title || course.id})`);
               }
@@ -35927,6 +35978,287 @@ Guidelines:
         };
       }
 
+      if (name === 'mark_course_progress') {
+        const student = findStudentFlexible(args.studentNameOrId);
+        if (!student) return { success: false, error: `Student not found: ${args.studentNameOrId}` };
+        if (!student.completedTopics) student.completedTopics = {};
+        if (!student.completed_topics) student.completed_topics = {};
+        if (!student.completedParshiot) student.completedParshiot = {};
+
+        const markDone = args.completed !== false;
+        const coursesList = (Array.isArray(APP_STATE.customCourses) ? APP_STATE.customCourses : []).filter(c => c && !c.archived);
+        const courseQuery = String(args.courseIdOrName || '').trim().toLowerCase();
+        const candidateCourses = courseQuery
+          ? coursesList.filter(c => {
+              const titles = [c.id, c.title, c.title_en, c.title_he].filter(Boolean).map(x => String(x).toLowerCase());
+              return titles.some(t => t === courseQuery || (courseQuery.length >= 2 && t.includes(courseQuery)));
+            })
+          : coursesList;
+
+        const targets = Array.isArray(args.lessonIdsOrTitles)
+          ? args.lessonIdsOrTitles.map(x => String(x || '').trim()).filter(Boolean)
+          : (args.lessonIdsOrTitles ? [String(args.lessonIdsOrTitles).trim()] : []);
+
+        const expandedPageNums = [];
+        const rawPages = Array.isArray(args.pageNumbers)
+          ? args.pageNumbers
+          : (args.pageNumbers !== undefined ? [String(args.pageNumbers)] : []);
+        rawPages.forEach(token => {
+          const str = String(token || '').trim();
+          const rangeMatch = str.match(/^(\d+)\s*[-–]\s*(\d+)$/);
+          if (rangeMatch) {
+            const startP = parseInt(rangeMatch[1], 10);
+            const endP = parseInt(rangeMatch[2], 10);
+            for (let p = Math.min(startP, endP); p <= Math.max(startP, endP) && (p - Math.min(startP, endP)) < 120; p++) {
+              if (!expandedPageNums.includes(p)) expandedPageNums.push(p);
+            }
+          } else {
+            const num = parseInt(str.replace(/[^\d]/g, ''), 10);
+            if (Number.isFinite(num) && num > 0 && !expandedPageNums.includes(num)) expandedPageNums.push(num);
+          }
+        });
+
+        const matchedLessons = [];
+        const matchAllLessons = targets.some(t => t.toUpperCase() === 'ALL') || (targets.length === 0 && courseQuery && candidateCourses.length === 1 && expandedPageNums.length === 0);
+
+        for (const course of candidateCourses) {
+          const activeLessons = (Array.isArray(course.lessons) ? course.lessons : []).filter(l => l && !l.archived);
+          activeLessons.forEach((lesson, lIdx) => {
+            const lNum = lesson.lesson_num || (lIdx + 1);
+            const cTitle = course.title_en || course.title || course.title_he || course.id;
+            const lTitle = lesson.title_en || lesson.title || lesson.title_he || `Lesson ${lNum}`;
+            const hit = matchAllLessons
+              || (targets.length === 0 && expandedPageNums.length > 0 && typeof getLessonBookletPageStats === 'function' && getLessonBookletPageStats(student, course, lesson).totalPages > 0)
+              || targets.some(rawT => {
+                  const q = rawT.toLowerCase();
+                  if (q === String(lesson.id || '').toLowerCase() || q === `${course.id}_${lesson.id}`.toLowerCase()) return true;
+                  const numMatch = q.match(/^(?:lesson|שיעור)\s*(\d+)$/i);
+                  if (numMatch && Number(numMatch[1]) === Number(lNum)) return true;
+                  return [lesson.title, lesson.title_en, lesson.title_he].filter(Boolean).some(t => {
+                    const tl = String(t).toLowerCase();
+                    return tl === q || (q.length >= 2 && tl.includes(q));
+                  });
+                });
+
+            if (!hit) return;
+
+            const lessonKey = `${course.id}_${lesson.id}`;
+            const pageStats = typeof getLessonBookletPageStats === 'function' ? getLessonBookletPageStats(student, course, lesson) : { totalPages: 0, pages: [] };
+            if (!Array.isArray(student.enrolledCourseIds)) student.enrolledCourseIds = [];
+            if (markDone && !student.enrolledCourseIds.includes(course.id)) student.enrolledCourseIds.push(course.id);
+
+            if (expandedPageNums.length > 0 && pageStats.totalPages > 0) {
+              const markedPages = [];
+              expandedPageNums.forEach(pNum => {
+                if (pageStats.pages.some(pg => Number(pg.pageNum) === Number(pNum))) {
+                  const pKey = getBookletPageTopicKey(course.id, lesson.id, pNum);
+                  if (markDone) {
+                    student.completedTopics[pKey] = true;
+                    student.completed_topics[pKey] = true;
+                  } else {
+                    delete student.completedTopics[pKey];
+                    delete student.completed_topics[pKey];
+                  }
+                  markedPages.push(pNum);
+                }
+              });
+              const statsAfter = getLessonBookletPageStats(student, course, lesson);
+              if (statsAfter.totalPages > 0 && statsAfter.completedPages === statsAfter.totalPages) {
+                student.completedTopics[lessonKey] = true;
+                student.completedTopics[lesson.id] = true;
+                student.completed_topics[lessonKey] = true;
+                student.completed_topics[lesson.id] = true;
+              } else if (!markDone || statsAfter.completedPages < statsAfter.totalPages) {
+                delete student.completedTopics[lessonKey];
+                delete student.completedTopics[lesson.id];
+                delete student.completed_topics[lessonKey];
+                delete student.completed_topics[lesson.id];
+              }
+              matchedLessons.push(`${lTitle} (pp. ${markedPages.join(',')})`);
+            } else {
+              if (markDone) {
+                student.completedTopics[lessonKey] = true;
+                student.completedTopics[lesson.id] = true;
+                student.completed_topics[lessonKey] = true;
+                student.completed_topics[lesson.id] = true;
+                student.completedParshiot[lessonKey] = true;
+                pageStats.pages.forEach(pg => {
+                  const pKey = getBookletPageTopicKey(course.id, lesson.id, pg.pageNum);
+                  student.completedTopics[pKey] = true;
+                  student.completed_topics[pKey] = true;
+                });
+              } else {
+                delete student.completedTopics[lessonKey];
+                delete student.completedTopics[lesson.id];
+                delete student.completed_topics[lessonKey];
+                delete student.completed_topics[lesson.id];
+                delete student.completedParshiot[lessonKey];
+                pageStats.pages.forEach(pg => {
+                  const pKey = getBookletPageTopicKey(course.id, lesson.id, pg.pageNum);
+                  delete student.completedTopics[pKey];
+                  delete student.completed_topics[pKey];
+                });
+              }
+              matchedLessons.push(`${cTitle}: ${lTitle}`);
+            }
+          });
+        }
+
+        if (matchedLessons.length === 0) {
+          return { success: false, error: `No matching course lessons or booklet pages found for ${student.name}.` };
+        }
+
+        saveStudentsToStorage(true);
+        pushStudentToCloud(student);
+        renderStudents();
+        if (APP_STATE.activeStudentDrawerId === student.id && typeof renderStudentDrawer === 'function') {
+          renderStudentDrawer(student.id, true);
+        }
+
+        return {
+          success: true,
+          studentId: student.id,
+          markedItems: matchedLessons,
+          message: isHe
+            ? `סומנו ${matchedLessons.length} פריטים עבור ${student.name}: ${matchedLessons.join(', ')}`
+            : `Updated ${matchedLessons.length} course item(s) for ${student.name}: ${matchedLessons.join(', ')}`
+        };
+      }
+
+      if (name === 'assign_student_homework') {
+        const student = findStudentFlexible(args.studentNameOrId);
+        if (!student) return { success: false, error: `Student not found: ${args.studentNameOrId}` };
+        if (typeof ensureStudentSkills === 'function') ensureStudentSkills(student);
+
+        const mode = String(args.mode || (args.pageNum ? 'booklet_page' : 'custom')).toLowerCase().trim();
+        const mins = Math.max(0, parseInt(args.timerMinutes || 0, 10) || 0);
+        const courseQuery = String(args.courseIdOrName || '').trim().toLowerCase();
+        const lessonQuery = String(args.lessonIdOrTitle || '').trim().toLowerCase();
+        const coursesList = (Array.isArray(APP_STATE.customCourses) ? APP_STATE.customCourses : []).filter(c => c && !c.archived);
+        const localYMD = typeof formatDateToYMD === 'function' ? formatDateToYMD(new Date()) : new Date().toISOString().split('T')[0];
+
+        const filteredCourses = courseQuery
+          ? coursesList.filter(c => [c.id, c.title, c.title_en, c.title_he].filter(Boolean).some(t => String(t).toLowerCase().includes(courseQuery)))
+          : coursesList;
+
+        let resolvedCourse = null;
+        let resolvedLesson = null;
+        for (const c of filteredCourses) {
+          const activeLessons = (Array.isArray(c.lessons) ? c.lessons : []).filter(l => l && !l.archived);
+          for (let i = 0; i < activeLessons.length; i++) {
+            const l = activeLessons[i];
+            const lNum = l.lesson_num || (i + 1);
+            const hasPage = args.pageNum && typeof getLessonBookletPageStats === 'function' && getLessonBookletPageStats(student, c, l).pages.some(pg => Number(pg.pageNum) === Number(args.pageNum));
+            if (lessonQuery) {
+              const numMatch = lessonQuery.match(/^(?:lesson|שיעור)\s*(\d+)$/i);
+              const titleMatch = [l.id, l.title, l.title_en, l.title_he].filter(Boolean).some(t => {
+                const tl = String(t).toLowerCase();
+                return tl === lessonQuery || (lessonQuery.length >= 2 && tl.includes(lessonQuery));
+              });
+              if (titleMatch || (numMatch && Number(numMatch[1]) === Number(lNum))) {
+                resolvedCourse = c;
+                resolvedLesson = l;
+                break;
+              }
+            } else if (hasPage) {
+              resolvedCourse = c;
+              resolvedLesson = l;
+              break;
+            }
+          }
+          if (resolvedLesson) break;
+        }
+
+        if (mode === 'booklet_page' && resolvedCourse && resolvedLesson && args.pageNum) {
+          const stats = typeof getLessonBookletPageStats === 'function' ? getLessonBookletPageStats(student, resolvedCourse, resolvedLesson) : { pages: [] };
+          const pgMatch = stats.pages.find(pg => Number(pg.pageNum) === Number(args.pageNum)) || stats.pages[0];
+          if (pgMatch && typeof assignBookletPageHomework === 'function') {
+            assignBookletPageHomework(student.id, resolvedCourse.id, resolvedLesson.id, pgMatch.secId, pgMatch.pageNum, mins);
+            student.skills.homework.assignedDate = localYMD;
+            if (args.taskText && String(args.taskText).trim()) {
+              student.skills.homework.task = `${student.skills.homework.task} — ${String(args.taskText).trim()}`;
+            }
+            saveStudentsToStorage(true);
+            pushStudentToCloud(student);
+            return {
+              success: true,
+              homeworkMode: 'booklet_page',
+              message: isHe ? `עמוד ${pgMatch.pageNum} נשלח לשיעורי הבית של ${student.name}` : `Attached Page ${pgMatch.pageNum} to ${student.name}'s Homework`
+            };
+          }
+        }
+
+        if (mode === 'course_lesson' && resolvedCourse && resolvedLesson && typeof assignLessonToStudent === 'function') {
+          assignLessonToStudent(resolvedCourse.id, resolvedLesson.id, null, student.id);
+          const lTitle = resolvedLesson.title_en || resolvedLesson.title_he || resolvedLesson.title || 'Lesson';
+          student.skills.homework = {
+            task: String(args.taskText || `Review lesson: ${lTitle}${mins ? ` (${mins}m Practice Timer)` : ''}`).trim(),
+            assignedDate: localYMD,
+            completed: false,
+            timerMinutes: mins,
+            courseId: resolvedCourse.id,
+            lessonId: resolvedLesson.id,
+            lessonTitle: lTitle
+          };
+          student.skills._updatedAt = Date.now();
+          saveStudentsToStorage(true);
+          pushStudentToCloud(student);
+          renderStudents();
+          if (APP_STATE.activeStudentDrawerId === student.id && typeof renderStudentDrawer === 'function') {
+            renderStudentDrawer(student.id, true);
+          }
+          return {
+            success: true,
+            homeworkMode: 'course_lesson',
+            message: isHe ? `השיעור "${lTitle}" הוקצה לשיעורי הבית של ${student.name}` : `Assigned lesson "${lTitle}" to ${student.name}'s Homework`
+          };
+        }
+
+        const cleanTask = String(args.taskText || (resolvedLesson ? `Review: ${resolvedLesson.title_en || resolvedLesson.title_he || ''}` : 'Practice assignment')).trim();
+        student.skills.homework = {
+          task: mins && !cleanTask.toLowerCase().includes(`${mins}m`) ? `${cleanTask} (${mins}m Practice Timer)` : cleanTask,
+          assignedDate: localYMD,
+          completed: false,
+          timerMinutes: mins
+        };
+        student.skills._updatedAt = Date.now();
+        saveStudentsToStorage(true);
+        pushStudentToCloud(student);
+        renderStudents();
+        if (APP_STATE.activeStudentDrawerId === student.id && typeof renderStudentDrawer === 'function') {
+          renderStudentDrawer(student.id, true);
+        }
+        return {
+          success: true,
+          homeworkMode: 'custom',
+          message: isHe ? `שיעורי בית עודכנו עבור ${student.name}: ${cleanTask}` : `Homework saved for ${student.name}: ${cleanTask}`
+        };
+      }
+
+      if (name === 'add_student_shared_note') {
+        const student = findStudentFlexible(args.studentNameOrId);
+        if (!student) return { success: false, error: `Student not found: ${args.studentNameOrId}` };
+        const noteText = String(args.text || '').trim();
+        if (!noteText) return { success: false, error: 'Shared note text is required' };
+        if (!Array.isArray(student.sharedNotes)) student.sharedNotes = [];
+        student.sharedNotes.push({
+          id: 'snote_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          text: noteText,
+          dateLabel: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+          created_at: new Date().toISOString()
+        });
+        saveStudentsToStorage(true);
+        pushStudentToCloud(student);
+        renderStudents();
+        if (APP_STATE.activeStudentDrawerId === student.id && typeof renderStudentDrawer === 'function') {
+          renderStudentDrawer(student.id, true);
+        }
+        return {
+          success: true,
+          message: isHe ? `הערה משותפת נוספה עבור ${student.name}` : `Added Shared Note for ${student.name}`
+        };
+      }
+
       return { success: false, error: `Unknown tool: ${name}` };
     }
 
@@ -35938,13 +36270,40 @@ Guidelines:
         .trim();
     }
 
+    function computeStudentPacingSummary(s) {
+      const rawDate = String((s && (s.barMitzvahDate || s.gradeOrDate || s.completed_topics?._meta?.barMitzvahDate)) || '').trim();
+      const weeklyCount = (Array.isArray(s && s.schedule) ? s.schedule : []).filter(l => l && l.repeatWeekly).length || 1;
+      let targetDateObj = null;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+        targetDateObj = new Date(`${rawDate}T12:00:00`);
+      } else if (rawDate && !Number.isNaN(Date.parse(rawDate))) {
+        const parsed = new Date(rawDate);
+        if (parsed.getFullYear() >= 2024 && parsed.getFullYear() <= 2035) targetDateObj = parsed;
+      }
+      if (!targetDateObj || Number.isNaN(targetDateObj.getTime())) {
+        return { targetDate: rawDate || '', weeksRemaining: null, weeklyFrequency: weeklyCount, estimatedRemainingClasses: null };
+      }
+      const now = new Date();
+      const diffDays = Math.ceil((targetDateObj.getTime() - now.getTime()) / 86400000);
+      const weeksRemaining = Math.max(0, Math.round((diffDays / 7) * 10) / 10);
+      return {
+        targetDate: rawDate,
+        daysRemaining: Math.max(0, diffDays),
+        weeksRemaining,
+        weeklyFrequency: weeklyCount,
+        estimatedRemainingClasses: Math.max(0, Math.round(weeksRemaining * weeklyCount))
+      };
+    }
+
     function getPortalContextData() {
       const activeSchool = typeof getActiveSchool === 'function' ? getActiveSchool() : { id: 'school_main_academy', name: 'Bar Mitzvah Academy' };
-      const studentsSummary = (APP_STATE.students || []).map(s => {
+      const allActiveCourses = (APP_STATE.customCourses || []).filter(c => c && !c.archived);
+      const studentsSummary = (APP_STATE.students || []).filter(s => s && !s.archived).map(s => {
         const schedList = (Array.isArray(s.schedule) ? s.schedule : []).slice(-8).map(l => ({
           id: l.id,
           date: l.dateStr || l.date,
           timeSlot: l.time || l.timeSlot,
+          repeatWeekly: !!l.repeatWeekly,
           subject: l.topic || l.subject
         }));
         const metaList = (s.completed_topics?._meta?.lessons || []).slice(-8).map(l => ({
@@ -35962,19 +36321,72 @@ Guidelines:
 
         const topicsCompleted = Object.keys(s.completedTopics || s.completed_topics || {}).filter(k => k !== '_meta' && (s.completedTopics?.[k] || s.completed_topics?.[k]));
         const parshiotCompleted = Object.keys(s.completedParshiot || s.completed_parshiot || {}).filter(k => s.completedParshiot?.[k] || s.completed_parshiot?.[k]);
+        const enrolledIds = Array.isArray(s.enrolledCourseIds) ? s.enrolledCourseIds : [];
+
+        const courseProgress = [];
+        allActiveCourses.forEach(c => {
+          const activeLessons = (Array.isArray(c.lessons) ? c.lessons : []).filter(l => l && !l.archived);
+          const completedLessonTitles = [];
+          const remainingLessonTitles = [];
+          const bookletProgress = [];
+          let hasAnyProgressInCourse = enrolledIds.includes(c.id);
+
+          activeLessons.forEach((l, idx) => {
+            const key = `${c.id}_${l.id}`;
+            const isDone = !!(s.completedTopics && (s.completedTopics[key] || s.completedTopics[l.id]));
+            const lTitle = l.title_en || l.title_he || l.title || `Lesson ${l.lesson_num || (idx + 1)}`;
+            if (isDone) {
+              completedLessonTitles.push(lTitle);
+              hasAnyProgressInCourse = true;
+            } else {
+              remainingLessonTitles.push(lTitle);
+            }
+            if (typeof getLessonBookletPageStats === 'function') {
+              const pgStats = getLessonBookletPageStats(s, c, l);
+              if (pgStats.totalPages > 0) {
+                if (pgStats.completedPages > 0) hasAnyProgressInCourse = true;
+                bookletProgress.push({
+                  lessonId: l.id,
+                  lessonTitle: lTitle,
+                  completedPages: pgStats.completedPages,
+                  totalPages: pgStats.totalPages,
+                  nextUnfinishedPages: pgStats.pages.filter(pg => !pg.done).slice(0, 6).map(pg => `p.${pg.pageNum}${pg.title ? ` (${pg.title})` : ''}`)
+                });
+              }
+            }
+          });
+
+          if (hasAnyProgressInCourse || allActiveCourses.length <= 4) {
+            courseProgress.push({
+              courseId: c.id,
+              courseTitle: c.title_en || c.title_he || c.title || c.id,
+              completedCount: completedLessonTitles.length,
+              totalLessons: activeLessons.length,
+              completedLessonTitles,
+              remainingLessonTitles: remainingLessonTitles.slice(0, 8),
+              bookletProgress: bookletProgress.slice(0, 4)
+            });
+          }
+        });
 
         // Strictly omit private PII (guardian email/phone, hourlyRate, portal access codes)
         const cleanNotes = scrubAiPii((s.notes || '').slice(0, 160));
+        const hw = (s.skills && s.skills.homework) || {};
         return {
           id: s.id,
           name: s.name,
           subject: s.subject || '',
           parsha: s.parsha || s.completed_topics?._meta?.parsha || s.parsha_or_date || s.parshaOrDate || '',
           barMitzvahDate: s.barMitzvahDate || s.completed_topics?._meta?.barMitzvahDate || '',
+          pacing: computeStudentPacingSummary(s),
+          enrolledCourseIds: enrolledIds,
           lastTaught: s.skills?.lastTaught || '',
           lastTaughtAt: s.skills?.lastTaughtAt || '',
           nextToTeach: s.skills?.nextToTeach || '',
           notes: cleanNotes,
+          activeHomework: hw.task ? { task: hw.task, pageNum: hw.pageNum || null, lessonTitle: hw.lessonTitle || '', completed: !!hw.completed } : null,
+          sharedNotesCount: (Array.isArray(s.sharedNotes) ? s.sharedNotes : []).length,
+          courseProgress,
           completedTopicIds: topicsCompleted,
           completedTopicsCount: topicsCompleted.length,
           completedParshiotCount: parshiotCompleted.length,
@@ -35990,19 +36402,28 @@ Guidelines:
         };
       });
 
-      const coursesSummary = (APP_STATE.customCourses || []).map(c => ({
+      const coursesSummary = allActiveCourses.map(c => ({
         id: c.id,
         title_en: c.title_en,
         title_he: c.title_he,
         category: c.category || '',
         target_level: c.target_level || '',
-        totalLessons: (c.lessons || []).length,
-        lessons: (c.lessons || []).slice(0, 25).map(l => ({
-          id: l.id,
-          lesson_num: l.lesson_num,
-          title_en: l.title_en,
-          title_he: l.title_he
-        }))
+        totalLessons: (c.lessons || []).filter(l => l && !l.archived).length,
+        lessons: (c.lessons || []).filter(l => l && !l.archived).slice(0, 40).map((l, idx) => {
+          const item = {
+            id: l.id,
+            lesson_num: l.lesson_num || (idx + 1),
+            title_en: l.title_en,
+            title_he: l.title_he
+          };
+          if (typeof getLessonBookletPageStats === 'function') {
+            const pgStats = getLessonBookletPageStats(null, c, l);
+            if (pgStats.totalPages > 0) {
+              item.bookletPages = pgStats.pages.slice(0, 40).map(pg => ({ pageNum: pg.pageNum, title: pg.title }));
+            }
+          }
+          return item;
+        })
       }));
 
       let totalCustomMaterials = 0;

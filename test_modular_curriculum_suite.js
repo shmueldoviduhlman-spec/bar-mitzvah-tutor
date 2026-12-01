@@ -7795,15 +7795,13 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     name: 'mark_topic_progress',
     args: { studentNameOrId: 'Moshe Test78', topicId: 'מודה אני', completed: true }
   });
-  const expectedKey78 = typeof sandbox.getCourseLessonTopicKey === 'function'
-    ? sandbox.getCourseLessonTopicKey('crs_78', 'les_78_1')
-    : 'crs_78::les_78_1';
+  const expectedKey78 = 'crs_78_les_78_1';
   assert(
     markRes78.success === true &&
     stu78.completedTopics[expectedKey78] === true &&
     stu78.completedTopics['les_78_1'] === true &&
     stu78.enrolledCourseIds.includes('crs_78'),
-    'mark_topic_progress resolves course lessons by Hebrew/English title, sets both lesson & composite keys, and auto-enrolls course'
+    'mark_topic_progress resolves course lessons by Hebrew/English title, sets exact course_lesson UI key & lesson key, and auto-enrolls course'
   );
 
   // Empty lastTaught clear must NOT mark today scheduled session completed
@@ -7877,6 +7875,178 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
 
   sandbox.APP_STATE.students = prevStudents79;
   sandbox.APP_STATE.aiMessages = prevMsgs79;
+
+  // =========================================================================
+  // GATE 80: Systematic End-of-Class Recap & Profile Catch-Up Engine
+  // =========================================================================
+  console.log('\n[GATE 80] Checking course/booklet progress tools, built-in homework, shared notes, catch-up mode & pacing...');
+  const prevStudents80 = sandbox.APP_STATE.students;
+  const prevCourses80 = sandbox.APP_STATE.customCourses;
+  const prevDrawer80 = sandbox.APP_STATE.activeStudentDrawerId;
+
+  const futureDate80 = new Date(Date.now() + 42 * 86400000);
+  const futureYmd80 = sandbox.formatDateToYMD(futureDate80);
+  const todayYmd80 = sandbox.formatDateToYMD(new Date());
+
+  const crs80 = {
+    id: 'crs_80',
+    title_en: 'Reading & Tefillah Booklet',
+    title_he: 'קריאה ותפילה',
+    blueprint: {
+      sections: [
+        { id: 'sec_bk_80', name: 'Booklet Pages', type: 'booklet_pages' }
+      ]
+    },
+    lessons: [
+      {
+        id: 'les_80_1',
+        lesson_num: 1,
+        title_en: 'Yellow Booklet',
+        title_he: 'חוברת צהובה',
+        sections: {
+          sec_bk_80: JSON.stringify({
+            _structured: true,
+            pdfUrl: 'https://tutorpilot.us/api/media/yellow.pdf',
+            totalPages: 4,
+            pages: [
+              { pageNum: 1, title: 'Kamatz' },
+              { pageNum: 2, title: 'Patach' },
+              { pageNum: 3, title: 'Tzere' },
+              { pageNum: 4, title: 'Segol' }
+            ]
+          })
+        }
+      },
+      {
+        id: 'les_80_2',
+        lesson_num: 2,
+        title_en: 'Shema Focus',
+        title_he: 'קריאת שמע',
+        sections: {}
+      }
+    ]
+  };
+
+  const stu80 = {
+    id: 'stu_80',
+    name: 'Noam Systematic80',
+    barMitzvahDate: futureYmd80,
+    gradeOrDate: futureYmd80,
+    notes: '',
+    enrolledCourseIds: [],
+    completedTopics: {},
+    completedParshiot: {},
+    sharedNotes: [],
+    skills: sandbox.getDefaultStudentSkills(),
+    schedule: [{ id: 'slot_80_today', dateStr: todayYmd80, time: '4:00 PM', status: 'scheduled', repeatWeekly: false }],
+    sessionInstances: []
+  };
+
+  sandbox.APP_STATE.customCourses = [crs80];
+  sandbox.APP_STATE.students = [stu80];
+
+  // 1. Check enriched context includes pacing + bookletPages + courseProgress
+  const ctx80 = sandbox.getPortalContextData();
+  const stuCtx80 = ctx80.students.find(x => x.id === 'stu_80');
+  const crsCtx80 = ctx80.courses.find(x => x.id === 'crs_80');
+  assert(
+    stuCtx80 && stuCtx80.pacing && stuCtx80.pacing.weeksRemaining >= 5 &&
+    Array.isArray(stuCtx80.courseProgress) && stuCtx80.courseProgress[0].remainingLessonTitles.includes('Yellow Booklet') &&
+    Array.isArray(crsCtx80.lessons[0].bookletPages) && crsCtx80.lessons[0].bookletPages.length === 4,
+    'getPortalContextData exposes pacing weeksRemaining, remainingLessonTitles, and built-in bookletPages'
+  );
+
+  // 2. Partial booklet range marking ("1-2") marks ONLY pages 1 & 2, leaving parent lesson unchecked
+  const partRes80 = sandbox.executeAiToolCall({
+    name: 'mark_course_progress',
+    args: { studentNameOrId: 'Noam Systematic80', courseIdOrName: 'Reading', lessonIdsOrTitles: ['Yellow Booklet'], pageNumbers: ['1-2'], completed: true }
+  });
+  const pk1_80 = sandbox.getBookletPageTopicKey('crs_80', 'les_80_1', 1);
+  const pk2_80 = sandbox.getBookletPageTopicKey('crs_80', 'les_80_1', 2);
+  const pk3_80 = sandbox.getBookletPageTopicKey('crs_80', 'les_80_1', 3);
+  assert(
+    partRes80.success === true &&
+    stu80.completedTopics[pk1_80] === true &&
+    stu80.completedTopics[pk2_80] === true &&
+    !stu80.completedTopics[pk3_80] &&
+    !stu80.completedTopics['crs_80_les_80_1'],
+    'mark_course_progress checks off partial page range 1-2 cleanly without falsely marking entire parent lesson completed'
+  );
+
+  // 3. Full lesson marking marks parent key, lesson id, and all remaining booklet pages
+  const fullRes80 = sandbox.executeAiToolCall({
+    name: 'mark_course_progress',
+    args: { studentNameOrId: 'Noam Systematic80', lessonIdsOrTitles: ['Yellow Booklet'], completed: true }
+  });
+  assert(
+    fullRes80.success === true &&
+    stu80.completedTopics['crs_80_les_80_1'] === true &&
+    stu80.completedTopics['les_80_1'] === true &&
+    stu80.completedTopics[pk3_80] === true &&
+    stu80.enrolledCourseIds.includes('crs_80'),
+    'mark_course_progress checks full lesson UI keys and all booklet sub-pages cleanly'
+  );
+
+  // 4. Built-in booklet page homework upload & Shared Note differentiation
+  const hwBookletRes80 = sandbox.executeAiToolCall({
+    name: 'assign_student_homework',
+    args: { studentNameOrId: 'Noam Systematic80', mode: 'booklet_page', lessonIdOrTitle: 'Yellow Booklet', pageNum: 2, timerMinutes: 10 }
+  });
+  assert(
+    hwBookletRes80.success === true &&
+    hwBookletRes80.homeworkMode === 'booklet_page' &&
+    stu80.skills.homework.pdfUrl === 'https://tutorpilot.us/api/media/yellow.pdf' &&
+    stu80.skills.homework.pageNum === 2 &&
+    stu80.skills.homework.timerMinutes === 10,
+    'assign_student_homework attaches exact built-in booklet pdfUrl, pageNum, and practice timer directly to Student Portal Homework'
+  );
+
+  const snoteRes80 = sandbox.executeAiToolCall({
+    name: 'add_student_shared_note',
+    args: { studentNameOrId: 'Noam Systematic80', text: 'Read slowly and pronounce each vowel clearly.' }
+  });
+  assert(
+    snoteRes80.success === true &&
+    stu80.sharedNotes.length === 1 &&
+    stu80.sharedNotes[0].text.includes('pronounce each vowel clearly') &&
+    stu80.skills.homework.pageNum === 2 &&
+    stu80.notes === '',
+    'add_student_shared_note saves general instructions to Shared Notes without overwriting Homework or private Teacher Notes'
+  );
+
+  // 5. Profile Catch-Up Mode (skipSessionLog: true) preserves bullet continuity without creating fake class today
+  const catchUpRes80 = sandbox.executeAiToolCall({
+    name: 'update_student',
+    args: {
+      studentNameOrId: 'Noam Systematic80',
+      skipSessionLog: true,
+      lastTaught: '• Mastered Kamatz and Patach\n• Completed Yellow Booklet pp. 1-4',
+      nextToTeach: 'Lesson 2: Shema Focus'
+    }
+  });
+  assert(
+    catchUpRes80.success === true &&
+    stu80.schedule[0].status === 'scheduled' &&
+    stu80.skills.lastTaught.includes('• Mastered Kamatz') &&
+    stu80.skills.nextToTeach === 'Lesson 2: Shema Focus' &&
+    stu80.notes === '',
+    'update_student skipSessionLog updates bullet-point continuity cleanly without logging a fake session or polluting Teacher Notes'
+  );
+
+  // 6. Continuity drawer fields render multi-line auto-growing textareas
+  sandbox.renderStudentDrawer(stu80.id, true);
+  const drawerHtml80 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    drawerHtml80.includes('<textarea id="drawer-student-last-taught-input"') &&
+    drawerHtml80.includes('<textarea id="drawer-student-next-teach-input"') &&
+    indexHtml.includes('WORKFLOW A: PROFILE CATCH-UP') &&
+    indexHtml.includes('WORKFLOW B: SYSTEMATIC 3-PART END-OF-CLASS RECAP'),
+    'Continuity Last Taught & Next to Teach render as multi-line textareas and systemInstruction enforces Workflow A & B'
+  );
+
+  sandbox.APP_STATE.students = prevStudents80;
+  sandbox.APP_STATE.customCourses = prevCourses80;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer80;
 
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
