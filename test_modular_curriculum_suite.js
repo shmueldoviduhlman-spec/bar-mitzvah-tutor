@@ -8801,6 +8801,215 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.lang = prevLang87;
   sandbox.applyLanguageDirection();
 
+  // --- GATE 88: Phase 4 Native Israeli Hebrew AI Builders, Dual-Language Section Isolation & 1-Click Course Generator ---
+  console.log('\n--- Running Gate 88: Native Hebrew AI Curriculum Builders & 1-Click Permanent Course Generator ---');
+  assert(
+    typeof sandbox.buildAiCurriculumLanguageDirective === 'function' &&
+    typeof sandbox.getSectionDisplayName === 'function' &&
+    typeof sandbox.getLessonSectionRawValue === 'function' &&
+    typeof sandbox.setLessonSectionRawValue === 'function' &&
+    typeof sandbox.isLessonHebrewAdapted === 'function' &&
+    typeof sandbox.countHebrewAdaptedLessons === 'function' &&
+    typeof sandbox.generateNativeHebrewLessonVersion === 'function' &&
+    typeof sandbox.generateNativeHebrewCourseVersion === 'function' &&
+    typeof sandbox.stopHebrewCourseTranslation === 'function',
+    'Phase 4 dual-language section helpers and 1-click Hebrew generator functions are defined'
+  );
+
+  const prevLang88 = sandbox.APP_STATE.lang;
+  const prevCourses88 = sandbox.APP_STATE.customCourses;
+  const prevInside88 = sandbox.APP_STATE.insideCourseId;
+  const prevActive88 = sandbox.APP_STATE.activeCourseId;
+  const prevSelLesson88 = sandbox.APP_STATE.studioSelectedLessonId;
+  const prevGeminiKey88 = sandbox.APP_STATE.geminiApiKey;
+  const prevFetch88 = sandbox.fetch;
+
+  // 1. Language directive switches cleanly
+  sandbox.APP_STATE.lang = 'en';
+  assert(!sandbox.buildAiCurriculumLanguageDirective().includes('ACTIVE UI LANGUAGE: ISRAELI HEBREW'), 'buildAiCurriculumLanguageDirective stays neutral in English mode');
+  sandbox.APP_STATE.lang = 'he';
+  assert(sandbox.buildAiCurriculumLanguageDirective().includes('ACTIVE UI LANGUAGE: ISRAELI HEBREW'), 'buildAiCurriculumLanguageDirective enforces natural Israeli Hebrew in Hebrew mode');
+
+  // 2. Dual-language isolation test
+  const isoCourse88 = {
+    id: 'crs_he_gate88',
+    title_en: 'Shabbat Foundations',
+    description_en: 'English description',
+    blueprint: {
+      sections: [
+        { id: 'sec_intro_88', type: 'rich_text', name: 'Core Lesson Narrative', hint: 'Hook and narrative' },
+        { id: 'sec_bk_88', type: 'booklet_pages', name: 'Source Booklet', hint: 'Annotated pages' }
+      ]
+    },
+    lessons: [
+      {
+        id: 'les_88_1',
+        lesson_num: 1,
+        title_en: 'Why Light Candles',
+        sections: {
+          sec_intro_88: JSON.stringify({ _structured: true, body: 'Original English narrative text.' }),
+          sec_bk_88: JSON.stringify({
+            _structured: true,
+            pdfUrl: 'https://cdn.example.com/shabbat-sources.pdf',
+            totalPages: 1,
+            pages: [{ id: 'pg_1', pageNum: 1, title: 'Candle Blessing Source', note: 'Point out Shalom Bayit', imageUrl: 'https://cdn.example.com/page1.png' }]
+          })
+        }
+      }
+    ]
+  };
+  sandbox.APP_STATE.customCourses = [isoCourse88];
+  sandbox.APP_STATE.insideCourseId = 'crs_he_gate88';
+  sandbox.APP_STATE.activeCourseId = 'crs_he_gate88';
+  sandbox.APP_STATE.studioSelectedLessonId = 'les_88_1';
+
+  isoCourse88.lessons[0].sections_he = { sec_intro_88: JSON.stringify({ _structured: true, body: 'תוכן זמני בעברית' }) };
+  sandbox.APP_STATE.lang = 'he';
+  sandbox.setLessonSectionRawValue(isoCourse88.lessons[0], 'sec_intro_88', JSON.stringify({ _structured: true, body: 'עריכה בעברית טבעית' }));
+  assert(
+    isoCourse88.lessons[0].sections.sec_intro_88.includes('Original English narrative text.') &&
+    sandbox.getLessonSectionRawValue(isoCourse88.lessons[0], 'sec_intro_88').includes('עריכה בעברית טבעית'),
+    'setLessonSectionRawValue writes to sections_he in Hebrew mode without overwriting English sections'
+  );
+  sandbox.APP_STATE.lang = 'en';
+  assert(
+    sandbox.getLessonSectionRawValue(isoCourse88.lessons[0], 'sec_intro_88').includes('Original English narrative text.'),
+    'Switching back to English reads preserved original English section untouched'
+  );
+
+  // Reset sections_he before unadapted UI & generator checks
+  delete isoCourse88.lessons[0].sections_he;
+  delete isoCourse88.lessons[0].hebrew_adapted_at;
+
+  // 3. UI bar visibility: hidden in English, shown in Hebrew before & after adaptation
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.applyLanguageDirection();
+  sandbox.exitStudioToLessonList('crs_he_gate88');
+  const studioEnListHtml88 = getOrCreateElem('tutor-hub-lessons-container').innerHTML;
+  sandbox.selectStudioClass('les_88_1');
+  const readerEnHtml88 = getOrCreateElem('tutor-hub-lessons-container').innerHTML;
+  assert(
+    !studioEnListHtml88.includes('studio-hebrew-version-bar') &&
+    !readerEnHtml88.includes('btn-generate-lesson-hebrew'),
+    'Hebrew adaptation bars stay hidden in English UI mode'
+  );
+
+  sandbox.APP_STATE.lang = 'he';
+  sandbox.applyLanguageDirection();
+  sandbox.exitStudioToLessonList('crs_he_gate88');
+  const studioHeListBefore88 = getOrCreateElem('tutor-hub-lessons-container').innerHTML;
+  sandbox.selectStudioClass('les_88_1');
+  const readerHeBefore88 = getOrCreateElem('tutor-hub-lessons-container').innerHTML;
+  assert(
+    studioHeListBefore88.includes('studio-hebrew-version-bar') &&
+    studioHeListBefore88.includes('btn-generate-course-hebrew') &&
+    studioHeListBefore88.includes('צור גרסה בעברית טבעית') &&
+    studioHeListBefore88.includes('0/1 שיעורים בגרסה עברית') &&
+    readerHeBefore88.includes('btn-generate-lesson-hebrew'),
+    'Hebrew UI displays 1-click Hebrew generator controls in Studio Syllabus and Clean Reader before adaptation'
+  );
+
+  // 4. Mock Gemini API and run generateNativeHebrewCourseVersion end-to-end
+  sandbox.APP_STATE.geminiApiKey = 'test_gemini_key_gate88';
+  const heGenCalls88 = [];
+  sandbox.fetch = async (url, opts) => {
+    const body = opts && opts.body ? JSON.parse(opts.body) : {};
+    const promptTxt = body.contents?.map(c => (c.parts || []).map(p => p.text).join(' ')).join('\n') || '';
+    heGenCalls88.push(promptTxt);
+    if (promptTxt.includes('section_names_he')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  title_he: 'יסודות השבת: מבט רענן',
+                  description_he: 'סדרת מפגשים בגובה העיניים על משמעות השבת בחיים המודרניים.',
+                  section_names_he: {
+                    sec_intro_88: 'פתיחה ומהלך השיעור',
+                    sec_bk_88: 'חוברת מקורות מאוירת'
+                  }
+                })
+              }]
+            }
+          }]
+        })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{
+          content: {
+            parts: [{
+              text: JSON.stringify({
+                title_he: 'נרות שבת: ליצור רגע של אור בבית',
+                sections_he: {
+                  sec_intro_88: { body: 'נפתח בשאלה שמדברת לכל תלמיד היום: איך עוצרים את המרוץ לרגע לפני שהשבת נכנסת.' },
+                  sec_bk_88: {
+                    pages: [
+                      { pageNum: 1, title: 'מקור הדלקת הנרות', note: 'להדגיש את רעיון שלום הבית והאווירה המשפחתית' }
+                    ]
+                  }
+                }
+              })
+            }]
+          }
+        }]
+      })
+    };
+  };
+
+  const genRes88 = await sandbox.generateNativeHebrewCourseVersion('crs_he_gate88', { delayMs: 0 });
+  const liveCrs88 = sandbox.APP_STATE.customCourses.find(c => c.id === 'crs_he_gate88');
+  const liveLes88 = liveCrs88.lessons[0];
+  const adaptedBk88 = JSON.parse(liveLes88.sections_he.sec_bk_88);
+  const countsAfter88 = sandbox.countHebrewAdaptedLessons(liveCrs88);
+
+  sandbox.exitStudioToLessonList('crs_he_gate88');
+  const studioHeListAfter88 = getOrCreateElem('tutor-hub-lessons-container').innerHTML;
+  sandbox.selectStudioClass('les_88_1');
+  const readerHeAfter88 = getOrCreateElem('tutor-hub-lessons-container').innerHTML;
+
+  assert(
+    genRes88.processed === 1 &&
+    genRes88.failed === 0 &&
+    heGenCalls88.length === 2 &&
+    liveCrs88.title_en === 'Shabbat Foundations' &&
+    liveCrs88.title_he === 'יסודות השבת: מבט רענן' &&
+    liveCrs88.blueprint.sections[0].name_he === 'פתיחה ומהלך השיעור' &&
+    liveLes88.title_en === 'Why Light Candles' &&
+    liveLes88.title_he === 'נרות שבת: ליצור רגע של אור בבית' &&
+    liveLes88.sections.sec_intro_88.includes('Original English narrative text.') &&
+    liveLes88.sections_he.sec_intro_88.includes('איך עוצרים את המרוץ') &&
+    Boolean(liveLes88.hebrew_adapted_at) &&
+    adaptedBk88.pdfUrl === 'https://cdn.example.com/shabbat-sources.pdf' &&
+    adaptedBk88.pages[0].imageUrl === 'https://cdn.example.com/page1.png' &&
+    adaptedBk88.pages[0].title === 'מקור הדלקת הנרות' &&
+    adaptedBk88.pages[0].note.includes('שלום הבית') &&
+    sandbox.isLessonHebrewAdapted(liveCrs88, liveLes88) &&
+    countsAfter88.adapted === 1 &&
+    countsAfter88.needsAdaptation === 0 &&
+    studioHeListAfter88.includes('גרסה בעברית טבעית שמורה במלואה (1/1)') &&
+    studioHeListAfter88.includes('btn-refresh-course-hebrew') &&
+    !readerHeAfter88.includes('btn-generate-lesson-hebrew') &&
+    readerHeAfter88.includes('פתיחה ומהלך השיעור'),
+    'generateNativeHebrewCourseVersion permanently adapts metadata, sections_he, and booklet notes while preserving original English content & booklet asset URLs'
+  );
+
+  // Restore Gate 88 state cleanly
+  sandbox.fetch = prevFetch88;
+  sandbox.APP_STATE.geminiApiKey = prevGeminiKey88;
+  sandbox.APP_STATE.customCourses = prevCourses88;
+  sandbox.APP_STATE.insideCourseId = prevInside88;
+  sandbox.APP_STATE.activeCourseId = prevActive88;
+  sandbox.APP_STATE.studioSelectedLessonId = prevSelLesson88;
+  sandbox.APP_STATE.lang = prevLang88;
+  sandbox.applyLanguageDirection();
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);

@@ -14556,13 +14556,80 @@
       return str;
     }
 
+    function buildAiCurriculumLanguageDirective() {
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      if (isHe) {
+        return 'ACTIVE UI LANGUAGE: ISRAELI HEBREW (עברית טבעית). Unless the educator explicitly asks for English, write ALL generated titles, section names, guidelines, syllabus items, lesson content, examples, exercises, quizzes, and replies in natural, idiomatic, contemporary Israeli Hebrew — as if originally authored by a master Israeli educator (never robotic literal translation).';
+      }
+      return 'Respond in Hebrew if the educator writes in Hebrew, or English if they write in English.';
+    }
+
+    function getSectionDisplayName(sec, meta) {
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      if (isHe) {
+        return (sec && sec.name_he) || (sec && sec.name) || (typeof getCourseBlockLabel === 'function' ? getCourseBlockLabel(meta || (sec && sec.type)) : 'חלק');
+      }
+      return (sec && sec.name) || (meta && meta.label) || 'Section';
+    }
+
+    function getLessonSectionRawValue(lesson, secId) {
+      if (!lesson || !secId) return '';
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      if (isHe && lesson.sections_he && lesson.sections_he[secId] !== undefined && String(lesson.sections_he[secId]).trim() !== '') {
+        return lesson.sections_he[secId];
+      }
+      return (lesson.sections && lesson.sections[secId]) || '';
+    }
+
+    function setLessonSectionRawValue(lesson, secId, val) {
+      if (!lesson || !secId) return;
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      if (isHe && lesson.sections_he && typeof lesson.sections_he === 'object') {
+        lesson.sections_he[secId] = val;
+        return;
+      }
+      if (!lesson.sections || typeof lesson.sections !== 'object') lesson.sections = {};
+      lesson.sections[secId] = val;
+    }
+
+    function isLessonHebrewAdapted(course, lesson) {
+      if (!lesson || typeof lesson !== 'object') return false;
+      if (lesson.hebrew_adapted_at) return true;
+      if (lesson.sections_he && typeof lesson.sections_he === 'object') {
+        if (Object.values(lesson.sections_he).some(v => v !== undefined && String(v).trim() !== '')) return true;
+      }
+      const heRx = /[\u0590-\u05FF]/;
+      const hasHeTitle = heRx.test(String(lesson.title_he || lesson.title_en || ''));
+      if (!hasHeTitle) return false;
+      const secVals = (lesson.sections && typeof lesson.sections === 'object') ? Object.values(lesson.sections) : [];
+      if (secVals.some(v => heRx.test(String(v || '')))) return true;
+      return heRx.test(String(lesson.hook_he || lesson.hook_en || ''));
+    }
+
+    function countHebrewAdaptedLessons(course) {
+      const lessons = ((course && Array.isArray(course.lessons)) ? course.lessons : []).filter(l => l && !l.archived);
+      let adapted = 0;
+      lessons.forEach(l => {
+        if (isLessonHebrewAdapted(course, l)) adapted += 1;
+      });
+      return { adapted, total: lessons.length, needsAdaptation: Math.max(0, lessons.length - adapted) };
+    }
+
+    if (typeof window !== 'undefined') {
+      window.buildAiCurriculumLanguageDirective = buildAiCurriculumLanguageDirective;
+      window.getSectionDisplayName = getSectionDisplayName;
+      window.getLessonSectionRawValue = getLessonSectionRawValue;
+      window.setLessonSectionRawValue = setLessonSectionRawValue;
+      window.isLessonHebrewAdapted = isLessonHebrewAdapted;
+      window.countHebrewAdaptedLessons = countHebrewAdaptedLessons;
+    }
+
     function saveStructuredSectionObject(courseId, lessonId, secId, obj, reRender = false) {
       const course = (APP_STATE.customCourses || []).find(c => c.id === courseId);
       if (!course) return;
       const lesson = (course.lessons || []).find(l => l.id === lessonId);
       if (!lesson) return;
-      if (!lesson.sections || typeof lesson.sections !== 'object') lesson.sections = {};
-      lesson.sections[secId] = JSON.stringify({ _structured: true, ...obj });
+      setLessonSectionRawValue(lesson, secId, JSON.stringify({ _structured: true, ...obj }));
       course.updated_at = new Date().toISOString();
       showStudioSavingIndicator();
       saveCustomCoursesToStorage(true);
@@ -16125,8 +16192,10 @@ Return STRICT JSON ONLY: {"pages":[{"pageNum":${start},"title":"..."}]}`
         return;
       }
 
-      const title = lesson.title_en || lesson.title_he || 'Core Topic';
-      const currentVal = (lesson.sections && lesson.sections[sectionId]) || '';
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      const title = isHe ? (lesson.title_he || lesson.title_en || 'נושא מרכזי') : (lesson.title_en || lesson.title_he || 'Core Topic');
+      const currentVal = getLessonSectionRawValue(lesson, sectionId);
+      const secName = getSectionDisplayName(sec);
       const sources = ensureStudioLessonSources(lesson);
       showStudioSavingIndicator();
       beginCourseAiLock(courseId);
@@ -16138,11 +16207,12 @@ Return STRICT JSON ONLY: {"pages":[{"pageNum":${start},"title":"..."}]}`
         if ((apiKey || shouldUseAiProxy()) && typeof callGeminiApi === 'function') {
           const textSources = sources.map((s, idx) => `[Ref ${idx + 1}: ${s.label}] ${s.extractedText || s.note || s.url || ''}`).filter(Boolean).join('\n');
           const allowedRule = typeof buildCourseAllowedResourcesPromptRule === 'function' ? buildCourseAllowedResourcesPromptRule(bp) : '';
-          const prompt = `Refine ONLY the section "${sec.name}" (type: ${sec.type}) for class "${title}" in course "${course.title_en || course.title_he}".
+          const prompt = `Refine ONLY the section "${secName}" (type: ${sec.type}) for class "${title}" in course "${(isHe ? (course.title_he || course.title_en) : (course.title_en || course.title_he))}".
 Target Students: ${bp.student_profile || course.target_level || 'General'}
 Course Guidelines: ${bp.guidelines || 'Clear, relatable, and engaging'}
 ${bp.lesson_builder_instructions ? `\nMaster Lesson Builder Instructions: ${bp.lesson_builder_instructions}\n` : ''}
 ${allowedRule ? `\n${allowedRule}\n` : ''}
+Language Rule: ${buildAiCurriculumLanguageDirective()}
 Section Rule: ${sec.ai_rule || sec.hint || 'Be concise and clear'}
 Format Requirement: ${getSectionAiFormatRule(sec.type)}
 
@@ -16177,18 +16247,17 @@ Return ONLY the updated value matching the Format Requirement cleanly. Write nat
 
       if (generated) {
         captureStudioUndoSnapshot(liveLesson);
-        if (!liveLesson.sections) liveLesson.sections = {};
-        liveLesson.sections[sectionId] = generated;
+        setLessonSectionRawValue(liveLesson, sectionId, generated);
         studioAiUpdatedSectionIds[liveLesson.id] = [sectionId];
         liveLesson.updated_at = new Date().toISOString();
         liveCourse.updated_at = new Date().toISOString();
         studioSectionTweakOpenMap[sectionId] = false;
         saveCustomCoursesToStorage(true);
         renderCourseStudio(liveCourse.id, liveLesson.id);
-        showToast(`Refined "${sec.name}"!`);
+        showToast(isHe ? `"${secName}" עודכן בהצלחה!` : `Refined "${sec.name}"!`);
       } else {
         if (inp) inp.disabled = false;
-        showToast('Could not refine section — please try again');
+        showToast(isHe ? 'לא ניתן היה לדייק חלק זה כרגע — נסה שוב' : 'Could not refine section — please try again');
       }
     }
 
@@ -16287,7 +16356,8 @@ Return ONLY the updated value matching the Format Requirement cleanly. Write nat
       const effColor = sec.color || meta.color || 'amber';
       const cardCls = getCourseCardThemeClasses(activeCourse, effColor);
       const isTeacherOnly = !!(sec.teacher_only || sec.type === 'teacher_cue');
-      const rawVal = (selectedLesson.sections && selectedLesson.sections[sec.id]) || '';
+      const rawVal = getLessonSectionRawValue(selectedLesson, sec.id);
+      const secDisplayName = getSectionDisplayName(sec, meta);
       const hasContent = String(rawVal || '').trim().length > 0;
       const isRuleOpen = !!studioSectionRuleOpenMap[sec.id];
       const isTweakOpen = !!studioSectionTweakOpenMap[sec.id];
@@ -16309,7 +16379,7 @@ Return ONLY the updated value matching the Format Requirement cleanly. Write nat
             ${sectionNumPill}
             <span class="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-${effColor}-300 group-hover:text-white flex items-center gap-1.5 transition">
               <i data-lucide="${meta.icon}" class="w-4 h-4 text-${effColor}-400 shrink-0"></i>
-              <span>${escapeHtml(sec.name)}</span>
+              <span>${escapeHtml(secDisplayName)}</span>
             </span>
             ${isTeacherOnly ? `<span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">${isHe ? 'למורה בלבד' : 'Teacher Only'}</span>` : ''}
             ${statusBadgeHtml}
@@ -16326,7 +16396,7 @@ Return ONLY the updated value matching the Format Requirement cleanly. Write nat
         <!--SEC_BODY_START-->
         ${sec.ai_rule ? `<p id="studio-sec-rule-${sec.id}" class="${isRuleOpen ? '' : 'hidden'} text-[11px] text-slate-400 bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-1.5 leading-relaxed">${escapeHtml(sec.ai_rule)}</p>` : ''}
         <div id="studio-sec-tweak-bar-${sec.id}" class="${isTweakOpen ? '' : 'hidden'} flex items-center gap-2 p-2 rounded-xl bg-slate-950/90 border border-indigo-500/35">
-          <input id="input-sec-tweak-${sec.id}" type="text" dir="auto" placeholder="${isHe ? `איך לשפר רק את '${escapeHtml(sec.name)}'? (למשל: הוסף דוגמה, פשט את ההסבר...)` : `How should AI adjust just '${escapeHtml(sec.name)}'? (e.g. Use the Bill Gates story, simplify...)`}" onkeydown="if(event.key==='Enter'){ event.preventDefault(); handleStudioSectionTargetedTweak('${cId}', '${lId}', '${sec.id}'); }" class="flex-1 min-w-0 bg-transparent text-xs text-white placeholder-slate-500 focus:outline-none">
+          <input id="input-sec-tweak-${sec.id}" type="text" dir="auto" placeholder="${isHe ? `איך לשפר רק את '${escapeHtml(secDisplayName)}'? (למשל: הוסף דוגמה, פשט את ההסבר...)` : `How should AI adjust just '${escapeHtml(secDisplayName)}'? (e.g. Use the Bill Gates story, simplify...)`}" onkeydown="if(event.key==='Enter'){ event.preventDefault(); handleStudioSectionTargetedTweak('${cId}', '${lId}', '${sec.id}'); }" class="flex-1 min-w-0 bg-transparent text-xs text-white placeholder-slate-500 focus:outline-none">
           <button type="button" onclick="handleStudioSectionTargetedTweak('${cId}', '${lId}', '${sec.id}')" class="px-2.5 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-[11px] font-bold shrink-0">${isHe ? 'החל' : 'Apply'}</button>
         </div>
       `;
@@ -16344,7 +16414,7 @@ Return ONLY the updated value matching the Format Requirement cleanly. Write nat
                 ${sectionNumPill}
                 <span class="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
                   <i data-lucide="mic" class="w-4 h-4 text-emerald-400"></i>
-                  <span>${escapeHtml(sec.name)}</span>
+                  <span>${escapeHtml(secDisplayName)}</span>
                 </span>
               </button>
               <div class="flex items-center gap-2 shrink-0">
@@ -16944,19 +17014,21 @@ Return ONLY the updated value matching the Format Requirement cleanly. Write nat
       studioInlineSyllabusThinking = true;
       renderCourseStudio(cId, APP_STATE.studioSelectedLessonId);
 
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
       let suggestions = [];
       try {
         const apiKey = APP_STATE.geminiApiKey || getEffectiveGeminiApiKey();
         if ((apiKey || (typeof shouldUseAiProxy === 'function' && shouldUseAiProxy())) && typeof callGeminiApi === 'function') {
           const allowedRule = typeof buildCourseAllowedResourcesPromptRule === 'function' ? buildCourseAllowedResourcesPromptRule(bp) : '';
           const prompt = `You are planning a clean, sequential class syllabus for this custom course:
-Course Title: "${course.title_en || course.title_he}"
+Course Title: "${isHe ? (course.title_he || course.title_en) : (course.title_en || course.title_he)}"
 Target Students: ${bp.student_profile || course.target_level || 'General'}
-Teaching Guidelines: ${bp.guidelines || course.description_en || 'Clear progression'}
+Teaching Guidelines: ${bp.guidelines || (isHe ? (course.description_he || course.description_en) : course.description_en) || 'Clear progression'}
 ${allowedRule ? `\n${allowedRule}\n` : ''}
+Language Rule: ${buildAiCurriculumLanguageDirective()}
 Existing Classes:
 ${existingTitles || '(None yet - start from Class 1)'}
-Educator Request: ${focusInstruction || 'Suggest 6 logical next class titles tailored closely to these students.'}
+Educator Request: ${focusInstruction || (isHe ? 'הצע 6 כותרות לשיעורים הבאים ברצף הגיוני המותאם במדויק לתלמידים אלו.' : 'Suggest 6 logical next class titles tailored closely to these students.')}
 
 Return a STRICT JSON array of 6 clear, engaging class titles (strings only, no numbering prefixes).`;
           const raw = await callGeminiApi([{ role: 'user', parts: [{ text: prompt }] }], apiKey, {
@@ -16972,8 +17044,15 @@ Return a STRICT JSON array of 6 clear, engaging class titles (strings only, no n
       }
 
       if (!Array.isArray(suggestions) || suggestions.length === 0) {
-        const base = course.title_en || course.title_he || 'Topic';
-        suggestions = [
+        const base = (isHe ? (course.title_he || course.title_en) : (course.title_en || course.title_he)) || (isHe ? 'הנושא' : 'Topic');
+        suggestions = isHe ? [
+          `למה ${base} חשוב דווקא היום`,
+          `מושגי היסוד של ${base}`,
+          `סיפורים מהחיים ודילמות מתוך ${base}`,
+          `עומק ותובנות נסתרות`,
+          `יישום מעשי ואתגר שבועי`,
+          `שיעור סיכום וחיבור אישי`
+        ] : [
           `Why ${base} Matters Right Now`,
           `Core Building Blocks of ${base}`,
           `Real-World Dilemmas & Stories in ${base}`,
@@ -17749,6 +17828,21 @@ Return a STRICT JSON array of 6 clear, engaging class titles (strings only, no n
       };
     }
 
+    function parseClassAiJson(rawText) {
+      if (!rawText) return null;
+      const cleaned = String(rawText).replace(/```json/gi, '').replace(/```/g, '').trim();
+      try {
+        return JSON.parse(cleaned);
+      } catch (err) {
+        const first = cleaned.indexOf('{');
+        const last = cleaned.lastIndexOf('}');
+        if (first !== -1 && last > first) {
+          return JSON.parse(cleaned.slice(first, last + 1));
+        }
+        throw err;
+      }
+    }
+
     async function sendStudioClassAiMessage(courseId, lessonId, overridePrompt, metaOpts = {}) {
       const cId = courseId || APP_STATE.insideCourseId || APP_STATE.activeCourseId;
       const course = (APP_STATE.customCourses || []).find(c => c.id === cId);
@@ -17789,21 +17883,6 @@ Return a STRICT JSON array of 6 clear, engaging class titles (strings only, no n
       const allowedRule = typeof buildCourseAllowedResourcesPromptRule === 'function' ? buildCourseAllowedResourcesPromptRule(bp) : '';
       const masterPlaybook = String((bp && bp.lesson_builder_instructions) || '').trim();
       const resolvedUrlContext = await resolveCourseAndMessageUrlsForAi(bp, userMsg, lesson);
-
-      const parseClassAiJson = (rawText) => {
-        if (!rawText) return null;
-        const cleaned = String(rawText).replace(/```json/gi, '').replace(/```/g, '').trim();
-        try {
-          return JSON.parse(cleaned);
-        } catch (err) {
-          const first = cleaned.indexOf('{');
-          const last = cleaned.lastIndexOf('}');
-          if (first !== -1 && last > first) {
-            return JSON.parse(cleaned.slice(first, last + 1));
-          }
-          throw err;
-        }
-      };
 
       let parsed = null;
       let aiCallError = null;
@@ -17914,9 +17993,10 @@ Return a STRICT JSON array of 6 clear, engaging class titles (strings only, no n
               }
             }
 
+            const isHeStudio = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
             const currentSectionSnapshot = hasCustomBp
-              ? bpSections.map(s => `- ID "${s.id}" | Name: "${s.name}" | Type: ${s.type} | Guideline: ${s.ai_rule || s.hint || 'Clear & engaging'} | Exact Shape: ${getSectionAiFormatRule(s.type)} | Current Draft Value: ${JSON.stringify((lesson.sections && lesson.sections[s.id]) || '')}`).join('\n')
-              : `Legacy modular blocks: hook_en=${JSON.stringify(lesson.hook_en || '')}, anchors=${JSON.stringify((lesson.anchors_en || []).length)} items, sources_text=${JSON.stringify(lesson.sources_text || '')}, steps_text=${JSON.stringify(lesson.steps_text || '')}, pitfalls_text=${JSON.stringify(lesson.pitfalls_text || '')}, homework_text=${JSON.stringify(lesson.homework_text || '')}`;
+              ? bpSections.map(s => `- ID "${s.id}" | Name: "${getSectionDisplayName(s)}" | Type: ${s.type} | Guideline: ${s.ai_rule || s.hint || 'Clear & engaging'} | Exact Shape: ${getSectionAiFormatRule(s.type)} | Current Draft Value: ${JSON.stringify(getLessonSectionRawValue(lesson, s.id))}`).join('\n')
+              : `Legacy modular blocks: hook_en=${JSON.stringify((isHeStudio ? (lesson.hook_he || lesson.hook_en) : lesson.hook_en) || '')}, anchors=${JSON.stringify((lesson.anchors_en || []).length)} items, sources_text=${JSON.stringify(lesson.sources_text || '')}, steps_text=${JSON.stringify(lesson.steps_text || '')}, pitfalls_text=${JSON.stringify(lesson.pitfalls_text || '')}, homework_text=${JSON.stringify(lesson.homework_text || '')}`;
 
             const analyzeOnlyMode = !!metaOpts.analyzeOnly;
             const systemInstruction = `You are TutorPilot's Master Lesson Co-Builder & Source Analyst. You collaborate fluently with the educator inside the Lesson Studio to analyze links, listen to voice/audio recordings, inspect images/PDFs/notes, discuss pedagogical angles, and directly build/update lesson sections inside the custom Course Blueprint.
@@ -17941,7 +18021,7 @@ Collaboration & Action Rules:
   ? 'THE TEACHER ASKED TO ANALYZE SOURCES BEFORE WRITING SECTIONS: Return an empty "sections": {} object, give a clear insightful breakdown of what you found across their links/audio/notes, propose how each section could use those ideas, and invite them to confirm or tweak before drafting.'
   : 'MANDATORY EXECUTION RULE: Whenever the teacher sends you a draft, pasted notes, outline, feedback, or ANY instruction to create, edit, organize, rewrite, fix, shorten, expand, or populate the lesson, you MUST directly populate every matching section ID inside "sections" with rich, non-empty content right now! Do NOT leave sections as empty objects {} and do NOT just give advice in "assistant_reply" with an empty "sections": {} — apply the draft/changes into the lesson sections on the right using the exact ID strings (e.g. "sec_...").'}
 3. Maintain warm, intelligent, concise mentoring dialogue in "assistant_reply" summarizing the exact sections you updated.
-4. Respond in Hebrew if the teacher writes in Hebrew, or English if they write in English.
+4. ${buildAiCurriculumLanguageDirective()}
 5. CLEAN PLAIN TEXT ONLY: Never use Markdown formatting symbols (no **, *, _, #, or backticks) inside any lesson text or "assistant_reply". Write natural, clean prose without asterisks.
 6. THOROUGHNESS & CHRONOLOGICAL DEPTH WHEN REQUESTED: When a section guideline or teacher prompt asks for thorough, detailed, complete, or chronological coverage (for example, walking through all major stories and ideas of a chapter or Parasha), do NOT compress it into 4 brief one-liners. Generate rich, well-organized multi-sentence entries (8 to 15+ complete chronological entries for comprehensive "list" sections, each shaped cleanly as "Clear Topic Heading (Source/Chapter): Detailed 2 to 4 sentence explanation covering concrete names, events, mitzvot, and core meaning.") so the teacher has complete review depth.
 
@@ -17979,26 +18059,39 @@ ${hasCustomBp ? `Return STRICT JSON ONLY:
           }
         }
 
+        const isHeActive = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
         if (!parsed || typeof parsed !== 'object') {
           if (aiCallError) {
             const rawReason = String(aiCallError.message || 'temporary connection issue');
             const lowerReason = rawReason.toLowerCase();
-            const friendlyReason = lowerReason.includes('aborted')
-              ? 'request timed out under heavy load'
-              : (lowerReason.includes('quota') || lowerReason.includes('429')
-                ? 'Google Gemini per-minute rate limit reached — wait about 30 to 60 seconds and tap Retry'
-                : (lowerReason.includes('high demand') || lowerReason.includes('503')
-                  ? 'Google Gemini servers had a brief traffic spike — wait 15 to 30 seconds and tap Retry'
-                  : rawReason));
+            const friendlyReason = isHeActive
+              ? (lowerReason.includes('aborted')
+                ? 'חריגת זמן תגובה בעומס גבוה'
+                : (lowerReason.includes('quota') || lowerReason.includes('429')
+                  ? 'המכסה הרגעית של Gemini התמלאה — המתן כ־30 עד 60 שניות ולחץ נסה שוב'
+                  : (lowerReason.includes('high demand') || lowerReason.includes('503')
+                    ? 'עומס רגעי בשרתי Gemini — המתן 15 עד 30 שניות ולחץ נסה שוב'
+                    : rawReason)))
+              : (lowerReason.includes('aborted')
+                ? 'request timed out under heavy load'
+                : (lowerReason.includes('quota') || lowerReason.includes('429')
+                  ? 'Google Gemini per-minute rate limit reached — wait about 30 to 60 seconds and tap Retry'
+                  : (lowerReason.includes('high demand') || lowerReason.includes('503')
+                    ? 'Google Gemini servers had a brief traffic spike — wait 15 to 30 seconds and tap Retry'
+                    : rawReason)));
             parsed = {
-              assistant_reply: `AI did not finish (${friendlyReason}). Your lesson sections were NOT modified so nothing was overwritten. Click Retry below to run your request again.`,
+              assistant_reply: isHeActive
+                ? `ה־AI לא סיים את הפעולה (${friendlyReason}). תוכן השיעור הקיים נשמר ללא שינוי. לחץ על ״נסה שוב״ כדי להריץ את הבקשה.`
+                : `AI did not finish (${friendlyReason}). Your lesson sections were NOT modified so nothing was overwritten. Click Retry below to run your request again.`,
               sections: {},
               _aiFailedError: true,
               retryPrompt: userMsg
             };
           } else if (metaOpts.analyzeOnly) {
             parsed = {
-              assistant_reply: `I reviewed your ${sources.length} attached source(s) (${sources.map(s => s.label).join(', ')}). Tell me which ideas you want emphasized or click Auto-Draft All when ready.`,
+              assistant_reply: isHeActive
+                ? `סקרתי את ${sources.length} המקורות שצירפת (${sources.map(s => s.label).join(', ')}). כתוב לי על אילו רעיונות תרצה להתמקד או לחץ על ״בנה טיוטה לכל השיעור״.`
+                : `I reviewed your ${sources.length} attached source(s) (${sources.map(s => s.label).join(', ')}). Tell me which ideas you want emphasized or click Auto-Draft All when ready.`,
               sections: {}
             };
           } else if (hasCustomBp) {
@@ -18007,17 +18100,21 @@ ${hasCustomBp ? `Return STRICT JSON ONLY:
               fallbackSecs[s.id] = buildStructuredSectionFallback(s, classTitle, bp.student_profile || '', userMsg);
             });
             parsed = {
-              assistant_reply: `I organized your input into all ${bpSections.length} sections of "${classTitle}". Review the Lesson Sections panel on the right or keep refining.`,
+              assistant_reply: isHeActive
+                ? `ארגנתי את הבקשה שלך בכל ${bpSections.length} החלקים של ״${classTitle}״. תוכל לעיין ולערוך בצד תצוגת השיעור.`
+                : `I organized your input into all ${bpSections.length} sections of "${classTitle}". Review the Lesson Sections panel on the right or keep refining.`,
               sections: fallbackSecs
             };
           } else {
             const draftLines = userMsg.split(/\n+/).map(l => l.replace(/^[•\-\*\d\.)]+\s*/, '').trim()).filter(l => l.length > 2);
             parsed = {
-              assistant_reply: `I updated the teaching blocks for "${classTitle}" using your draft.`,
-              hook: userMsg.length >= 25 ? userMsg : `Real-world scenario connecting ${classTitle} to everyday student choices.`,
-              anchors: draftLines.length >= 2 ? draftLines.slice(0, 7) : [`Core Concept: Foundational premise of ${classTitle}.`, `Why It Matters: Practical impact for today.`],
-              pitfalls: `Clarify common misconceptions early before moving into examples.`,
-              homework: `Reflect on one situation this week where ${classTitle} applies.`
+              assistant_reply: isHeActive
+                ? `עדכנתי את חלקי ההוראה עבור ״${classTitle}״ לפי ההנחיות שלך.`
+                : `I updated the teaching blocks for "${classTitle}" using your draft.`,
+              hook: userMsg.length >= 25 ? userMsg : (isHeActive ? `דוגמה חיה מהיום יום שמחברת את ״${classTitle}״ לחיים של התלמיד.` : `Real-world scenario connecting ${classTitle} to everyday student choices.`),
+              anchors: draftLines.length >= 2 ? draftLines.slice(0, 7) : (isHeActive ? [`עיקרון מרכזי: הבסיס של ${classTitle}.`, `למה זה חשוב: משמעות מעשית לחיי היומיום.`] : [`Core Concept: Foundational premise of ${classTitle}.`, `Why It Matters: Practical impact for today.`]),
+              pitfalls: isHeActive ? `להבהיר מראש אי־הבנות נפוצות לפני שעוברים לדוגמאות.` : `Clarify common misconceptions early before moving into examples.`,
+              homework: isHeActive ? `לחשוב על דוגמה אחת השבוע שבה ״${classTitle}״ בא לידי ביטוי.` : `Reflect on one situation this week where ${classTitle} applies.`
             };
           }
         }
@@ -18029,8 +18126,13 @@ ${hasCustomBp ? `Return STRICT JSON ONLY:
 
         if (!parsed._aiFailedError && parsed.updated_title && typeof parsed.updated_title === 'string' && parsed.updated_title.trim()) {
           captureStudioUndoSnapshot(liveLesson);
-          liveLesson.title_en = parsed.updated_title.trim();
-          liveLesson.title_he = parsed.updated_title.trim();
+          const cleanNewTitle = parsed.updated_title.trim();
+          if (isHeActive && liveLesson.title_en && liveLesson.sections_he) {
+            liveLesson.title_he = cleanNewTitle;
+          } else {
+            liveLesson.title_en = cleanNewTitle;
+            liveLesson.title_he = cleanNewTitle;
+          }
         }
 
         let updatedCount = 0;
@@ -18051,9 +18153,10 @@ ${hasCustomBp ? `Return STRICT JSON ONLY:
           if (resolvedKeys.length === 0 && !metaOpts.analyzeOnly && bpSections.length > 0 && looksLikeEditOrDraft) {
             if ((apiKey || shouldUseAiProxy()) && typeof callGeminiApi === 'function') {
               try {
-                const forceSchemaLines = bpSections.map(s => `"${s.id}" (${s.name}, type ${s.type}, rule: ${s.ai_rule || s.hint || 'Clear & engaging'}): ${getSectionAiFormatRule(s.type)}`).join('\n');
+                const forceSchemaLines = bpSections.map(s => `"${s.id}" (${getSectionDisplayName(s)}, type ${s.type}, rule: ${s.ai_rule || s.hint || 'Clear & engaging'}): ${getSectionAiFormatRule(s.type)}`).join('\n');
                 const forcePrompt = `The educator sent this draft/request for class "${classTitle}":
 "${userMsg}"
+${buildAiCurriculumLanguageDirective()}
 ${masterPlaybook ? `\nMASTER LESSON BUILDER INSTRUCTIONS:\n${masterPlaybook}\n` : ''}
 ${allowedRule ? `\n${allowedRule}\n` : ''}
 ${resolvedUrlContext && resolvedUrlContext.extraSourceText ? `\nEXTRACTED LINK CONTENT:\n${resolvedUrlContext.extraSourceText.slice(0, 6000)}\n` : ''}
@@ -18095,7 +18198,7 @@ ${forceSchemaLines}`;
             bpSections.forEach(s => {
               if (resolvedUpdates[s.id] !== undefined && String(resolvedUpdates[s.id]).trim() !== '') {
                 if (s.type === 'booklet_pages') {
-                  const prevData = parseStructuredSectionData(liveLesson.sections[s.id], 'booklet_pages');
+                  const prevData = parseStructuredSectionData(getLessonSectionRawValue(liveLesson, s.id), 'booklet_pages');
                   const nextData = parseStructuredSectionData(resolvedUpdates[s.id], 'booklet_pages');
                   const prevPagesMap = {};
                   (Array.isArray(prevData.pages) ? prevData.pages : []).forEach(p => {
@@ -18116,14 +18219,15 @@ ${forceSchemaLines}`;
                       pageText: String((np && np.pageText) || oldP.pageText || '').trim()
                     };
                   });
-                  liveLesson.sections[s.id] = JSON.stringify({
+                  const mergedJson = JSON.stringify({
                     _structured: true,
                     pdfUrl: String(nextData.pdfUrl || prevData.pdfUrl || '').trim(),
                     totalPages: Math.max(Number(prevData.totalPages || 0), Number(nextData.totalPages || 0), mergedPages.length),
                     pages: mergedPages
                   });
+                  setLessonSectionRawValue(liveLesson, s.id, mergedJson);
                 } else {
-                  liveLesson.sections[s.id] = resolvedUpdates[s.id];
+                  setLessonSectionRawValue(liveLesson, s.id, resolvedUpdates[s.id]);
                 }
                 updatedSecIds.push(s.id);
                 updatedCount++;
@@ -18141,17 +18245,52 @@ ${forceSchemaLines}`;
           const nextHomework = parsed.homework || secMap.homework || '';
           const willMutateLegacy = !!(nextHook || (nextAnchors && nextAnchors.length) || nextSources || nextSteps || nextPitfalls || nextCheat || nextHomework);
           if (willMutateLegacy) captureStudioUndoSnapshot(liveLesson);
-          if (nextHook) { liveLesson.hook_en = typeof nextHook === 'string' ? nextHook : JSON.stringify(nextHook); updatedCount++; }
-          if (nextAnchors && nextAnchors.length) {
-            liveLesson.anchors_en = nextAnchors.map(pt => ({ id: 'anc_' + Math.random().toString(36).substr(2, 6), point: typeof pt === 'string' ? pt : JSON.stringify(pt) }));
-            liveLesson.anchors_he = liveLesson.anchors_en;
+          if (nextHook) {
+            const val = typeof nextHook === 'string' ? nextHook : JSON.stringify(nextHook);
+            if (isHeActive && liveLesson.hook_en && liveLesson.hebrew_adapted_at) liveLesson.hook_he = val;
+            else liveLesson.hook_en = val;
             updatedCount++;
           }
-          if (nextSources) { liveLesson.sources_text = typeof nextSources === 'string' ? nextSources : JSON.stringify(nextSources); updatedCount++; }
-          if (nextSteps) { liveLesson.steps_text = typeof nextSteps === 'string' ? nextSteps : JSON.stringify(nextSteps); updatedCount++; }
-          if (nextPitfalls) { liveLesson.pitfalls_text = typeof nextPitfalls === 'string' ? nextPitfalls : JSON.stringify(nextPitfalls); updatedCount++; }
-          if (nextCheat) { liveLesson.cheat_sheet_text = typeof nextCheat === 'string' ? nextCheat : JSON.stringify(nextCheat); updatedCount++; }
-          if (nextHomework) { liveLesson.homework_text = typeof nextHomework === 'string' ? nextHomework : JSON.stringify(nextHomework); updatedCount++; }
+          if (nextAnchors && nextAnchors.length) {
+            const mappedAnc = nextAnchors.map(pt => ({ id: 'anc_' + Math.random().toString(36).substr(2, 6), point: typeof pt === 'string' ? pt : JSON.stringify(pt) }));
+            if (isHeActive && (liveLesson.anchors_en || []).length && liveLesson.hebrew_adapted_at) {
+              liveLesson.anchors_he = mappedAnc;
+            } else {
+              liveLesson.anchors_en = mappedAnc;
+              liveLesson.anchors_he = mappedAnc;
+            }
+            updatedCount++;
+          }
+          if (nextSources) {
+            const val = typeof nextSources === 'string' ? nextSources : JSON.stringify(nextSources);
+            if (isHeActive && liveLesson.sources_text && liveLesson.hebrew_adapted_at) liveLesson.sources_text_he = val;
+            else liveLesson.sources_text = val;
+            updatedCount++;
+          }
+          if (nextSteps) {
+            const val = typeof nextSteps === 'string' ? nextSteps : JSON.stringify(nextSteps);
+            if (isHeActive && liveLesson.steps_text && liveLesson.hebrew_adapted_at) liveLesson.steps_text_he = val;
+            else liveLesson.steps_text = val;
+            updatedCount++;
+          }
+          if (nextPitfalls) {
+            const val = typeof nextPitfalls === 'string' ? nextPitfalls : JSON.stringify(nextPitfalls);
+            if (isHeActive && liveLesson.pitfalls_text && liveLesson.hebrew_adapted_at) liveLesson.pitfalls_text_he = val;
+            else liveLesson.pitfalls_text = val;
+            updatedCount++;
+          }
+          if (nextCheat) {
+            const val = typeof nextCheat === 'string' ? nextCheat : JSON.stringify(nextCheat);
+            if (isHeActive && liveLesson.cheat_sheet_text && liveLesson.hebrew_adapted_at) liveLesson.cheat_sheet_text_he = val;
+            else liveLesson.cheat_sheet_text = val;
+            updatedCount++;
+          }
+          if (nextHomework) {
+            const val = typeof nextHomework === 'string' ? nextHomework : JSON.stringify(nextHomework);
+            if (isHeActive && liveLesson.homework_text && liveLesson.hebrew_adapted_at) liveLesson.homework_text_he = val;
+            else liveLesson.homework_text = val;
+            updatedCount++;
+          }
         }
 
         if (updatedSecIds.length > 0) {
@@ -18203,10 +18342,9 @@ ${forceSchemaLines}`;
       if (!lesson || typeof lesson !== 'object') return false;
       const bpSections = Array.isArray(course?.blueprint?.sections) ? course.blueprint.sections : [];
       if (bpSections.length > 0) {
-        const secs = lesson.sections || {};
         return bpSections.some(s => {
           if (!s || s.type === 'booklet_pages') return false;
-          const raw = secs[s.id];
+          const raw = getLessonSectionRawValue(lesson, s.id);
           if (!raw) return false;
           if (typeof parseStructuredSectionData === 'function') {
             const d = parseStructuredSectionData(raw, s.type);
@@ -18302,6 +18440,383 @@ ${forceSchemaLines}`;
       return { processed, failed };
     }
 
+    var hebrewCourseAdaptState = { active: false, courseId: '', done: 0, total: 0, currentTitle: '', cancelled: false };
+
+    function stopHebrewCourseTranslation() {
+      if (hebrewCourseAdaptState.active) {
+        hebrewCourseAdaptState.cancelled = true;
+        showToast(APP_STATE.lang === 'he' ? 'עוצר לאחר סיום השיעור הנוכחי...' : 'Stopping after current lesson finishes...');
+        renderCourseStudio(hebrewCourseAdaptState.courseId, null);
+      }
+    }
+
+    async function adaptCourseMetadataToHebrew(courseId, apiKey, opts = {}) {
+      const course = (APP_STATE.customCourses || []).find(c => c.id === courseId);
+      if (!course) return false;
+      const bp = course.blueprint && typeof course.blueprint === 'object' ? course.blueprint : null;
+      const bpSections = bp && Array.isArray(bp.sections) ? bp.sections : [];
+      const hasMissingMeta = !course.title_he || !course.description_he || bpSections.some(s => s && !s.name_he);
+      if (!opts.force && !hasMissingMeta) return true;
+      if (!apiKey && !(typeof shouldUseAiProxy === 'function' && shouldUseAiProxy())) return false;
+      if (typeof callGeminiApi !== 'function') return false;
+
+      const metaPrompt = `You are a master Israeli educator adapting a course structure into natural, idiomatic, contemporary Israeli Hebrew (עברית טבעית ותקנית), as if the course was originally authored in Israel. Never do robotic literal translation.
+Preserve technical/biblical terms accurately and naturally.
+
+Course English Title: ${course.title_en || course.title_he || ''}
+Course English Description: ${course.description_en || course.description_he || ''}
+Sections:
+${bpSections.map(s => `- id: "${s.id}", english_name: "${s.name || ''}", type: "${s.type || 'rich_text'}"`).join('\n') || '(none)'}
+
+Return STRICT JSON ONLY:
+{
+  "title_he": "Natural Israeli Hebrew course title",
+  "description_he": "Natural Israeli Hebrew 1-2 sentence course description",
+  "section_names_he": {
+${bpSections.map(s => `    "${s.id}": "Natural concise Hebrew section label"`).join(',\n')}
+  }
+}`;
+
+      try {
+        const raw = await callGeminiApi(metaPrompt, apiKey, {
+          responseMimeType: 'application/json',
+          temperature: 0.3,
+          taskTier: typeof getAiQualityTier === 'function' ? getAiQualityTier() : 'balanced'
+        });
+        const parsed = typeof stripMarkdownFromAiPayload === 'function'
+          ? stripMarkdownFromAiPayload(parseClassAiJson(raw))
+          : parseClassAiJson(raw);
+        const liveCourse = (APP_STATE.customCourses || []).find(c => c.id === courseId) || course;
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.title_he && String(parsed.title_he).trim()) {
+            if (!liveCourse.title_en) liveCourse.title_en = liveCourse.title_he || '';
+            liveCourse.title_he = String(parsed.title_he).trim();
+          }
+          if (parsed.description_he && String(parsed.description_he).trim()) {
+            if (!liveCourse.description_en) liveCourse.description_en = liveCourse.description_he || '';
+            liveCourse.description_he = String(parsed.description_he).trim();
+          }
+          const nameMap = parsed.section_names_he && typeof parsed.section_names_he === 'object' ? parsed.section_names_he : {};
+          const liveBp = liveCourse.blueprint && Array.isArray(liveCourse.blueprint.sections) ? liveCourse.blueprint.sections : [];
+          liveBp.forEach(s => {
+            if (!s) return;
+            const heName = nameMap[s.id] ? String(nameMap[s.id]).trim() : '';
+            if (heName) {
+              s.name_he = heName;
+            } else if (!s.name_he && typeof getCourseBlockLabel === 'function') {
+              const prevLang = APP_STATE.lang;
+              try {
+                APP_STATE.lang = 'he';
+                s.name_he = getCourseBlockLabel(s.type);
+              } finally {
+                APP_STATE.lang = prevLang;
+              }
+            }
+          });
+          liveCourse.updated_at = new Date().toISOString();
+        }
+        return true;
+      } catch (err) {
+        console.warn('[HebrewCourseAdapt] Metadata adaptation skipped:', err);
+        return false;
+      }
+    }
+
+    async function generateNativeHebrewLessonVersion(courseId, lessonId, opts = {}) {
+      const cId = courseId || APP_STATE.insideCourseId || APP_STATE.activeCourseId;
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      const initial = resolveLiveCourseAndLesson(cId, lessonId);
+      const course = initial.course;
+      const lesson = initial.lesson;
+      if (!course || !lesson) return { ok: false, reason: 'missing_target' };
+
+      const apiKey = typeof getEffectiveGeminiApiKey === 'function' ? getEffectiveGeminiApiKey() : '';
+      const canCallAi = Boolean(apiKey || (typeof shouldUseAiProxy === 'function' && shouldUseAiProxy()));
+      if (!canCallAi || typeof callGeminiApi !== 'function') {
+        if (!opts.batchMode) {
+          showToast(isHe ? 'חבר מפתח Gemini API או הפעל גישת AI בהגדרות כדי ליצור גרסה בעברית.' : 'Connect Gemini API key or AI proxy in Settings to generate Hebrew version.');
+        }
+        return { ok: false, reason: 'no_ai_key' };
+      }
+
+      if (!opts.managedLock) beginCourseAiLock(cId);
+      try {
+        if (!opts.skipMetadataSync) {
+          await adaptCourseMetadataToHebrew(cId, apiKey, { force: !!opts.force });
+        }
+
+        const preResolved = resolveLiveCourseAndLesson(cId, lessonId);
+        const curCourse = preResolved.course || course;
+        const curLesson = preResolved.lesson || lesson;
+        const bp = curCourse.blueprint || {};
+        const bpSections = Array.isArray(bp.sections) ? bp.sections : [];
+        const hasCustomBp = bpSections.length > 0;
+        const sourceTitle = curLesson.title_en || curLesson.title_he || `Lesson ${curLesson.lesson_num || ''}`;
+
+        let prompt = '';
+        if (hasCustomBp) {
+          const sourceSectionEntries = bpSections.map(s => {
+            const rawEn = (curLesson.sections && curLesson.sections[s.id]) || '';
+            const label = s.name_he || s.name || s.id;
+            return { id: s.id, type: s.type, label, rule: s.ai_rule || s.hint || '', rawEn: String(rawEn || '') };
+          });
+          const hasAnySourceContent = sourceSectionEntries.some(e => e.rawEn.trim().length > 0);
+          const schemaRules = bpSections.map(s => `"${s.id}" (${s.name_he || s.name || s.id}, type ${s.type}): ${getSectionAiFormatRule(s.type)}`).join('\n');
+
+          prompt = `You are a master Israeli educator authoring or recreating a full lesson in natural, idiomatic, contemporary Israeli Hebrew (עברית טבעית), as if originally written for an Israeli classroom or 1-on-1 tutoring platform. Never use robotic literal translation or English syntax calques. Write clean plain text with ZERO Markdown syntax (no **, *, _, #, or backticks).
+
+Course: ${curCourse.title_he || curCourse.title_en || ''}
+${bp.student_profile ? `Student Profile: ${bp.student_profile}` : ''}
+${bp.guidelines ? `Pedagogical Guidelines: ${bp.guidelines}` : ''}
+Lesson #${curLesson.lesson_num || ''}: "${sourceTitle}"
+
+${hasAnySourceContent ? `EXISTING LESSON CONTENT TO RECREATE NATURALLY IN ISRAELI HEBREW (keep every pedagogical concept, source reference, example depth, and structured items/steps/rows; adapt names/explanations to flow naturally in Hebrew):
+${sourceSectionEntries.map(e => `--- Section "${e.id}" (${e.label}, type=${e.type}) ---\n${e.rawEn || '(empty — author rich Israeli Hebrew content matching the lesson title & section rule)'}`).join('\n\n')}` : `NOTE: Existing English sections are currently empty. Author complete, rich, authentic Israeli Hebrew lesson content matching the lesson title and course guidelines.`}
+
+Return STRICT JSON ONLY matching this exact schema:
+{
+  "title_he": "Natural Israeli Hebrew lesson title",
+  "sections_he": {
+${bpSections.map(s => `    "${s.id}": <non-empty JSON value matching ${s.type} shape>`).join(',\n')}
+  }
+}
+
+Section Type Shapes:
+${schemaRules}`;
+        } else {
+          const existingAnchors = Array.isArray(curLesson.anchors_en) ? curLesson.anchors_en : [];
+          prompt = `You are a master Israeli educator recreating a lesson in natural, idiomatic, contemporary Israeli Hebrew (עברית טבעית), as if originally written in Hebrew. Never do robotic literal translation. Zero Markdown characters (no **, *, _, #, or backticks).
+
+Course: ${curCourse.title_he || curCourse.title_en || ''}
+Lesson #${curLesson.lesson_num || ''}: "${sourceTitle}"
+Existing English Fields:
+hook: ${curLesson.hook_en || ''}
+anchors: ${JSON.stringify(existingAnchors)}
+sources: ${curLesson.sources_text || ''}
+steps: ${curLesson.steps_text || ''}
+pitfalls: ${curLesson.pitfalls_text || ''}
+cheat_sheet: ${curLesson.cheat_sheet_text || ''}
+homework: ${curLesson.homework_text || ''}
+
+Return STRICT JSON ONLY:
+{
+  "title_he": "Natural Israeli Hebrew lesson title",
+  "hook_he": "Engaging Hebrew opening hook",
+  "anchors_he": ["Point 1 in Hebrew", "Point 2 in Hebrew", "Point 3 in Hebrew"],
+  "sources_text_he": "Hebrew sources & citations",
+  "steps_text_he": "Step-by-step Hebrew teaching flow",
+  "pitfalls_text_he": "Common pitfalls and coaching cues in Hebrew",
+  "cheat_sheet_text_he": "Concise Hebrew takeaway summary",
+  "homework_text_he": "Clear Hebrew practice assignment"
+}`;
+        }
+
+        const raw = await callGeminiApi(prompt, apiKey, {
+          responseMimeType: 'application/json',
+          temperature: 0.3,
+          taskTier: typeof getAiQualityTier === 'function' ? getAiQualityTier() : 'balanced'
+        });
+        const parsedRaw = parseClassAiJson(raw);
+        const parsed = typeof stripMarkdownFromAiPayload === 'function' ? stripMarkdownFromAiPayload(parsedRaw) : parsedRaw;
+        if (!parsed || typeof parsed !== 'object') {
+          throw new Error('Invalid Hebrew adaptation JSON payload');
+        }
+
+        const postResolved = resolveLiveCourseAndLesson(cId, lessonId);
+        const liveCourse = postResolved.course || curCourse;
+        const liveLesson = postResolved.lesson || curLesson;
+        captureStudioUndoSnapshot(liveLesson);
+
+        if (parsed.title_he && String(parsed.title_he).trim()) {
+          if (!liveLesson.title_en) liveLesson.title_en = sourceTitle;
+          liveLesson.title_he = String(parsed.title_he).trim();
+        }
+
+        let updatedSections = 0;
+        if (hasCustomBp) {
+          const heSecMap = (parsed.sections_he && typeof parsed.sections_he === 'object')
+            ? parsed.sections_he
+            : ((parsed.sections && typeof parsed.sections === 'object') ? parsed.sections : {});
+          if (!liveLesson.sections_he || typeof liveLesson.sections_he !== 'object') liveLesson.sections_he = {};
+
+          bpSections.forEach(s => {
+            const candidate = heSecMap[s.id] !== undefined ? heSecMap[s.id] : parsed[s.id];
+            if (candidate === undefined || candidate === null || String(candidate).trim() === '') return;
+            const normVal = normalizeSectionAiValue(candidate, s.type);
+            if (!normVal) return;
+
+            if (s.type === 'booklet_pages') {
+              const prevRaw = (liveLesson.sections && liveLesson.sections[s.id]) || liveLesson.sections_he[s.id] || '';
+              const prevData = parseStructuredSectionData(prevRaw, 'booklet_pages');
+              const nextData = parseStructuredSectionData(normVal, 'booklet_pages');
+              const prevPagesMap = {};
+              (Array.isArray(prevData.pages) ? prevData.pages : []).forEach(p => {
+                if (p && p.pageNum) prevPagesMap[Number(p.pageNum)] = p;
+              });
+              const mergedPages = (Array.isArray(nextData.pages) && nextData.pages.length > 0 ? nextData.pages : (prevData.pages || [])).map((np, idx) => {
+                const pNum = Number(np && np.pageNum) || (idx + 1);
+                const oldP = prevPagesMap[pNum] || {};
+                const aiTitle = String((np && np.title) || '').trim();
+                const oldTitle = String(oldP.title || '').trim();
+                return {
+                  id: oldP.id || (np && np.id) || `pg_${pNum}`,
+                  pageNum: pNum,
+                  title: aiTitle || oldTitle || `עמוד ${pNum}`,
+                  note: String((np && np.note) || oldP.note || '').trim(),
+                  imageUrl: String(oldP.imageUrl || (np && np.imageUrl) || '').trim(),
+                  pageText: String((np && np.pageText) || oldP.pageText || '').trim()
+                };
+              });
+              liveLesson.sections_he[s.id] = JSON.stringify({
+                _structured: true,
+                pdfUrl: String(prevData.pdfUrl || nextData.pdfUrl || '').trim(),
+                totalPages: Math.max(Number(prevData.totalPages || 0), Number(nextData.totalPages || 0), mergedPages.length),
+                pages: mergedPages
+              });
+            } else {
+              liveLesson.sections_he[s.id] = normVal;
+            }
+            updatedSections += 1;
+          });
+        } else {
+          if (parsed.hook_he) { liveLesson.hook_he = String(parsed.hook_he).trim(); updatedSections += 1; }
+          if (Array.isArray(parsed.anchors_he) && parsed.anchors_he.length > 0) {
+            liveLesson.anchors_he = parsed.anchors_he.map(x => String(x || '').trim()).filter(Boolean);
+            updatedSections += 1;
+          }
+          if (parsed.sources_text_he) { liveLesson.sources_text_he = String(parsed.sources_text_he).trim(); updatedSections += 1; }
+          if (parsed.steps_text_he) { liveLesson.steps_text_he = String(parsed.steps_text_he).trim(); updatedSections += 1; }
+          if (parsed.pitfalls_text_he) { liveLesson.pitfalls_text_he = String(parsed.pitfalls_text_he).trim(); updatedSections += 1; }
+          if (parsed.cheat_sheet_text_he) { liveLesson.cheat_sheet_text_he = String(parsed.cheat_sheet_text_he).trim(); updatedSections += 1; }
+          if (parsed.homework_text_he) { liveLesson.homework_text_he = String(parsed.homework_text_he).trim(); updatedSections += 1; }
+        }
+
+        if (updatedSections === 0 && !parsed.title_he) {
+          throw new Error('No Hebrew sections produced');
+        }
+
+        const nowIso = new Date().toISOString();
+        liveLesson.hebrew_adapted_at = nowIso;
+        liveLesson.updated_at = nowIso;
+        liveCourse.updated_at = nowIso;
+
+        if (!opts.batchMode) {
+          showToast(isHe ? '✓ גרסה בעברית טבעית נוצרה ונשמרה בקורס!' : '✓ Native Hebrew version generated and saved!');
+        }
+        return { ok: true, updatedSections };
+      } catch (err) {
+        const msg = String((err && err.message) || '');
+        const rateLimited = /quota|429|rate limit/i.test(msg);
+        console.warn('[generateNativeHebrewLessonVersion] Error:', err);
+        if (!opts.batchMode) {
+          showToast(isHe ? 'לא ניתן היה ליצור את הגרסה בעברית כרגע — נסה שוב.' : 'Could not generate Hebrew version right now — please retry.');
+        }
+        return { ok: false, rateLimited, error: msg };
+      } finally {
+        if (!opts.managedLock) {
+          endCourseAiLock(cId);
+          lastLocalCourseEditTs = Date.now();
+          saveCustomCoursesToStorage(true);
+          renderCourseStudio(cId, opts.batchMode ? null : lessonId);
+          if (typeof renderCoursesCardsGrid === 'function') renderCoursesCardsGrid();
+        }
+      }
+    }
+
+    async function generateNativeHebrewCourseVersion(courseId, opts = {}) {
+      const cId = courseId || APP_STATE.insideCourseId || APP_STATE.activeCourseId;
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      const course = (APP_STATE.customCourses || []).find(c => c.id === cId);
+      if (!course || !Array.isArray(course.lessons) || course.lessons.length === 0) return { processed: 0, failed: 0 };
+      if (hebrewCourseAdaptState.active) return { processed: 0, failed: 0 };
+
+      const apiKey = typeof getEffectiveGeminiApiKey === 'function' ? getEffectiveGeminiApiKey() : '';
+      const canCallAi = Boolean(apiKey || (typeof shouldUseAiProxy === 'function' && shouldUseAiProxy()));
+      if (!canCallAi || typeof callGeminiApi !== 'function') {
+        showToast(isHe ? 'חבר מפתח Gemini API או הפעל גישת AI בהגדרות כדי לתרגם את הקורס.' : 'Connect Gemini API key or AI proxy in Settings first.');
+        return { processed: 0, failed: 0 };
+      }
+
+      const activeLessons = course.lessons.filter(l => l && !l.archived);
+      const targets = opts.force
+        ? activeLessons
+        : activeLessons.filter(l => !isLessonHebrewAdapted(course, l));
+
+      if (targets.length === 0) {
+        await adaptCourseMetadataToHebrew(cId, apiKey, { force: !!opts.force });
+        saveCustomCoursesToStorage(true);
+        renderCourseStudio(cId, null);
+        if (typeof renderCoursesCardsGrid === 'function') renderCoursesCardsGrid();
+        showToast(isHe ? 'כל השיעורים בקורס כבר זמינים בעברית טבעית!' : 'All lessons already have native Hebrew versions!');
+        return { processed: 0, failed: 0 };
+      }
+
+      hebrewCourseAdaptState = {
+        active: true,
+        courseId: cId,
+        done: 0,
+        total: targets.length,
+        currentTitle: '',
+        cancelled: false
+      };
+      beginCourseAiLock(cId);
+      renderCourseStudio(cId, null);
+
+      const delayMs = typeof opts.delayMs === 'number' ? opts.delayMs : 500;
+      let processed = 0;
+      let failed = 0;
+      try {
+        await adaptCourseMetadataToHebrew(cId, apiKey, { force: !!opts.force });
+        for (const les of targets) {
+          if (hebrewCourseAdaptState.cancelled) break;
+          hebrewCourseAdaptState.currentTitle = les.title_he || les.title_en || `שיעור ${les.lesson_num || ''}`;
+          renderCourseStudio(cId, null);
+
+          const res = await generateNativeHebrewLessonVersion(cId, les.id, {
+            batchMode: true,
+            managedLock: true,
+            skipMetadataSync: true,
+            force: !!opts.force
+          });
+          if (res && res.ok) {
+            processed += 1;
+            hebrewCourseAdaptState.done = processed;
+          } else {
+            failed += 1;
+            if (res && res.rateLimited) {
+              showToast(isHe ? 'הגענו למגבלת הקצב של Gemini — עצירה מסודרת. לחץ שוב בעוד מספר שניות להמשך.' : 'Gemini rate limit reached — pausing cleanly. Click again in a moment to resume.');
+              break;
+            }
+          }
+
+          if (!hebrewCourseAdaptState.cancelled && delayMs > 0 && processed + failed < targets.length) {
+            await new Promise(resolve => setTimeout(resolve, delayMs));
+          }
+        }
+      } finally {
+        const stoppedEarly = hebrewCourseAdaptState.cancelled;
+        hebrewCourseAdaptState = { active: false, courseId: '', done: 0, total: 0, currentTitle: '', cancelled: false };
+        endCourseAiLock(cId);
+        lastLocalCourseEditTs = Date.now();
+        saveCustomCoursesToStorage(true);
+        renderCourseStudio(cId, null);
+        if (typeof renderCoursesCardsGrid === 'function') renderCoursesCardsGrid();
+        showToast(
+          stoppedEarly
+            ? (isHe ? `נעצר באופן מסודר לאחר יצירת ${processed} שיעורים בעברית.` : `Stopped cleanly after adapting ${processed} lesson(s) to Hebrew.`)
+            : (isHe ? `נוצרה ונשמרה גרסה בעברית עבור ${processed} שיעורים${failed ? ` (${failed} ממתינים לניסיון חוזר)` : '!'}` : `Generated Hebrew version for ${processed} lesson(s)${failed ? ` (${failed} failed)` : '!'}`)
+        );
+      }
+      return { processed, failed };
+    }
+
+    if (typeof window !== 'undefined') {
+      window.hebrewCourseAdaptState = hebrewCourseAdaptState;
+      window.stopHebrewCourseTranslation = stopHebrewCourseTranslation;
+      window.generateNativeHebrewLessonVersion = generateNativeHebrewLessonVersion;
+      window.generateNativeHebrewCourseVersion = generateNativeHebrewCourseVersion;
+    }
+
     function toggleReaderElement(elId) {
       const el = document.getElementById(elId);
       if (el) el.classList.toggle('hidden');
@@ -18333,22 +18848,24 @@ ${forceSchemaLines}`;
     function renderSectionReadOnlyHtml(activeCourse, lesson, sec, meta) {
       const cId = activeCourse.id;
       const lId = lesson.id;
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
       const effColor = sec.color || meta.color || 'amber';
       const cardCls = getCourseCardThemeClasses(activeCourse, effColor);
-      const rawVal = (lesson.sections && lesson.sections[sec.id]) || '';
+      const rawVal = getLessonSectionRawValue(lesson, sec.id);
+      const secDisplayName = getSectionDisplayName(sec, meta);
       const d = parseStructuredSectionData(rawVal, sec.type);
       const isExpanded = isLessonSectionExpanded('read', lId, sec.id);
       const headerHtml = `
         <div id="sec-header-read-${sec.id}" role="button" tabindex="0" aria-expanded="${isExpanded ? 'true' : 'false'}" onclick="toggleLessonSectionCollapse('read', '${lId}', '${sec.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){ event.preventDefault(); toggleLessonSectionCollapse('read', '${lId}', '${sec.id}'); }" class="flex items-center justify-between gap-2 -mx-3.5 -my-2.5 sm:-mx-4 sm:-my-3 px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-xl cursor-pointer select-none hover:bg-white/[0.04] transition-colors ${isExpanded ? 'border-b border-slate-800/70 mb-1' : ''} group">
-          <div class="flex items-center gap-2 text-left flex-1 min-w-0">
+          <div class="flex items-center gap-2 text-left rtl:text-right flex-1 min-w-0">
             <span class="text-xs font-bold uppercase tracking-wider text-${effColor}-300 group-hover:text-white flex items-center gap-2 transition">
               <i data-lucide="${meta.icon}" class="w-4 h-4 text-${effColor}-400 shrink-0"></i>
-              <span>${escapeHtml(sec.name)}</span>
+              <span>${escapeHtml(secDisplayName)}</span>
             </span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            ${(sec.teacher_only || sec.type === 'teacher_cue') ? '<span class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">Teacher Cue</span>' : ''}
-            <span class="p-1 rounded-lg bg-slate-950/75 group-hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition inline-flex items-center justify-center" title="${isExpanded ? 'Collapse section' : 'Expand section'}">
+            ${(sec.teacher_only || sec.type === 'teacher_cue') ? `<span class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">${isHe ? 'הערה למורה' : 'Teacher Cue'}</span>` : ''}
+            <span class="p-1 rounded-lg bg-slate-950/75 group-hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition inline-flex items-center justify-center" title="${isExpanded ? (isHe ? 'כווץ חלק' : 'Collapse section') : (isHe ? 'הרחב חלק' : 'Expand section')}">
               <i id="sec-chev-read-${sec.id}" data-lucide="chevron-down" class="w-3.5 h-3.5 transition-transform duration-150" style="${isExpanded ? 'transform:rotate(180deg);' : ''}"></i>
             </span>
           </div>
@@ -18358,7 +18875,7 @@ ${forceSchemaLines}`;
       const renderInnerReadCard = () => {
 
       if (sec.type === 'audio') {
-        const allRecs = Array.isArray(lesson.recordings) ? lesson.recordings : (lesson.audio_url ? [{ id: 'legacy_audio', title: 'Lesson Audio', url: lesson.audio_url }] : []);
+        const allRecs = Array.isArray(lesson.recordings) ? lesson.recordings : (lesson.audio_url ? [{ id: 'legacy_audio', title: isHe ? 'שמע השיעור' : 'Lesson Audio', url: lesson.audio_url }] : []);
         const secRecs = allRecs.filter(r => !r.sectionId || r.sectionId === sec.id);
         if (secRecs.length === 0 && !String(rawVal).trim()) return '';
         return `
@@ -18366,7 +18883,7 @@ ${forceSchemaLines}`;
             ${headerHtml}
             ${secRecs.map(rec => `
               <div class="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span class="text-xs font-semibold text-white">${escapeHtml(rec.title || 'Lesson Audio')}</span>
+                <span class="text-xs font-semibold text-white">${escapeHtml(rec.title || (isHe ? 'שמע השיעור' : 'Lesson Audio'))}</span>
                 <audio controls src="${escapeHtml(resolveAuthenticatedMediaUrl(rec.url))}" class="h-8 max-w-full"></audio>
               </div>
             `).join('')}
@@ -18850,7 +19367,7 @@ ${forceSchemaLines}`;
           const meta = (typeof COURSE_BLOCK_CATALOG !== 'undefined' && COURSE_BLOCK_CATALOG[sec.type]) ? COURSE_BLOCK_CATALOG[sec.type] : { label: 'Section', icon: 'layers', color: 'amber' };
           const secHtml = renderSectionReadOnlyHtml(activeCourse, selectedLesson, sec, meta);
           if (!secHtml) return '';
-          populatedJumpSections.push({ id: sec.id, num: sIdx + 1, name: sec.name || meta.label || 'Section' });
+          populatedJumpSections.push({ id: sec.id, num: sIdx + 1, name: getSectionDisplayName(sec, meta) });
           return `<div id="reader-sec-card-${sec.id}">${secHtml}</div>`;
         }).filter(Boolean).join('');
       } else {
@@ -18864,10 +19381,14 @@ ${forceSchemaLines}`;
         if (anchors.length) {
           legacyParts.push(`<div class="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-2.5"><span class="text-xs font-bold uppercase tracking-wider text-amber-300">${isHe ? 'נקודות מפתח' : 'Core Knowledge Anchors'}</span><ul class="space-y-2">${anchors.map(a => `<li dir="auto" class="text-base sm:text-lg text-slate-100 flex items-start gap-2"><span class="text-amber-400 font-bold">✦</span><span>${formatSectionInlineText(typeof a === 'string' ? a : (a.point || a.title || ''))}</span></li>`).join('')}</ul></div>`);
         }
-        if (selectedLesson.sources_text) legacyParts.push(`<div class="p-5 rounded-2xl bg-slate-900/80 border border-cyan-900/30 space-y-2"><span class="text-xs font-bold uppercase tracking-wider text-cyan-400">${isHe ? 'מקורות ראשוניים' : 'Primary Sources'}</span><p dir="auto" class="text-base sm:text-lg text-cyan-100 leading-relaxed whitespace-pre-wrap">${formatSectionInlineText(selectedLesson.sources_text)}</p></div>`);
-        if (selectedLesson.steps_text) legacyParts.push(`<div class="p-5 rounded-2xl bg-slate-900/80 border border-emerald-900/30 space-y-2"><span class="text-xs font-bold uppercase tracking-wider text-emerald-400">${isHe ? 'מהלך השיעור' : 'Step by Step Flow'}</span><p dir="auto" class="text-base sm:text-lg text-slate-100 leading-relaxed whitespace-pre-wrap">${formatSectionInlineText(selectedLesson.steps_text)}</p></div>`);
-        if (selectedLesson.pitfalls_text) legacyParts.push(`<div class="p-5 rounded-2xl bg-slate-900/80 border border-rose-900/30 space-y-2"><span class="text-xs font-bold uppercase tracking-wider text-rose-400">${isHe ? 'טעויות נפוצות' : 'Common Pitfalls'}</span><p dir="auto" class="text-base sm:text-lg text-slate-100 leading-relaxed whitespace-pre-wrap">${formatSectionInlineText(selectedLesson.pitfalls_text)}</p></div>`);
-        if (selectedLesson.homework_text) legacyParts.push(`<div class="p-5 rounded-2xl bg-slate-900/80 border border-purple-900/30 space-y-2"><span class="text-xs font-bold uppercase tracking-wider text-purple-400">${isHe ? 'אתגר שיעורי בית' : 'Homework Challenge'}</span><p dir="auto" class="text-base sm:text-lg text-purple-100 leading-relaxed whitespace-pre-wrap">${formatSectionInlineText(selectedLesson.homework_text)}</p></div>`);
+        const sourcesVal = isHe ? (selectedLesson.sources_text_he || selectedLesson.sources_text) : selectedLesson.sources_text;
+        const stepsVal = isHe ? (selectedLesson.steps_text_he || selectedLesson.steps_text) : selectedLesson.steps_text;
+        const pitfallsVal = isHe ? (selectedLesson.pitfalls_text_he || selectedLesson.pitfalls_text) : selectedLesson.pitfalls_text;
+        const homeworkVal = isHe ? (selectedLesson.homework_text_he || selectedLesson.homework_text) : selectedLesson.homework_text;
+        if (sourcesVal) legacyParts.push(`<div class="p-5 rounded-2xl bg-slate-900/80 border border-cyan-900/30 space-y-2"><span class="text-xs font-bold uppercase tracking-wider text-cyan-400">${isHe ? 'מקורות ראשוניים' : 'Primary Sources'}</span><p dir="auto" class="text-base sm:text-lg text-cyan-100 leading-relaxed whitespace-pre-wrap">${formatSectionInlineText(sourcesVal)}</p></div>`);
+        if (stepsVal) legacyParts.push(`<div class="p-5 rounded-2xl bg-slate-900/80 border border-emerald-900/30 space-y-2"><span class="text-xs font-bold uppercase tracking-wider text-emerald-400">${isHe ? 'מהלך השיעור' : 'Step by Step Flow'}</span><p dir="auto" class="text-base sm:text-lg text-slate-100 leading-relaxed whitespace-pre-wrap">${formatSectionInlineText(stepsVal)}</p></div>`);
+        if (pitfallsVal) legacyParts.push(`<div class="p-5 rounded-2xl bg-slate-900/80 border border-rose-900/30 space-y-2"><span class="text-xs font-bold uppercase tracking-wider text-rose-400">${isHe ? 'טעויות נפוצות' : 'Common Pitfalls'}</span><p dir="auto" class="text-base sm:text-lg text-slate-100 leading-relaxed whitespace-pre-wrap">${formatSectionInlineText(pitfallsVal)}</p></div>`);
+        if (homeworkVal) legacyParts.push(`<div class="p-5 rounded-2xl bg-slate-900/80 border border-purple-900/30 space-y-2"><span class="text-xs font-bold uppercase tracking-wider text-purple-400">${isHe ? 'אתגר שיעורי בית' : 'Homework Challenge'}</span><p dir="auto" class="text-base sm:text-lg text-purple-100 leading-relaxed whitespace-pre-wrap">${formatSectionInlineText(homeworkVal)}</p></div>`);
         bodyHtml = legacyParts.join('');
       }
 
@@ -18919,6 +19440,12 @@ ${forceSchemaLines}`;
                   </button>
                 `;
               })() : ''}
+              ${(isHe && !isLessonHebrewAdapted(activeCourse, selectedLesson)) ? `
+                <button type="button" id="btn-generate-lesson-hebrew" onclick="generateNativeHebrewLessonVersion('${activeCourse.id}', '${selectedLesson.id}')" class="px-3.5 py-2 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-500/40 font-bold text-xs flex items-center gap-1.5 transition active:scale-95">
+                  <span>✨</span>
+                  <span>צור גרסה בעברית</span>
+                </button>
+              ` : ''}
               <button type="button" id="btn-reader-edit-lesson" onclick="enterStudioEditLessonMode('${activeCourse.id}', '${selectedLesson.id}')" class="px-4 py-2 rounded-2xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 font-bold text-xs flex items-center gap-1.5 transition active:scale-95">
                 <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-300"></i>
                 <span>${isHe ? 'ערוך עם AI' : 'Edit with AI'}</span>
@@ -19109,8 +19636,40 @@ ${forceSchemaLines}`;
           </div>
         ` : '';
 
+        const heStats = typeof countHebrewAdaptedLessons === 'function' ? countHebrewAdaptedLessons(activeCourse) : { adapted: 0, total: lessons.length, needsAdaptation: lessons.length };
+        const isHeAdaptHere = !!(typeof hebrewCourseAdaptState !== 'undefined' && hebrewCourseAdaptState.active && hebrewCourseAdaptState.courseId === activeCourse.id);
+        const hebrewAdaptBarHtml = (isHe && lessons.length > 0) ? `
+          <div id="studio-hebrew-version-bar" class="px-4 py-2.5 rounded-2xl border ${isHeAdaptHere ? 'bg-emerald-950/60 border-emerald-400/50' : (heStats.needsAdaptation > 0 ? 'bg-emerald-950/30 border-emerald-500/30' : 'bg-slate-900/90 border-emerald-500/25')} flex items-center justify-between gap-3 flex-wrap">
+            ${isHeAdaptHere ? `
+              <div class="flex items-center gap-2.5 text-xs text-emerald-200 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping shrink-0"></span>
+                <span class="font-bold truncate">יוצר גרסה בעברית (${hebrewCourseAdaptState.done + 1}/${hebrewCourseAdaptState.total}): ${escapeHtml(hebrewCourseAdaptState.currentTitle || '')}</span>
+              </div>
+              <button type="button" id="btn-stop-course-hebrew" onclick="stopHebrewCourseTranslation()" class="px-3 py-1 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-500/40 text-xs font-bold transition shrink-0">
+                עצור
+              </button>
+            ` : (heStats.needsAdaptation > 0 ? `
+              <div class="text-xs text-emerald-100 flex items-center gap-2">
+                <span>✨</span>
+                <span>${heStats.adapted}/${heStats.total} שיעורים בגרסה עברית</span>
+              </div>
+              <button type="button" id="btn-generate-course-hebrew" onclick="generateNativeHebrewCourseVersion('${activeCourse.id}')" class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition shadow-sm flex items-center gap-1.5 shrink-0">
+                <span>✨ צור גרסה בעברית טבעית</span>
+              </button>
+            ` : `
+              <div class="text-xs text-emerald-300 flex items-center gap-2 font-semibold">
+                <span>✓ גרסה בעברית טבעית שמורה במלואה (${heStats.total}/${heStats.total})</span>
+              </div>
+              <button type="button" id="btn-refresh-course-hebrew" onclick="generateNativeHebrewCourseVersion('${activeCourse.id}', { force: true })" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition shrink-0">
+                רענן עברית
+              </button>
+            `)}
+          </div>
+        ` : '';
+
         container.innerHTML = `
           <div id="studio-lesson-list-screen" class="max-w-3xl mx-auto space-y-3">
+            ${hebrewAdaptBarHtml}
             ${batchBarHtml}
             <!-- Clean Vertical Syllabus List: Lesson Number + Large Lesson Name -->
             <div id="studio-syllabus-list" class="space-y-2.5">
@@ -19184,8 +19743,8 @@ ${forceSchemaLines}`;
       const hasUndoSnap = !!studioUndoSnapshotMap[selectedLesson.id];
 
       const filledSectionsCount = hasCustomSections
-        ? blueprintSections.filter(s => selectedLesson.sections && selectedLesson.sections[s.id] && String(selectedLesson.sections[s.id]).trim() !== '').length
-        : [selectedLesson.hook_en, (selectedLesson.anchors_en || []).length ? '1' : '', selectedLesson.sources_text, selectedLesson.steps_text, selectedLesson.pitfalls_text, selectedLesson.homework_text].filter(Boolean).length;
+        ? blueprintSections.filter(s => String(getLessonSectionRawValue(selectedLesson, s.id) || '').trim() !== '').length
+        : [(isHe ? (selectedLesson.hook_he || selectedLesson.hook_en) : selectedLesson.hook_en), (selectedLesson.anchors_en || []).length || (selectedLesson.anchors_he || []).length ? '1' : '', selectedLesson.sources_text, selectedLesson.steps_text, selectedLesson.pitfalls_text, selectedLesson.homework_text].filter(Boolean).length;
 
       const selectedTitle = isHe ? (selectedLesson.title_he || selectedLesson.title_en || '') : (selectedLesson.title_en || selectedLesson.title_he || '');
       const selectedRecordings = Array.isArray(selectedLesson.recordings) ? selectedLesson.recordings : (selectedLesson.audio_url ? [{ id: 'legacy_audio', title: 'Lesson Audio', url: selectedLesson.audio_url, type: 'audio' }] : []);
@@ -19950,8 +20509,7 @@ ${forceSchemaLines}`;
         lesson.anchors_he = lesson.anchors_en;
       } else if (field.startsWith('sections.')) {
         const secKey = field.replace('sections.', '');
-        if (!lesson.sections) lesson.sections = {};
-        lesson.sections[secKey] = value;
+        setLessonSectionRawValue(lesson, secKey, value);
       } else {
         lesson[field] = value;
       }
@@ -19961,11 +20519,12 @@ ${forceSchemaLines}`;
     }
 
     function showStudioSavingIndicator() {
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
       lastLocalCourseEditTs = Date.now();
       activeLocalCourseEditId = APP_STATE.insideCourseId || APP_STATE.activeCourseId || null;
       const ind = document.getElementById('studio-save-indicator');
       if (ind) {
-        ind.textContent = 'Saving...';
+        ind.textContent = isHe ? 'שומר...' : 'Saving...';
         ind.className = 'text-[11px] font-mono text-amber-400';
       }
 
@@ -19973,7 +20532,7 @@ ${forceSchemaLines}`;
       studioSaveTimeout = setTimeout(() => {
         saveCustomCoursesToStorage(true);
         if (ind) {
-          ind.textContent = '✓ Auto-saved';
+          ind.textContent = isHe ? '✓ נשמר אוטומטית' : '✓ Auto-saved';
           ind.className = 'text-[11px] font-mono text-emerald-400';
         }
       }, 600);
@@ -20873,7 +21432,8 @@ Return STRICT JSON ONLY keyed by exact section ID matching each section's exact 
       const lesson = (course.lessons || []).find(l => l.id === APP_STATE.studioSelectedLessonId) || course.lessons[0];
       if (!lesson) return;
 
-      const title = lesson.title_en || lesson.title_he || 'Core Concept';
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      const title = (isHe ? (lesson.title_he || lesson.title_en) : (lesson.title_en || lesson.title_he)) || 'Core Concept';
       const targetCourseId = course.id;
       const targetLessonId = lesson.id;
       showStudioSavingIndicator();
@@ -20883,7 +21443,7 @@ Return STRICT JSON ONLY keyed by exact section ID matching each section's exact 
       try {
         const apiKey = APP_STATE.geminiApiKey || localStorage.getItem('tutor_gemini_key') || localStorage.getItem('gemini_api_key') || getEffectiveGeminiApiKey();
         if (apiKey || shouldUseAiProxy()) {
-          const prompt = `Write a high-impact pedagogical block for "${blockType}" regarding the topic "${title}" (${course.target_level || 'General'}). Return clean natural plain text only with ZERO Markdown symbols (no **, *, _, #, or backticks).`;
+          const prompt = `Write a high-impact pedagogical block for "${blockType}" regarding the topic "${title}" (${course.target_level || 'General'}). ${buildAiCurriculumLanguageDirective()} Return clean natural plain text only with ZERO Markdown symbols (no **, *, _, #, or backticks).`;
           generated = await callGeminiApi([{ role: 'user', parts: [{ text: prompt }] }], apiKey, { temperature: 0.6, taskTier: getAiQualityTier() });
           generated = stripAiMarkdownFormatting(String(generated || '')).trim();
         }
@@ -24185,7 +24745,7 @@ Critical Mentoring & Conversation Rules:
    - STRICT ICON RULE: "suggested_icon" MUST be a single emoji or unicode symbol ONLY (such as "✦", "📖", "📜", "💡", "🎵", "📐"). NEVER return Lucide icon names or English words like "scroll", "book", or "sparkles".
    - Update "course_title_en", "student_profile", "guidelines", "lesson_builder_instructions", "allowed_resources" (include any website or PDF links), "strict_resources_only" (boolean), "suggested_desc", "suggested_color", "suggested_icon", "theme_style", "density", "sections", and (whenever lessons/booklets are known or discovered) "planned_lessons".
    - If the educator already has "planned_lessons" populated and is only refining a section or note, PRESERVE existing "planned_lessons" (or return them unchanged) so they are never lost!
-5. Language: Respond in Hebrew if the educator writes in Hebrew, or English if they write in English.
+5. Language: ${buildAiCurriculumLanguageDirective()}
 
 Return STRICT JSON ONLY:
 {
