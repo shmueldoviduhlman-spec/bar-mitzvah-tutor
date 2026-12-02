@@ -8295,6 +8295,126 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.accessMode = prevAccess83;
   sandbox.APP_STATE.billingPolicy = prevPolicy83;
 
+  // =========================================================================
+  // GATE 84: Tutor Homework Workspace (Delete-Only + Interactive Builder) & Fun Student Homework Portal
+  // =========================================================================
+  console.log('\n[GATE 84] Checking tutor read-only HW status + delete, interactive multi-mission builder & student XP/star challenge...');
+  const prevStudents84 = sandbox.APP_STATE.students;
+  const prevDrawer84 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevPortalMode84 = sandbox.APP_STATE.studentPortalMode;
+  const prevPortalStu84 = sandbox.APP_STATE.studentPortalStudent;
+
+  const stu84 = {
+    id: 'stu_hw_84',
+    name: 'Yonatan Fun HW',
+    subject: 'Kriah',
+    portalStatus: 'trialing',
+    portalUnlocked: true,
+    parentConnectCode: 'PAR-84HW',
+    studentAccessCode: 'H84FUN',
+    skills: {
+      ...sandbox.getDefaultStudentSkills(),
+      homework: {
+        task: 'Read Shema aloud cleanly',
+        assignedDate: '2026-12-01',
+        completed: false,
+        timerMinutes: 5,
+        targetReps: 3,
+        repsDone: 0,
+        xpPoints: 50
+      }
+    },
+    schedule: [],
+    sharedNotes: []
+  };
+  sandbox.APP_STATE.students = [stu84];
+  sandbox.APP_STATE.activeStudentDrawerId = stu84.id;
+  sandbox.switchStudentProfileTab(stu84.id, 'portal');
+  sandbox.switchStudentDrawerPortalSubTab(stu84.id, 'homework');
+
+  // 1. Tutor Drawer shows read-only Waiting on Student status + Delete button, NO toggleStudentHomework, and always shows #drawer-homework-builder-card
+  const tutorHwHtml84 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    !tutorHwHtml84.includes('toggleStudentHomework(') &&
+    !tutorHwHtml84.includes('Mark as Done') &&
+    tutorHwHtml84.includes('Waiting on Student') &&
+    tutorHwHtml84.includes(`deleteStudentHomeworkItem('${stu84.id}'`) &&
+    tutorHwHtml84.includes('id="drawer-homework-builder-card"') &&
+    tutorHwHtml84.includes('id="btn-hw-builder-tab-booklet"') &&
+    tutorHwHtml84.includes('id="btn-hw-builder-tab-quiz"'),
+    'Tutor Homework tab removes tutor Mark Done toggle, keeps Delete, and renders always-open interactive builder'
+  );
+
+  // 2. Adding a second homework mission preserves the first mission and appends to homeworkItems
+  sandbox.setDrawerHomeworkDraftOption(stu84.id, 'targetReps', 5);
+  sandbox.setDrawerHomeworkDraftOption(stu84.id, 'xpPoints', 100);
+  getOrCreateElem('input-drawer-quick-homework').value = 'Practice Hatzi Kaddish 5x';
+  sandbox.saveInlineStudentHomework(stu84.id);
+  const itemsAfterAdd84 = sandbox.getStudentHomeworkList(stu84);
+  assert(
+    itemsAfterAdd84.length === 2 &&
+    itemsAfterAdd84[0].task === 'Read Shema aloud cleanly' &&
+    itemsAfterAdd84[1].task === 'Practice Hatzi Kaddish 5x' &&
+    itemsAfterAdd84[1].targetReps === 5 &&
+    itemsAfterAdd84[1].xpPoints === 100,
+    'Adding extra homework mission appends cleanly to homeworkItems with timer/star/XP metadata'
+  );
+
+  // 3. Creating & deleting a Quick Fun Mini-Quiz in drawer
+  getOrCreateElem('input-drawer-quiz-title').value = 'Shva Check';
+  getOrCreateElem('input-drawer-quiz-question').value = 'Which Shva starts a syllable?';
+  getOrCreateElem('input-drawer-quiz-correct').value = 'Shva Na';
+  getOrCreateElem('input-drawer-quiz-wrong1').value = 'Shva Nach';
+  sandbox.createQuickStudentQuizFromDrawer(stu84.id);
+  const quizCountAfterCreate84 = sandbox.getStudentAllAssignedTests(stu84.skills).length;
+  const createdQuizId84 = stu84.skills.assignedTests[0].id;
+  sandbox.deleteStudentAssignedTest(stu84.id, createdQuizId84);
+  assert(
+    quizCountAfterCreate84 === 1 &&
+    sandbox.getStudentAllAssignedTests(stu84.skills).length === 0,
+    'createQuickStudentQuizFromDrawer creates interactive multiple-choice mini-quiz and deleteStudentAssignedTest removes it cleanly'
+  );
+
+  // 4. Student Portal interactive Star Challenge increments stars, auto-completes on goal, updates XP, and backend progress.js whitelists fields
+  sandbox.APP_STATE.studentPortalMode = true;
+  sandbox.APP_STATE.studentPortalStudent = stu84;
+  sandbox.renderStudentPortalView();
+  const portalHwHtml84 = getOrCreateElem('view-student-portal').innerHTML;
+  assert(
+    portalHwHtml84.includes('id="student-hw-xp-banner"') &&
+    portalHwHtml84.includes('id="student-hw-stars-box"') &&
+    portalHwHtml84.includes('I Practiced! (+1 Star)') &&
+    portalHwHtml84.includes('id="student-portal-extra-homework-list"'),
+    'Student Portal renders XP banner, clickable Star Challenge, and multi-mission homework cards'
+  );
+
+  sandbox.incrementStudentPortalHomeworkRep('__primary__');
+  sandbox.incrementStudentPortalHomeworkRep('__primary__');
+  sandbox.incrementStudentPortalHomeworkRep('__primary__');
+  const xpAfterStars84 = sandbox.computeStudentHomeworkXp(stu84);
+  assert(
+    stu84.skills.homework.repsDone === 3 &&
+    stu84.skills.homework.completed === true &&
+    xpAfterStars84.totalXp >= 50,
+    'incrementStudentPortalHomeworkRep tracks star taps, auto-completes mission on target, and awards XP'
+  );
+
+  // 5. Deleting primary homework mission promotes second mission cleanly
+  sandbox.deleteStudentHomeworkItem(stu84.id, '__primary__');
+  const progressJs84 = fs.readFileSync(path.join(__dirname, 'functions/api/student-portal/progress.js'), 'utf8');
+  assert(
+    stu84.skills.homework.task === 'Practice Hatzi Kaddish 5x' &&
+    (!stu84.skills.homeworkItems || stu84.skills.homeworkItems.length === 0) &&
+    progressJs84.includes('homeworkRepsDone') &&
+    progressJs84.includes('homeworkItemUpdates'),
+    'deleteStudentHomeworkItem promotes remaining mission and backend progress.js whitelists homeworkRepsDone & homeworkItemUpdates'
+  );
+
+  sandbox.APP_STATE.students = prevStudents84;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer84;
+  sandbox.APP_STATE.studentPortalMode = prevPortalMode84;
+  sandbox.APP_STATE.studentPortalStudent = prevPortalStu84;
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);

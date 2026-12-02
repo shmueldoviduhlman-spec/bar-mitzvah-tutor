@@ -70,10 +70,32 @@ export async function onRequestPost(context) {
   try { skills = row.skills_json ? JSON.parse(row.skills_json) : {}; } catch (_) {}
   if (!skills || typeof skills !== 'object') skills = {};
 
-  // Students can ONLY mutate homework completion, customGoals completion flags, and assigned quiz submissions
+  // Students can ONLY mutate homework completion, homework reps, homeworkItems status/reps, customGoals completion flags, and assigned quiz submissions
   if (typeof (body && body.homeworkCompleted) === 'boolean') {
     if (!skills.homework || typeof skills.homework !== 'object') skills.homework = {};
     skills.homework.completed = body.homeworkCompleted;
+  }
+
+  if (typeof (body && body.homeworkRepsDone) === 'number' && !Number.isNaN(body.homeworkRepsDone)) {
+    if (!skills.homework || typeof skills.homework !== 'object') skills.homework = {};
+    skills.homework.repsDone = Math.max(0, Math.min(99, Math.trunc(body.homeworkRepsDone)));
+  }
+
+  if (Array.isArray(body && body.homeworkItemUpdates) && Array.isArray(skills.homeworkItems)) {
+    const hwMap = new Map();
+    for (const u of body.homeworkItemUpdates) {
+      if (u && u.id) hwMap.set(String(u.id), u);
+    }
+    skills.homeworkItems = skills.homeworkItems.map(item => {
+      if (!item || !item.id || !hwMap.has(String(item.id))) return item;
+      const patch = hwMap.get(String(item.id));
+      const next = { ...item };
+      if (typeof patch.completed === 'boolean') next.completed = patch.completed;
+      if (typeof patch.repsDone === 'number' && !Number.isNaN(patch.repsDone)) {
+        next.repsDone = Math.max(0, Math.min(99, Math.trunc(patch.repsDone)));
+      }
+      return next;
+    });
   }
 
   if (Array.isArray(body && body.goalCompletions) && Array.isArray(skills.customGoals)) {

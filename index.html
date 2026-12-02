@@ -10056,6 +10056,7 @@
               if (hit) {
                 hit.skills = hit.skills || {};
                 hit.skills.homework = stu.skills.homework;
+                hit.skills.homeworkItems = stu.skills.homeworkItems;
                 hit.skills.customGoals = stu.skills.customGoals;
                 hit.skills._updatedAt = stu.skills._updatedAt;
                 if (stu.skills.assignedTest !== undefined) {
@@ -10082,6 +10083,10 @@
         const payload = {
           studentId: stu.id,
           homeworkCompleted: !!(stu.skills.homework && stu.skills.homework.completed),
+          homeworkRepsDone: Number((stu.skills.homework && stu.skills.homework.repsDone) || 0),
+          homeworkItemUpdates: Array.isArray(stu.skills.homeworkItems)
+            ? stu.skills.homeworkItems.map(h => ({ id: h.id, completed: !!h.completed, repsDone: Number(h.repsDone || 0) }))
+            : [],
           goalCompletions
         };
         if (stu.skills.assignedTest !== undefined) {
@@ -10381,7 +10386,7 @@
       showToast(`${isPreview ? '[Preview] ' : ''}Test submitted! Score: ${score} / ${test.total}`);
     }
 
-    function toggleStudentPortalHomework() {
+    function toggleStudentPortalHomework(itemId) {
       const { stu, isPreview } = getStudentPortalActiveContext();
       if (!stu) return;
       if (!isPreview && stu.portalReadOnly) {
@@ -10389,11 +10394,69 @@
         return;
       }
       if (!stu.skills) stu.skills = getDefaultStudentSkills();
-      if (!stu.skills.homework) stu.skills.homework = { task: '', assignedDate: '', completed: false };
-      stu.skills.homework.completed = !stu.skills.homework.completed;
+      if (!itemId || itemId === '__primary__') {
+        if (!stu.skills.homework) stu.skills.homework = { task: '', assignedDate: '', completed: false };
+        stu.skills.homework.completed = !stu.skills.homework.completed;
+        const done = !!stu.skills.homework.completed;
+        if (!isPreview) pushStudentPortalProgress();
+        renderStudentPortalView();
+        showToast(done ? '🎉 Homework complete! Great job!' : 'Homework marked incomplete');
+        return;
+      }
+      if (!Array.isArray(stu.skills.homeworkItems)) return;
+      const target = stu.skills.homeworkItems.find(h => h && String(h.id) === String(itemId));
+      if (!target) return;
+      target.completed = !target.completed;
       if (!isPreview) pushStudentPortalProgress();
       renderStudentPortalView();
-      showToast(stu.skills.homework.completed ? 'Homework marked complete!' : 'Homework marked incomplete');
+      showToast(target.completed ? '🎉 Mission complete! +XP earned!' : 'Mission marked incomplete');
+    }
+
+    function incrementStudentPortalHomeworkRep(itemId) {
+      const { stu, isPreview } = getStudentPortalActiveContext();
+      if (!stu) return;
+      if (!isPreview && stu.portalReadOnly) {
+        showToast('Portal is in Read-Only Mode. Homework history remains saved.', true);
+        return;
+      }
+      if (!stu.skills) stu.skills = getDefaultStudentSkills();
+      let target = null;
+      if (!itemId || itemId === '__primary__') {
+        if (!stu.skills.homework) stu.skills.homework = { task: '', assignedDate: '', completed: false };
+        target = stu.skills.homework;
+      } else if (Array.isArray(stu.skills.homeworkItems)) {
+        target = stu.skills.homeworkItems.find(h => h && String(h.id) === String(itemId));
+      }
+      if (!target) return;
+      const goalReps = Math.max(1, Number(target.targetReps || 3) || 3);
+      const nextReps = Math.min(goalReps, (Number(target.repsDone || 0) || 0) + 1);
+      target.repsDone = nextReps;
+      const justFinishedChallenge = nextReps >= goalReps && !target.completed;
+      if (nextReps >= goalReps) target.completed = true;
+      if (!isPreview) pushStudentPortalProgress();
+      renderStudentPortalView();
+      showToast(justFinishedChallenge
+        ? `🎉 Star Challenge Complete (${nextReps}/${goalReps})! Awesome work!`
+        : `⭐ ${nextReps}/${goalReps} Stars! Keep going!`);
+    }
+
+    function openStudentPortalHomeworkItemPage(itemId, stuName) {
+      const ctx = getStudentPortalActiveContext();
+      const items = typeof getStudentHomeworkList === 'function' ? getStudentHomeworkList(ctx.stu) : [];
+      const item = items.find(x => String(x.id) === String(itemId));
+      if (!item) return;
+      if (item.imageUrl || item.pageText || item.pdfUrl) {
+        if (typeof openBookletPageViewerModal === 'function') {
+          openBookletPageViewerModal(item.pdfUrl || '', Number(item.pageNum) || 1, item.pageLabel || item.task || 'Practice Page', stuName || '', item.imageUrl || '', 0, [], item.pageText || '');
+        }
+        return;
+      }
+      if (item.lessonId) {
+        portalExpandedLessonMap[item.lessonId] = true;
+        renderStudentPortalView();
+        const el = document.getElementById('student-portal-lessons-card');
+        if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
 
     function toggleStudentPortalGoal(goalId) {
@@ -10477,12 +10540,15 @@
         : `<div class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white/20 backdrop-blur-sm text-white border-2 border-white/35 flex items-center justify-center font-extrabold text-2xl sm:text-3xl shadow-lg shrink-0 keep-white">${escapeHtml(initial)}</div>`;
 
       const doneGoalsCount = goals.filter(g => g.completed).length;
-      const hasHw = !!(hw.task && hw.task.trim());
+      const portalHwList = typeof getStudentHomeworkList === 'function' ? getStudentHomeworkList(stu) : ((hw.task && hw.task.trim()) ? [{ ...hw, id: '__primary__', _isPrimary: true }] : []);
+      const extraHwItems = portalHwList.filter(item => !item._isPrimary);
+      const hwXpStats = typeof computeStudentHomeworkXp === 'function' ? computeStudentHomeworkXp(stu) : { totalXp: 0, completedCount: 0, totalCount: 0, level: 1, levelTitle: 'Rising Star' };
+      const hasHw = portalHwList.length > 0;
       const hasTest = !!assignedTest;
       const pendingTestsCount = allTests.filter(t => !t.completed).length;
-      const hwPendingCount = (hasHw && !hw.completed ? 1 : 0) + pendingTestsCount;
-      const hwTotalItems = (hasHw ? 1 : 0) + assignedLessons.length + allTests.length;
-      const totalTasksCount = goals.length + (hasHw ? 1 : 0) + (hasTest ? 1 : 0);
+      const hwPendingCount = portalHwList.filter(item => !item.completed).length + pendingTestsCount;
+      const hwTotalItems = portalHwList.length + assignedLessons.length + allTests.length;
+      const totalTasksCount = goals.length + portalHwList.length + (hasTest ? 1 : 0);
       const doneTasksCount = doneGoalsCount + (hasHw && hw.completed ? 1 : 0) + (hasTest && assignedTest.completed ? 1 : 0);
       const completionPct = totalTasksCount > 0 ? Math.round((doneTasksCount / totalTasksCount) * 100) : 0;
       const nextSession = upcomingSessions[0] || null;
@@ -10646,26 +10712,62 @@
           ` : ''}
         </div>
 
-        <!-- TAB 1 PANEL: MY HOMEWORK (Homework Task, Timer, Practice Page, Sent Lessons & Quizzes) -->
+        <!-- TAB 1 PANEL: MY HOMEWORK (XP Banner, Interactive Missions, Timer, Star Challenge, Sent Lessons & Quizzes) -->
         <div id="student-portal-panel-homework" class="${activeTab === 'homework' ? 'space-y-5 min-h-[440px] sm:min-h-[480px]' : 'hidden space-y-5 min-h-[440px] sm:min-h-[480px]'}">
-          <!-- 1. Homework Card -->
+          ${(portalHwList.length > 0 || allTests.length > 0) ? `
+            <div id="student-hw-xp-banner" class="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-indigo-950 via-slate-900 to-amber-950/60 border border-indigo-500/35 flex items-center justify-between gap-4 flex-wrap shadow-md">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-11 h-11 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-2xl shrink-0">🏆</div>
+                <div class="min-w-0">
+                  <div class="text-xs sm:text-sm font-extrabold text-white flex items-center gap-2 flex-wrap">
+                    <span>Level ${hwXpStats.level}: ${escapeHtml(hwXpStats.levelTitle)}</span>
+                    <span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/35 font-mono text-[11px]">⭐ ${hwXpStats.totalXp} XP</span>
+                  </div>
+                  <div class="text-[11px] sm:text-xs text-slate-300 mt-0.5">${hwXpStats.completedCount} of ${hwXpStats.totalCount} ${isHe ? 'משימות הושלמו' : 'homework missions completed'}</div>
+                </div>
+              </div>
+              <div class="w-full sm:w-40 h-2.5 rounded-full bg-slate-950 border border-slate-800 overflow-hidden shrink-0">
+                <div class="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-300" style="width: ${hwXpStats.totalCount > 0 ? Math.round((hwXpStats.completedCount / hwXpStats.totalCount) * 100) : 0}%"></div>
+              </div>
+            </div>
+          ` : ''}
+
+          <!-- 1. Primary Homework Card -->
           <div id="student-portal-homework-card" class="p-6 sm:p-8 rounded-3xl bg-slate-900/85 border-2 ${hw.task ? (hw.completed ? 'border-emerald-500/45' : 'border-amber-500/45') : 'border-slate-800'} space-y-4 sm:space-y-5 shadow-md">
             <div class="flex items-center justify-between gap-3 flex-wrap">
-              <h2 class="text-lg sm:text-xl font-extrabold tracking-tight text-amber-300 flex items-center gap-2.5">
+              <h2 class="text-lg sm:text-xl font-extrabold tracking-tight text-amber-300 flex items-center gap-2.5 flex-wrap">
                 <i data-lucide="clipboard-list" class="w-5 h-5 sm:w-6 sm:h-6 text-amber-400"></i>
                 <span>${isHe ? 'שיעורי בית ומשימות' : 'My Homework'}</span>
                 ${hw.assignedDate ? `<span class="text-xs sm:text-sm font-mono text-slate-400 font-semibold">(${escapeHtml(hw.assignedDate)})</span>` : ''}
+                ${(hw.task && hw.task.trim()) ? `<span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/35">+${Number(hw.xpPoints || 25) || 25} XP</span>` : ''}
               </h2>
               ${(hw.task && hw.task.trim()) ? `
-                <button type="button" id="btn-student-portal-toggle-hw" onclick="toggleStudentPortalHomework()" class="px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center gap-2 transition ${hw.completed ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-md'}">
+                <button type="button" id="btn-student-portal-toggle-hw" onclick="toggleStudentPortalHomework('__primary__')" class="px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center gap-2 transition ${hw.completed ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-md'}">
                   <i data-lucide="${hw.completed ? 'check-circle-2' : 'circle'}" class="w-4 h-4"></i>
                   <span>${hw.completed ? (isHe ? 'הושלם!' : 'Completed') : (isHe ? 'סמן כהושלם' : 'Mark Completed')}</span>
                 </button>
               ` : ''}
             </div>
             ${(hw.task && hw.task.trim())
-              ? `<p dir="auto" class="text-base sm:text-lg leading-relaxed font-medium ${hw.completed ? 'line-through text-slate-400' : 'text-slate-100'}">${escapeHtml(hw.task)}</p>`
-              : `<div class="py-10 sm:py-12 text-center space-y-2"><div class="text-3xl">🎉</div><p class="text-sm sm:text-base text-slate-400 font-medium">${isHe ? 'אין שיעורי בית כרגע — כל הכבוד!' : 'No active homework assigned right now.'}</p></div>`}
+              ? `<div dir="auto" class="text-base sm:text-lg leading-relaxed whitespace-pre-wrap break-words font-medium ${hw.completed ? 'line-through text-slate-400' : 'text-slate-100'}">${escapeHtml(typeof formatReadableMultilineText === 'function' ? formatReadableMultilineText(hw.task) : hw.task)}</div>`
+              : (extraHwItems.length === 0 ? `<div class="py-10 sm:py-12 text-center space-y-2"><div class="text-3xl">🎉</div><p class="text-sm sm:text-base text-slate-400 font-medium">${isHe ? 'אין שיעורי בית כרגע — כל הכבוד!' : 'No active homework assigned right now.'}</p></div>` : '')}
+
+            ${(hw.task && Number(hw.targetReps || 0) > 0) ? `
+              <div id="student-hw-stars-box" class="p-4 sm:p-5 rounded-2xl bg-slate-950/90 border border-amber-500/35 flex items-center justify-between gap-3 flex-wrap">
+                <div class="space-y-1.5">
+                  <div class="text-xs sm:text-sm font-bold text-amber-300 flex items-center gap-1.5">
+                    <span>⭐ ${isHe ? 'אתגר חזרות' : 'Practice Star Challenge'}</span>
+                    <span class="font-mono text-xs text-slate-300">(${Math.min(Number(hw.targetReps), Number(hw.repsDone || 0))}/${Number(hw.targetReps)})</span>
+                  </div>
+                  <div class="flex items-center gap-1.5 text-lg sm:text-xl">
+                    ${Array.from({ length: Number(hw.targetReps) }, (_, sIdx) => sIdx < Number(hw.repsDone || 0) ? '<span class="text-amber-400">★</span>' : '<span class="text-slate-600">☆</span>').join('')}
+                  </div>
+                </div>
+                <button type="button" id="btn-student-hw-add-rep" onclick="incrementStudentPortalHomeworkRep('__primary__')" class="px-4 py-2.5 rounded-2xl font-extrabold text-xs sm:text-sm transition ${Number(hw.repsDone || 0) >= Number(hw.targetReps) ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-md'}">
+                  ${Number(hw.repsDone || 0) >= Number(hw.targetReps) ? '🎉 All Stars Earned!' : '⭐ I Practiced! (+1 Star)'}
+                </button>
+              </div>
+            ` : ''}
 
             ${(hw.task && (hw.imageUrl || hw.pageText || hw.pdfUrl || hw.lessonId)) ? `
               <div id="student-hw-page-viewer-box" class="p-5 rounded-2xl bg-slate-950/90 border border-teal-500/35 space-y-3.5">
@@ -10713,6 +10815,44 @@
               </div>
             ` : ''}
           </div>
+
+          ${extraHwItems.length > 0 ? `
+            <div id="student-portal-extra-homework-list" class="space-y-4">
+              ${extraHwItems.map((ex, exIdx) => `
+                <div class="p-5 sm:p-6 rounded-3xl bg-slate-900/85 border-2 ${ex.completed ? 'border-emerald-500/45' : 'border-indigo-500/35'} space-y-3.5 shadow-md">
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-indigo-500/20 text-indigo-200 border border-indigo-400/35">Mission #${exIdx + 2}</span>
+                      ${ex.assignedDate ? `<span class="text-xs font-mono text-slate-400">(${escapeHtml(ex.assignedDate)})</span>` : ''}
+                      ${ex.timerMinutes > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-sky-500/15 text-sky-300 border border-sky-500/30">⏱ ${ex.timerMinutes}m</span>` : ''}
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-indigo-500/15 text-indigo-200 border border-indigo-500/30">+${ex.xpPoints || 25} XP</span>
+                    </div>
+                    <button type="button" onclick="toggleStudentPortalHomework('${escapeHtml(ex.id)}')" class="px-3.5 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-1.5 transition ${ex.completed ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-sm'}">
+                      <i data-lucide="${ex.completed ? 'check-circle-2' : 'circle'}" class="w-4 h-4"></i>
+                      <span>${ex.completed ? (isHe ? 'הושלם!' : 'Completed') : (isHe ? 'סמן כהושלם' : 'Mark Completed')}</span>
+                    </button>
+                  </div>
+                  <div dir="auto" class="text-sm sm:text-base leading-relaxed whitespace-pre-wrap break-words font-medium ${ex.completed ? 'line-through text-slate-400' : 'text-slate-100'}">${escapeHtml(typeof formatReadableMultilineText === 'function' ? formatReadableMultilineText(ex.task) : ex.task)}</div>
+                  ${Number(ex.targetReps || 0) > 0 ? `
+                    <div class="p-3.5 rounded-2xl bg-slate-950/90 border border-amber-500/30 flex items-center justify-between gap-2 flex-wrap">
+                      <div class="flex items-center gap-2 text-base">
+                        <span class="text-xs font-bold text-amber-300">⭐ ${Math.min(Number(ex.targetReps), Number(ex.repsDone || 0))}/${Number(ex.targetReps)}</span>
+                        <span>${Array.from({ length: Number(ex.targetReps) }, (_, sIdx) => sIdx < Number(ex.repsDone || 0) ? '<span class="text-amber-400">★</span>' : '<span class="text-slate-600">☆</span>').join('')}</span>
+                      </div>
+                      <button type="button" onclick="incrementStudentPortalHomeworkRep('${escapeHtml(ex.id)}')" class="px-3.5 py-1.5 rounded-xl font-extrabold text-xs transition ${Number(ex.repsDone || 0) >= Number(ex.targetReps) ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-amber-500 hover:bg-amber-400 text-slate-950'}">
+                        ${Number(ex.repsDone || 0) >= Number(ex.targetReps) ? '🎉 Done!' : '⭐ I Practiced! (+1)'}
+                      </button>
+                    </div>
+                  ` : ''}
+                  ${(ex.imageUrl || ex.pageText || ex.pdfUrl || ex.lessonId) ? `
+                    <div class="flex justify-end">
+                      <button type="button" onclick="openStudentPortalHomeworkItemPage('${escapeHtml(ex.id)}', '${escapeHtml(stu.name || '')}')" class="px-3.5 py-1.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 text-teal-300 border border-teal-500/35 text-xs font-bold transition">${(ex.imageUrl || ex.pageText || ex.pdfUrl) ? 'Open Practice Page' : 'Open Lesson'}</button>
+                    </div>
+                  ` : ''}
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
 
           ${assignedLessons.length > 0 ? `
             <!-- 1A. Assigned Lessons / Sub-Lessons Card -->
@@ -30066,26 +30206,304 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       return text;
     }
 
+    var drawerHomeworkBuilderTabMap = {};
+    var drawerHomeworkDraftMap = {};
+
+    function getStudentHomeworkList(student) {
+      if (!student) return [];
+      const sk = student.skills || {};
+      const list = [];
+      const primary = sk.homework || {};
+      if (primary && String(primary.task || '').trim()) {
+        list.push({
+          ...primary,
+          id: '__primary__',
+          _isPrimary: true,
+          timerMinutes: Math.max(0, Number(primary.timerMinutes || 0) || 0),
+          targetReps: Math.max(0, Number(primary.targetReps || 0) || 0),
+          repsDone: Math.max(0, Number(primary.repsDone || 0) || 0),
+          xpPoints: Math.max(10, Number(primary.xpPoints || 25) || 25)
+        });
+      }
+      if (Array.isArray(sk.homeworkItems)) {
+        sk.homeworkItems.forEach((item, idx) => {
+          if (!item || !String(item.task || '').trim()) return;
+          list.push({
+            ...item,
+            id: String(item.id || ('hw_extra_' + idx)),
+            _isPrimary: false,
+            timerMinutes: Math.max(0, Number(item.timerMinutes || 0) || 0),
+            targetReps: Math.max(0, Number(item.targetReps || 0) || 0),
+            repsDone: Math.max(0, Number(item.repsDone || 0) || 0),
+            xpPoints: Math.max(10, Number(item.xpPoints || 25) || 25)
+          });
+        });
+      }
+      return list;
+    }
+
+    function computeStudentHomeworkXp(student) {
+      const items = getStudentHomeworkList(student);
+      const sk = (student && student.skills) || {};
+      const tests = typeof getStudentAllAssignedTests === 'function' ? getStudentAllAssignedTests(sk) : [];
+      let totalXp = 0;
+      let completedCount = 0;
+      items.forEach(item => {
+        if (item.completed) {
+          completedCount += 1;
+          totalXp += (Number(item.xpPoints || 25) || 25);
+        } else if (Number(item.repsDone || 0) > 0) {
+          totalXp += (Number(item.repsDone || 0) * 5);
+        }
+      });
+      tests.forEach(t => {
+        if (t && t.completed) {
+          completedCount += 1;
+          totalXp += Math.max(15, (Number(t.score || 0) * 15));
+        }
+      });
+      const totalCount = items.length + tests.length;
+      const level = Math.floor(totalXp / 100) + 1;
+      const levelTitles = ['Rising Star', 'Steady Scholar', 'Focused Champion', 'Torah Explorer', 'Master Apprentice'];
+      const levelTitle = levelTitles[Math.min(levelTitles.length - 1, level - 1)];
+      return { totalXp, completedCount, totalCount, level, levelTitle };
+    }
+
+    function switchDrawerHomeworkBuilderTab(studentId, tab) {
+      if (!studentId) return;
+      drawerHomeworkBuilderTabMap[studentId] = (tab === 'booklet' || tab === 'quiz') ? tab : 'task';
+      renderStudentDrawer(studentId, true);
+    }
+
+    function setDrawerHomeworkDraftOption(studentId, key, val) {
+      if (!studentId) return;
+      const curInp = document.getElementById('input-drawer-quick-homework');
+      if (!drawerHomeworkDraftMap[studentId]) {
+        drawerHomeworkDraftMap[studentId] = { text: '', timerMinutes: 0, targetReps: 0, xpPoints: 25 };
+      }
+      if (curInp && curInp.value !== undefined) {
+        drawerHomeworkDraftMap[studentId].text = curInp.value;
+      }
+      drawerHomeworkDraftMap[studentId][key] = Number(val) || 0;
+      renderStudentDrawer(studentId, true);
+    }
+
+    function addStudentHomeworkItem(studentId, itemObj) {
+      const student = (APP_STATE.students || []).find(s => s.id === studentId);
+      if (!student || !itemObj) return null;
+      const task = formatReadableMultilineText(itemObj.task || '');
+      if (!task) return null;
+      ensureStudentSkills(student);
+      const todayYmd = new Date().toISOString().split('T')[0];
+      const normalizedItem = {
+        task,
+        assignedDate: String(itemObj.assignedDate || todayYmd),
+        completed: false,
+        timerMinutes: Math.max(0, Number(itemObj.timerMinutes || 0) || 0),
+        targetReps: Math.max(0, Number(itemObj.targetReps || 0) || 0),
+        repsDone: 0,
+        xpPoints: Math.max(10, Number(itemObj.xpPoints || 25) || 25)
+      };
+      if (itemObj.pdfUrl) normalizedItem.pdfUrl = String(itemObj.pdfUrl).trim();
+      if (itemObj.imageUrl) normalizedItem.imageUrl = String(itemObj.imageUrl).trim();
+      if (itemObj.pageText) normalizedItem.pageText = String(itemObj.pageText).trim();
+      if (itemObj.pageNum) normalizedItem.pageNum = Number(itemObj.pageNum) || 1;
+      if (itemObj.pageLabel) normalizedItem.pageLabel = String(itemObj.pageLabel).trim();
+      if (itemObj.courseId) normalizedItem.courseId = String(itemObj.courseId);
+      if (itemObj.lessonId) normalizedItem.lessonId = String(itemObj.lessonId);
+      if (itemObj.lessonTitle) normalizedItem.lessonTitle = String(itemObj.lessonTitle);
+
+      const primary = student.skills.homework;
+      if (!primary || !String(primary.task || '').trim()) {
+        student.skills.homework = normalizedItem;
+      } else {
+        if (!Array.isArray(student.skills.homeworkItems)) student.skills.homeworkItems = [];
+        const withId = {
+          ...normalizedItem,
+          id: 'hw_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)
+        };
+        student.skills.homeworkItems.push(withId);
+      }
+      student.skills._updatedAt = Date.now();
+      saveStudentsToStorage(true);
+      pushStudentToCloud(student);
+      if (typeof renderSidebarDailyOverview === 'function') renderSidebarDailyOverview();
+      if (APP_STATE.activeStudentDrawerId === student.id) renderStudentDrawer(student.id, true);
+      return normalizedItem;
+    }
+
     function saveInlineStudentHomework(studentId) {
       const student = (APP_STATE.students || []).find(s => s.id === studentId);
       const inp = document.getElementById('input-drawer-quick-homework');
-      const task = formatReadableMultilineText(inp ? inp.value : '');
+      const draft = drawerHomeworkDraftMap[studentId] || { text: '', timerMinutes: 0, targetReps: 0, xpPoints: 25 };
+      const rawText = (inp && inp.value !== undefined && String(inp.value).trim()) ? inp.value : draft.text;
+      const task = formatReadableMultilineText(rawText);
       if (!student || !task) {
         if (inp) inp.focus();
         return;
       }
-      ensureStudentSkills(student);
-      student.skills.homework = {
+      const saved = addStudentHomeworkItem(studentId, {
         task,
-        completed: false,
-        assignedDate: new Date().toISOString().split('T')[0]
-      };
+        timerMinutes: draft.timerMinutes || 0,
+        targetReps: draft.targetReps || 0,
+        xpPoints: draft.xpPoints || 25
+      });
+      if (!saved) return;
       if (inp) inp.value = '';
+      drawerHomeworkDraftMap[studentId] = { text: '', timerMinutes: 0, targetReps: 0, xpPoints: 25 };
+      renderStudentDrawer(student.id, true);
+      showToast(APP_STATE.lang === 'he' ? 'משימת שיעורי הבית נוספה לפורטל!' : 'Homework added to Student Portal!');
+    }
+
+    function assignHomeworkFromDrawerPicker(studentId) {
+      const selEl = document.getElementById('select-drawer-hw-booklet-item');
+      const val = selEl ? String(selEl.value || '') : '';
+      if (!val) {
+        showToast('Choose a course lesson or page first.', true);
+        return;
+      }
+      const timerSel = document.getElementById('select-drawer-hw-booklet-timer');
+      const repsSel = document.getElementById('select-drawer-hw-booklet-reps');
+      const mins = timerSel ? (parseInt(timerSel.value || '0', 10) || 0) : 0;
+      const reps = repsSel ? (parseInt(repsSel.value || '0', 10) || 0) : 0;
+
+      const [courseId, lessonId, secId, pageNumStr] = val.split('::');
+      const course = (APP_STATE.customCourses || []).find(c => c.id === courseId);
+      const lesson = course && (course.lessons || []).find(l => l.id === lessonId);
+      if (!lesson) return;
+      const lessonTitle = lesson.title_en || lesson.title_he || 'Lesson';
+
+      if (secId && pageNumStr) {
+        const pageNum = parseInt(pageNumStr, 10) || 1;
+        const data = typeof parseStructuredSectionData === 'function'
+          ? parseStructuredSectionData(lesson.sections && lesson.sections[secId], 'booklet_pages')
+          : {};
+        const pageRow = (Array.isArray(data.pages) ? data.pages : []).find(p => Number(p.pageNum) === pageNum);
+        const pLabel = (pageRow && pageRow.title) ? pageRow.title : ('Page ' + pageNum);
+        addStudentHomeworkItem(studentId, {
+          task: `${lessonTitle} · Page ${pageNum}: ${pLabel}`,
+          pdfUrl: String(data.pdfUrl || '').trim(),
+          imageUrl: String((pageRow && pageRow.imageUrl) || '').trim(),
+          pageText: String((pageRow && pageRow.pageText) || '').trim(),
+          pageNum,
+          pageLabel: pLabel,
+          courseId,
+          lessonId,
+          lessonTitle,
+          timerMinutes: mins,
+          targetReps: reps,
+          xpPoints: 40
+        });
+      } else {
+        addStudentHomeworkItem(studentId, {
+          task: `Review Lesson: ${lessonTitle}${lesson.homework_text ? '\n• ' + String(lesson.homework_text).trim() : ''}`,
+          courseId,
+          lessonId,
+          lessonTitle,
+          timerMinutes: mins,
+          targetReps: reps,
+          xpPoints: 35
+        });
+      }
+      showToast(APP_STATE.lang === 'he' ? 'חומר התרגול נשלח לתלמיד!' : 'Practice page sent to Student Portal!');
+    }
+
+    function createQuickStudentQuizFromDrawer(studentId) {
+      const student = (APP_STATE.students || []).find(s => s.id === studentId);
+      if (!student) return;
+      const titleEl = document.getElementById('input-drawer-quiz-title');
+      const qEl = document.getElementById('input-drawer-quiz-question');
+      const correctEl = document.getElementById('input-drawer-quiz-correct');
+      const wrong1El = document.getElementById('input-drawer-quiz-wrong1');
+      const wrong2El = document.getElementById('input-drawer-quiz-wrong2');
+
+      const title = (titleEl && titleEl.value ? titleEl.value.trim() : '') || 'Quick Check Quiz';
+      const q = (qEl && qEl.value ? qEl.value.trim() : '');
+      const correctAns = (correctEl && correctEl.value ? correctEl.value.trim() : '');
+      const wrong1 = (wrong1El && wrong1El.value ? wrong1El.value.trim() : '');
+      const wrong2 = (wrong2El && wrong2El.value ? wrong2El.value.trim() : '');
+
+      if (!q || !correctAns || (!wrong1 && !wrong2)) {
+        showToast('Enter a question, correct answer, and at least one other choice.', true);
+        if (qEl && !q) qEl.focus();
+        return;
+      }
+
+      const options = [correctAns];
+      if (wrong1) options.push(wrong1);
+      if (wrong2) options.push(wrong2);
+      const quizObj = {
+        id: 'quiz_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        title,
+        lessonTitle: title,
+        assignedDate: new Date().toISOString().split('T')[0],
+        completed: false,
+        score: 0,
+        total: 1,
+        answers: [],
+        questions: [{ q, options, correct: 0 }]
+      };
+
+      ensureStudentSkills(student);
+      if (!Array.isArray(student.skills.assignedTests)) student.skills.assignedTests = [];
+      student.skills.assignedTests.push(quizObj);
+      if (!student.skills.assignedTest) {
+        student.skills.assignedTest = { ...quizObj };
+      }
+      student.skills._updatedAt = Date.now();
+      saveStudentsToStorage(true);
+      pushStudentToCloud(student);
+      if (titleEl) titleEl.value = '';
+      if (qEl) qEl.value = '';
+      if (correctEl) correctEl.value = '';
+      if (wrong1El) wrong1El.value = '';
+      if (wrong2El) wrong2El.value = '';
+      renderStudentDrawer(student.id, true);
+      showToast(APP_STATE.lang === 'he' ? 'החידון נשלח לפורטל התלמיד!' : 'Fun Mini-Quiz sent to Student Portal!');
+    }
+
+    function deleteStudentHomeworkItem(studentId, itemId) {
+      const student = (APP_STATE.students || []).find(s => s.id === studentId);
+      if (!student) return;
+      ensureStudentSkills(student);
+      const extra = Array.isArray(student.skills.homeworkItems) ? student.skills.homeworkItems : [];
+      if (!itemId || itemId === '__primary__') {
+        if (extra.length > 0) {
+          const next = { ...extra[0] };
+          delete next.id;
+          delete next._isPrimary;
+          student.skills.homework = next;
+          student.skills.homeworkItems = extra.slice(1);
+        } else {
+          student.skills.homework = { task: '', assignedDate: '', completed: false };
+        }
+      } else {
+        student.skills.homeworkItems = extra.filter(h => h && String(h.id) !== String(itemId));
+      }
+      student.skills._updatedAt = Date.now();
       saveStudentsToStorage(true);
       pushStudentToCloud(student);
       renderStudentDrawer(student.id, true);
-      if (typeof renderSidebarDailyOverview === 'function') renderSidebarDailyOverview();
-      showToast(APP_STATE.lang === 'he' ? 'שיעורי בית הוקצו בהצלחה' : 'Homework assigned!');
+      showToast(APP_STATE.lang === 'he' ? 'משימת שיעורי הבית נמחקה' : 'Homework deleted');
+    }
+
+    function deleteStudentAssignedTest(studentId, testId) {
+      const student = (APP_STATE.students || []).find(s => s.id === studentId);
+      if (!student || !student.skills) return;
+      const targetId = String(testId || '');
+      if (Array.isArray(student.skills.assignedTests)) {
+        student.skills.assignedTests = student.skills.assignedTests.filter(t => t && String(t.id || '') !== targetId);
+      }
+      if (student.skills.assignedTest && (!targetId || String(student.skills.assignedTest.id || 'assigned_test_default') === targetId)) {
+        student.skills.assignedTest = (Array.isArray(student.skills.assignedTests) && student.skills.assignedTests.length > 0)
+          ? { ...student.skills.assignedTests[0] }
+          : null;
+      }
+      student.skills._updatedAt = Date.now();
+      saveStudentsToStorage(true);
+      pushStudentToCloud(student);
+      renderStudentDrawer(student.id, true);
+      showToast(APP_STATE.lang === 'he' ? 'החידון הוסר' : 'Quiz removed');
     }
 
     function renderStudentDrawer(studentId, force = false) {
@@ -30323,63 +30741,196 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           </div>
         `;
 
-        // 2. Clean Active Homework Card (Multi-line formatted display & inline composer)
-        const formattedHomeworkTask = formatReadableMultilineText(hw.task || '');
-        const homeworkBannerHtml = formattedHomeworkTask
-          ? `
-          <div class="p-4 rounded-2xl border ${hw.completed ? 'bg-emerald-950/35 border-emerald-500/35' : 'bg-amber-950/25 border-amber-500/35'} space-y-2.5">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="flex items-center gap-2">
-                <i data-lucide="clipboard-list" class="w-4 h-4 ${hw.completed ? 'text-emerald-400' : 'text-amber-400'}"></i>
-                <span class="text-xs font-bold text-white">${t.activeHomeworkTitle}</span>
-                ${hw.assignedDate ? `<span class="text-[11px] text-slate-400 font-mono">(${escapeHtml(hw.assignedDate)})</span>` : ''}
-              </div>
-              <div class="flex items-center gap-1.5">
-                <button type="button" onclick="toggleStudentHomework('${student.id}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition ${hw.completed ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30' : 'bg-amber-500 hover:bg-amber-400 text-slate-950'}">
-                  <i data-lucide="${hw.completed ? 'check' : 'circle'}" class="w-3.5 h-3.5"></i>
-                  <span>${hw.completed ? t.homeworkCompletedBadge : t.markHomeworkDone}</span>
-                </button>
-                <button type="button" onclick="clearStudentHomework('${student.id}')" title="${isHe ? 'מחק שיעורי בית' : 'Clear homework'}" class="text-slate-500 hover:text-red-400 p-1 rounded hover:bg-slate-800 transition">
-                  <i data-lucide="x" class="w-3.5 h-3.5"></i>
-                </button>
-              </div>
-            </div>
-            <div dir="auto" class="text-sm ${hw.completed ? 'line-through text-slate-400' : 'text-amber-100 font-medium'} whitespace-pre-wrap break-words leading-relaxed bg-slate-900/50 border border-slate-800/75 rounded-xl p-3">${escapeHtml(formattedHomeworkTask)}</div>
-            ${(hw.pdfUrl || hw.imageUrl || hw.pageText || hw.lessonId) ? `
-              <div class="flex items-center gap-2 flex-wrap pt-0.5">
-                ${(hw.pdfUrl || hw.imageUrl || hw.pageText) ? `
-                  <button type="button" onclick="openBookletPageViewerModal('${escapeHtml(hw.pdfUrl || '')}', ${Number(hw.pageNum) || 1}, '${escapeHtml(hw.pageLabel || hw.task || 'Practice Page')}', '${escapeHtml(student.name || '')}', '${escapeHtml(hw.imageUrl || '')}', 0, [], '${escapeHtml(hw.pageText || '')}')" class="px-2.5 py-1 rounded-lg bg-teal-500/20 hover:bg-teal-500/30 text-teal-300 border border-teal-500/35 text-[11px] font-bold transition">View Practice Page</button>
-                ` : ''}
-                <button type="button" onclick="openStudentViewPreviewModal('${student.id}')" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/35 text-[11px] font-bold transition">See in Student View</button>
-              </div>
-            ` : ''}
-          </div>
-          `
-          : `
-          <div class="p-4 rounded-2xl bg-slate-950/55 border border-slate-800/80 space-y-2.5">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-bold text-slate-200 flex items-center gap-2">
-                <i data-lucide="clipboard-list" class="w-4 h-4 text-amber-400"></i>
-                <span>${isHe ? 'הקצאת שיעורי בית' : 'Assign Homework'}</span>
+        // 2. Student Homework Workspace (Read-only Student Status + Delete Only + Interactive Builder)
+        const allHomeworkItems = getStudentHomeworkList(student);
+        const hwBuilderTab = drawerHomeworkBuilderTabMap[student.id] || 'task';
+        const hwDraft = drawerHomeworkDraftMap[student.id] || { text: '', timerMinutes: 0, targetReps: 0, xpPoints: 25 };
+
+        // Gather all booklets & lessons across activeCourses for quick 1-click Booklet / Lesson assignment
+        const hwBookletOptionsHtml = activeCourses.map(course => {
+          const cTitle = cleanCurriculumName(isHe ? (course.title_he || course.title_en) : (course.title_en || course.title_he));
+          const lessons = (course.lessons || []).filter(l => l && !l.archived);
+          return lessons.map((les, lIdx) => {
+            const lTitle = cleanCurriculumName(isHe ? (les.title_he || les.title_en) : (les.title_en || les.title_he)) || ('Lesson ' + (lIdx + 1));
+            const secs = les.sections || {};
+            const pageOpts = Object.keys(secs).map(secId => {
+              const sec = secs[secId];
+              if (!sec || sec.type !== 'booklet_pages') return '';
+              const pData = typeof parseStructuredSectionData === 'function' ? parseStructuredSectionData(sec, 'booklet_pages') : {};
+              return (Array.isArray(pData.pages) ? pData.pages : []).map(pg =>
+                `<option value="${escapeHtml(course.id)}::${escapeHtml(les.id)}::${escapeHtml(secId)}::${Number(pg.pageNum) || 1}">${escapeHtml(cTitle)} • ${escapeHtml(lTitle)} — Pg ${Number(pg.pageNum) || 1}${pg.title ? ': ' + escapeHtml(pg.title) : ''}</option>`
+              ).join('');
+            }).join('');
+            return pageOpts + `<option value="${escapeHtml(course.id)}::${escapeHtml(les.id)}">${escapeHtml(cTitle)} • ${escapeHtml(lTitle)} (Full Lesson)</option>`;
+          }).join('');
+        }).join('');
+
+        const activeHomeworkCardsHtml = allHomeworkItems.length > 0 ? `
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between text-xs px-0.5">
+              <span class="font-bold text-amber-300 flex items-center gap-1.5">
+                <i data-lucide="clipboard-list" class="w-3.5 h-3.5 text-amber-400"></i>
+                <span>${isHe ? 'משימות פעילות בפורטל התלמיד' : 'Assigned Homework'}</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800">${allHomeworkItems.length}</span>
               </span>
-              <span class="text-[11px] text-slate-400">${isHe ? 'אין שיעורי בית פעילים' : 'No active homework'}</span>
+              <span class="text-[10px] text-slate-400">${isHe ? 'התלמיד מסמן השלמה בפורטל שלו' : 'Student marks done in Portal'}</span>
             </div>
-            <textarea
-              id="input-drawer-quick-homework"
-              dir="auto"
-              rows="2"
-              oninput="if(typeof autoGrowStudioTextarea==='function'){ autoGrowStudioTextarea(this); }"
-              placeholder="${isHe ? 'כתוב כאן משימת תרגול, עמודים או הנחיות לשיעורי הבית...' : 'Type practice pages, review instructions, or multi-line homework...'}"
-              class="studio-autogrow w-full bg-slate-900/90 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400 leading-relaxed resize-none"
-            ></textarea>
-            <div class="flex justify-end">
-              <button type="button" id="btn-save-inline-homework" onclick="saveInlineStudentHomework('${student.id}')" class="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition shadow-sm flex items-center gap-1.5">
-                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                <span>${escapeHtml(assignHwLabel)}</span>
-              </button>
-            </div>
+            ${allHomeworkItems.map(item => `
+              <div class="p-3.5 rounded-2xl border ${item.completed ? 'bg-emerald-950/30 border-emerald-500/35' : 'bg-amber-950/20 border-amber-500/30'} space-y-2.5">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${item.completed ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35' : 'bg-amber-500/15 text-amber-200 border-amber-500/35'}">
+                      ${item.completed ? (isHe ? '✓ הושלם ע"י התלמיד' : '✓ Completed by Student') : (isHe ? 'ממתין לתלמיד' : 'Waiting on Student')}
+                    </span>
+                    ${item.assignedDate ? `<span class="text-[10px] text-slate-400 font-mono">(${escapeHtml(item.assignedDate)})</span>` : ''}
+                    ${item.timerMinutes > 0 ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">⏱ ${item.timerMinutes}m</span>` : ''}
+                    ${item.targetReps > 0 ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">⭐ ${item.repsDone || 0}/${item.targetReps}</span>` : ''}
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">+${item.xpPoints || 25} XP</span>
+                  </div>
+                  <button type="button" onclick="deleteStudentHomeworkItem('${student.id}', '${escapeHtml(item.id)}')" title="${isHe ? 'מחק שיעורי בית' : 'Delete homework'}" class="px-2 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/25 text-red-300 border border-red-500/25 text-[11px] font-semibold flex items-center gap-1 transition">
+                    <i data-lucide="trash-2" class="w-3 h-3"></i>
+                    <span>${isHe ? 'מחק' : 'Delete'}</span>
+                  </button>
+                </div>
+                <div dir="auto" class="text-sm ${item.completed ? 'line-through text-slate-400' : 'text-slate-100 font-medium'} whitespace-pre-wrap break-words leading-relaxed bg-slate-900/55 border border-slate-800/75 rounded-xl p-3">${escapeHtml(formatReadableMultilineText(item.task || ''))}</div>
+                ${(item.pdfUrl || item.imageUrl || item.pageText || item.lessonId) ? `
+                  <div class="flex items-center gap-2 flex-wrap pt-0.5">
+                    ${(item.pdfUrl || item.imageUrl || item.pageText) ? `
+                      <button type="button" onclick="openBookletPageViewerModal('${escapeHtml(item.pdfUrl || '')}', ${Number(item.pageNum) || 1}, '${escapeHtml(item.pageLabel || item.task || 'Practice Page')}', '${escapeHtml(student.name || '')}', '${escapeHtml(item.imageUrl || '')}', 0, [], '${escapeHtml(item.pageText || '')}')" class="px-2.5 py-1 rounded-lg bg-teal-500/20 hover:bg-teal-500/30 text-teal-300 border border-teal-500/35 text-[11px] font-bold transition">View Practice Page</button>
+                    ` : ''}
+                    <button type="button" onclick="openStudentViewPreviewModal('${student.id}')" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/35 text-[11px] font-bold transition">See in Student View</button>
+                  </div>
+                ` : ''}
+              </div>
+            `).join('')}
           </div>
-          `;
+        ` : `
+          <div class="px-4 py-3 rounded-2xl bg-slate-950/45 border border-dashed border-slate-800 text-xs text-slate-400 text-center">
+            ${isHe ? 'אין כרגע משימות פתוחות. הוסף למטה משימה, עמוד תרגול או חידון כיפי!' : 'No active homework right now. Add a mission, practice page, or mini-quiz below!'}
+          </div>
+        `;
+
+        const homeworkBuilderCardHtml = `
+          <div id="drawer-homework-builder-card" class="p-4 rounded-2xl bg-slate-950/65 border border-amber-500/25 space-y-3">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="text-xs font-bold text-white flex items-center gap-1.5">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
+                <span>${isHe ? 'בנה משימה חדשה לתלמיד' : 'Add Interactive Homework'}</span>
+              </span>
+              <div class="flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800 text-[11px] font-bold">
+                <button type="button" id="btn-hw-builder-tab-task" onclick="switchDrawerHomeworkBuilderTab('${student.id}', 'task')" class="px-2.5 py-1 rounded-lg transition ${hwBuilderTab === 'task' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-slate-300 hover:text-white'}">${isHe ? 'משימה' : '✏️ Task'}</button>
+                <button type="button" id="btn-hw-builder-tab-booklet" onclick="switchDrawerHomeworkBuilderTab('${student.id}', 'booklet')" class="px-2.5 py-1 rounded-lg transition ${hwBuilderTab === 'booklet' ? 'bg-teal-500 text-slate-950 shadow-sm' : 'text-slate-300 hover:text-white'}">${isHe ? 'חוברת/שיעור' : '📖 Page'}</button>
+                <button type="button" id="btn-hw-builder-tab-quiz" onclick="switchDrawerHomeworkBuilderTab('${student.id}', 'quiz')" class="px-2.5 py-1 rounded-lg transition ${hwBuilderTab === 'quiz' ? 'bg-indigo-500 text-white keep-white shadow-sm' : 'text-slate-300 hover:text-white'}">${isHe ? 'חידון' : '⚡ Quiz'}</button>
+              </div>
+            </div>
+
+            ${hwBuilderTab === 'task' ? `
+              <div class="space-y-3">
+                <textarea
+                  id="input-drawer-quick-homework"
+                  dir="auto"
+                  rows="2"
+                  oninput="if(typeof autoGrowStudioTextarea==='function'){ autoGrowStudioTextarea(this); }"
+                  placeholder="${isHe ? 'כתוב כאן מה התלמיד צריך לתרגל בבית (ניתן לרדת שורה)...' : 'Type what the student should practice at home (supports multiple lines)...'}"
+                  class="studio-autogrow w-full bg-slate-900/90 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400 leading-relaxed resize-none"
+                >${escapeHtml(hwDraft.text || '')}</textarea>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                  <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-800 space-y-1.5">
+                    <div class="text-slate-400 font-semibold">${isHe ? 'טיימר תרגול:' : '⏱ Practice Timer:'}</div>
+                    <div class="flex items-center gap-1 flex-wrap">
+                      ${[0, 5, 10, 15].map(m => `
+                        <button type="button" onclick="setDrawerHomeworkDraftOption('${student.id}', 'timerMinutes', ${m})" class="px-2 py-0.5 rounded-lg font-mono font-bold border transition ${(hwDraft.timerMinutes || 0) === m ? 'bg-sky-500/25 border-sky-400 text-sky-200' : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'}">${m === 0 ? 'Off' : m + 'm'}</button>
+                      `).join('')}
+                    </div>
+                  </div>
+                  <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-800 space-y-1.5">
+                    <div class="text-slate-400 font-semibold">${isHe ? 'אתגר כוכבים (חזרות):' : '⭐ Star Challenge:'}</div>
+                    <div class="flex items-center gap-1 flex-wrap">
+                      ${[0, 3, 5, 7].map(r => `
+                        <button type="button" onclick="setDrawerHomeworkDraftOption('${student.id}', 'targetReps', ${r})" class="px-2 py-0.5 rounded-lg font-mono font-bold border transition ${(hwDraft.targetReps || 0) === r ? 'bg-amber-500/25 border-amber-400 text-amber-200' : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'}">${r === 0 ? 'Off' : r + 'x'}</button>
+                      `).join('')}
+                    </div>
+                  </div>
+                  <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-800 space-y-1.5">
+                    <div class="text-slate-400 font-semibold">${isHe ? 'נקודות בונוס:' : '🏆 Reward Points:'}</div>
+                    <div class="flex items-center gap-1 flex-wrap">
+                      ${[25, 50, 100].map(xp => `
+                        <button type="button" onclick="setDrawerHomeworkDraftOption('${student.id}', 'xpPoints', ${xp})" class="px-2 py-0.5 rounded-lg font-mono font-bold border transition ${(hwDraft.xpPoints || 25) === xp ? 'bg-indigo-500/25 border-indigo-400 text-indigo-200' : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'}">+${xp}</button>
+                      `).join('')}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex justify-end">
+                  <button type="button" id="btn-save-inline-homework" onclick="saveInlineStudentHomework('${student.id}')" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition shadow-sm flex items-center gap-1.5">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                    <span>${isHe ? 'הוסף משימה לפורטל' : 'Add Homework'}</span>
+                  </button>
+                </div>
+              </div>
+            ` : (hwBuilderTab === 'booklet' ? `
+              <div class="space-y-2.5 text-xs">
+                ${hwBookletOptionsHtml ? `
+                  <div>
+                    <label class="text-[11px] text-slate-300 font-semibold block mb-1">${isHe ? 'בחר עמוד מחוברת או שיעור לשליחה:' : 'Pick a booklet page or lesson to assign:'}</label>
+                    <select id="select-drawer-hw-booklet-item" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-teal-400">
+                      ${hwBookletOptionsHtml}
+                    </select>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="text-[10px] text-slate-400 block mb-1">${isHe ? 'טיימר תרגול' : 'Practice Timer'}</label>
+                      <select id="select-drawer-hw-booklet-timer" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white">
+                        <option value="0">No Timer</option>
+                        <option value="5" selected>5 Minutes</option>
+                        <option value="10">10 Minutes</option>
+                        <option value="15">15 Minutes</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="text-[10px] text-slate-400 block mb-1">${isHe ? 'כוכבי חזרה' : 'Star Reps'}</label>
+                      <select id="select-drawer-hw-booklet-reps" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white">
+                        <option value="0">No Star Counter</option>
+                        <option value="3" selected>3x Stars</option>
+                        <option value="5">5x Stars</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="flex justify-end">
+                    <button type="button" id="btn-assign-drawer-booklet-hw" onclick="assignHomeworkFromDrawerPicker('${student.id}')" class="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-extrabold text-xs transition flex items-center gap-1.5">
+                      <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                      <span>${isHe ? 'שלח עמוד כשיעורי בית' : 'Send Page as Homework'}</span>
+                    </button>
+                  </div>
+                ` : `
+                  <p class="text-xs text-slate-400 py-2">${isHe ? 'צור קודם קורס או חוברת בלשונית הקורסים כדי לבחור עמודים כאן.' : 'Create a course or booklet in the Courses tab first to attach pages here.'}</p>
+                `}
+              </div>
+            ` : `
+              <div class="space-y-2.5 text-xs">
+                <input id="input-drawer-quiz-title" dir="auto" type="text" placeholder="${isHe ? 'כותרת החידון (לדוגמה: בדיקת קריאה מהירה)' : 'Mini-Quiz Title (e.g. Quick Nikud Challenge)'}" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-400" />
+                <input id="input-drawer-quiz-question" dir="auto" type="text" placeholder="${isHe ? 'השאלה לתלמיד...' : 'Question for the student...'}" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-400" />
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input id="input-drawer-quiz-correct" dir="auto" type="text" placeholder="${isHe ? '✓ תשובה נכונה' : '✓ Correct Answer'}" class="bg-emerald-950/30 border border-emerald-500/40 rounded-xl px-3 py-1.5 text-xs text-white placeholder-emerald-300/70 focus:outline-none focus:border-emerald-400" />
+                  <input id="input-drawer-quiz-wrong1" dir="auto" type="text" placeholder="${isHe ? '✗ תשובה שגויה 1' : '✗ Wrong Choice 1'}" class="bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-400" />
+                  <input id="input-drawer-quiz-wrong2" dir="auto" type="text" placeholder="${isHe ? '✗ תשובה שגויה 2 (אופציונלי)' : '✗ Wrong Choice 2 (opt)'}" class="bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-400" />
+                </div>
+                <div class="flex justify-end">
+                  <button type="button" id="btn-create-drawer-mini-quiz" onclick="createQuickStudentQuizFromDrawer('${student.id}')" class="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white keep-white font-extrabold text-xs transition flex items-center gap-1.5">
+                    <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+                    <span>${isHe ? 'שלח חידון לתלמיד' : 'Send Fun Mini-Quiz'}</span>
+                  </button>
+                </div>
+              </div>
+            `)}
+          </div>
+        `;
+
+        const homeworkBannerHtml = `
+          ${activeHomeworkCardsHtml}
+          ${homeworkBuilderCardHtml}
+        `;
 
         const allStudentTests = typeof getStudentAllAssignedTests === 'function' ? getStudentAllAssignedTests(sk) : [];
         const assignedTestSummaryHtml = allStudentTests.length > 0 ? `
@@ -30401,6 +30952,9 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                     </span>
                   `}
                   <button type="button" onclick="openStudentViewPreviewModal('${student.id}', '${escapeHtml(testObj.id)}')" class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/35 text-[10px] font-bold transition">See in Student View</button>
+                  <button type="button" onclick="deleteStudentAssignedTest('${student.id}', '${escapeHtml(testObj.id)}')" class="p-1 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition" title="${isHe ? 'מחק חידון' : 'Delete Quiz'}">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  </button>
                 </div>
               </div>
             `).join('')}
