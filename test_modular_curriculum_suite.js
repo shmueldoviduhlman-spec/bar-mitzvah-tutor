@@ -8139,6 +8139,87 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.students = prevStudents81;
   sandbox.APP_STATE.activeStudentDrawerId = prevDrawer81;
 
+  // =========================================================================
+  // GATE 82: Clean Student Drawer Hierarchy, Distinct Tabs & Formatted Multi-Line Blocks
+  // =========================================================================
+  console.log('\n[GATE 82] Checking top-level 2-section drawer hierarchy, decluttered header/footer & multi-line formatting...');
+  const prevStudents82 = sandbox.APP_STATE.students;
+  const prevDrawer82 = sandbox.APP_STATE.activeStudentDrawerId;
+
+  const stu82 = {
+    id: 'stu_clean_82',
+    name: 'Evi Clean Layout',
+    subject: 'Kriah Mastery',
+    portalStatus: 'trialing',
+    portalUnlocked: true,
+    parentConnectCode: 'PAR-82CLN',
+    studentAccessCode: 'C82XYZ',
+    skills: {
+      ...sandbox.getDefaultStudentSkills(),
+      lastTaught: '• Reviewed Kamatz • Practiced pages 1-2 aloud',
+      nextToTeach: '• Start Patach fluency • Drill line 3',
+      homework: { task: '• Read page 4 three times • Record voice memo', completed: false, assignedDate: '2026-12-01' }
+    },
+    schedule: [],
+    sharedNotes: [{ id: 'sn_82', text: '• Bring purple folder • Review line 2 before class', dateLabel: 'Dec 1' }],
+    notes: 'Focus on calm pacing.'
+  };
+  sandbox.APP_STATE.students = [stu82];
+  sandbox.APP_STATE.activeStudentDrawerId = stu82.id;
+  sandbox.drawerBillingExpandedMap[stu82.id] = false;
+  sandbox.switchStudentProfileTab(stu82.id, 'progress');
+  const drawerBody82 = getOrCreateElem('drawer-body-content').innerHTML;
+
+  // 1. Top-level 2-section switcher appears BEFORE the collapsed billing/lessons footer card and hides Parent Code strip in Tab 1
+  const tabsPos82 = drawerBody82.indexOf('id="student-profile-tabs-bar"');
+  const billingPos82 = drawerBody82.indexOf('id="drawer-student-billing-card"');
+  assert(
+    tabsPos82 !== -1 &&
+    billingPos82 !== -1 &&
+    tabsPos82 < billingPos82 &&
+    drawerBody82.includes('grid-cols-2') &&
+    drawerBody82.includes('keep-white') &&
+    !drawerBody82.includes('id="drawer-parent-connect-card"'),
+    'Top-level 2-section switcher appears at top of drawer before quiet billing footer and omits redundant Parent Code banner when portal is unlocked'
+  );
+
+  // 2. formatReadableMultilineText splits inline bullet strings cleanly onto separate lines & Continuity stacks vertically
+  const formatted82 = sandbox.formatReadableMultilineText('• Learned Kamatz • Practiced pages 1-2');
+  const continuityCardMatch82 = drawerBody82.match(/id="drawer-teaching-continuity-card"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/);
+  assert(
+    formatted82 === '• Learned Kamatz\n• Practiced pages 1-2' &&
+    continuityCardMatch82 &&
+    !continuityCardMatch82[0].includes('sm:grid-cols-2') &&
+    drawerBody82.includes('• Reviewed Kamatz\n• Practiced pages 1-2 aloud'),
+    'Continuity stacks Last Taught and Next to Teach vertically and splits inline bullets onto separate clean lines'
+  );
+
+  // 3. Homework & Shared Notes use whitespace-pre-wrap multi-line blocks and multi-line textareas
+  sandbox.switchStudentProfileTab(stu82.id, 'portal');
+  const portalBody82 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    portalBody82.includes('whitespace-pre-wrap') &&
+    portalBody82.includes('• Read page 4 three times\n• Record voice memo') &&
+    portalBody82.includes('<textarea') &&
+    portalBody82.includes('id="input-drawer-shared-note"') &&
+    portalBody82.includes('• Bring purple folder\n• Review line 2 before class'),
+    'Homework & Shared Notes render clean multi-line whitespace-pre-wrap blocks and Shared Notes uses a multi-line textarea'
+  );
+
+  // 4. Inline multi-line Homework composer saves formatted homework cleanly without prompt()
+  stu82.skills.homework = { task: '', completed: false, assignedDate: '' };
+  sandbox.renderStudentDrawer(stu82.id, true);
+  getOrCreateElem('input-drawer-quick-homework').value = '• Page 7 fluency • Listen to track 2';
+  sandbox.saveInlineStudentHomework(stu82.id);
+  assert(
+    stu82.skills.homework.task === '• Page 7 fluency\n• Listen to track 2' &&
+    getOrCreateElem('drawer-body-content').innerHTML.includes('• Page 7 fluency\n• Listen to track 2'),
+    'saveInlineStudentHomework saves formatted multi-line homework cleanly and updates drawer display'
+  );
+
+  sandbox.APP_STATE.students = prevStudents82;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer82;
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);
