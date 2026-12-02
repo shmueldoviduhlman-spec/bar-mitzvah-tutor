@@ -8513,6 +8513,166 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.activeStudentDrawerId = prevDrawer85;
   mockLocalStorage.setItem('tutor_lang', prevLang85 || 'en');
 
+  // Gate 86: Phase 2 Native Israeli Hebrew Tutor Workspace (Course Studio, Reader, Student Drawer, Calendar, Daily Overview, My Agent)
+  console.log('\n[Gate 86] Verifying Phase 2 Native Israeli Hebrew Tutor Workspace...');
+  const prevLang86 = sandbox.APP_STATE.lang;
+  const prevCourses86 = sandbox.APP_STATE.customCourses;
+  const prevStudents86 = sandbox.APP_STATE.students;
+  const prevSelectedCourse86 = sandbox.APP_STATE.studioSelectedCourseId;
+  const prevSelectedLesson86 = sandbox.APP_STATE.studioSelectedLessonId;
+  const prevInsideCourse86 = sandbox.APP_STATE.insideCourseId;
+  const prevActiveCourse86 = sandbox.APP_STATE.activeCourseId;
+  const prevDrawer86 = sandbox.APP_STATE.activeStudentDrawerId;
+
+  // 1. COURSE_BLOCK_CATALOG label_he & placeholder_he + getCourseBlockLabel
+  const blockKeys86 = Object.keys(sandbox.COURSE_BLOCK_CATALOG || {});
+  assert(
+    blockKeys86.length >= 20 &&
+    blockKeys86.every(k => sandbox.COURSE_BLOCK_CATALOG[k].label_he && sandbox.COURSE_BLOCK_CATALOG[k].placeholder_he),
+    'All COURSE_BLOCK_CATALOG entries have native Hebrew label_he and placeholder_he'
+  );
+  sandbox.APP_STATE.lang = 'he';
+  assert(
+    sandbox.getCourseBlockLabel('text') === 'טקסט והסבר' &&
+    sandbox.getCourseBlockLabel({ label: 'Hook', label_he: 'פתיח' }) === 'פתיח',
+    'getCourseBlockLabel returns native Hebrew label in Hebrew mode'
+  );
+
+  // 2. Course Studio, Custom Blueprint Section Card & Clean Lesson Reader in Hebrew mode
+  const crs86 = {
+    id: 'crs_he_86',
+    title_en: 'Tefillin Workshop',
+    title_he: 'סדנת תפילין',
+    isCustom: true,
+    blueprint: {
+      student_profile: 'נער בר מצווה',
+      guidelines: 'דגש על הלכה למעשה',
+      sections: [
+        { id: 'sec_1_86', type: 'text', name: 'פתיח קצר', ai_rule: 'פתח בדוגמה חיה' }
+      ]
+    },
+    lessons: [
+      {
+        id: 'les_he_86',
+        lesson_num: 1,
+        title_en: 'Putting On Shel Yad',
+        title_he: 'הנחת תפילין של יד',
+        sections: {
+          sec_1_86: { type: 'text', text: 'דוגמה מרתקת לתחילת השיעור' }
+        }
+      },
+      {
+        id: 'les_he_86_b',
+        lesson_num: 2,
+        title_en: 'Shel Rosh',
+        title_he: 'תפילין של ראש',
+        hook_en: 'סיפור פתיחה של תפילין של ראש'
+      }
+    ]
+  };
+  sandbox.APP_STATE.customCourses = [crs86];
+  sandbox.APP_STATE.studioSelectedCourseId = crs86.id;
+  sandbox.APP_STATE.studioSelectedLessonId = 'les_he_86';
+
+  const blueprintCardHtmlHe86 = sandbox.renderCustomBlueprintSectionCard(
+    crs86,
+    crs86.lessons[0],
+    crs86.blueprint.sections[0],
+    sandbox.COURSE_BLOCK_CATALOG.text,
+    1
+  );
+  assert(
+    blueprintCardHtmlHe86.includes('חלק 1') &&
+    blueprintCardHtmlHe86.includes('✓ מוכן') &&
+    blueprintCardHtmlHe86.includes('דיוק עם AI') &&
+    blueprintCardHtmlHe86.includes('החל'),
+    'renderCustomBlueprintSectionCard renders native Hebrew labels & actions in Hebrew mode'
+  );
+
+  sandbox.enterStudioEditLessonMode(crs86.id, 'les_he_86');
+  const studioHtmlHe86 = getOrCreateElem('tutor-hub-lessons-container').innerHTML;
+  assert(
+    studioHtmlHe86.includes('סיום · צפה בשיעור') &&
+    studioHtmlHe86.includes('שותף AI לבניית שיעור') &&
+    studioHtmlHe86.includes('תצוגת השיעור · חלקים חיים') &&
+    studioHtmlHe86.includes('בנה טיוטה לכל השיעור'),
+    'renderCourseStudio edit workbench renders native Hebrew labels & controls'
+  );
+
+  const readerHtmlHe86 = sandbox.renderLessonCleanReader({ ...crs86, blueprint: {} }, crs86.lessons[1], crs86.lessons);
+  assert(
+    readerHtmlHe86.includes('סדנת תפילין') &&
+    readerHtmlHe86.includes('פתיח מעורר עניין'),
+    'renderLessonCleanReader renders Hebrew course title & legacy section headers'
+  );
+
+  // 3. Student Drawer Hebrew controls (AI panel, CRM edit card, Quizzes, Enrolled Courses)
+  const stu86 = {
+    id: 'stu_he_86',
+    name: 'Yonatan Levi',
+    nameHe: 'יונתן לוי',
+    subject: 'תפילין',
+    portalStatus: 'trialing',
+    portalUnlocked: true,
+    parentConnectCode: 'PAR-86HE',
+    studentAccessCode: 'H86HEB',
+    enrolledCourses: [crs86.id],
+    completedTopics: {},
+    skills: sandbox.getDefaultStudentSkills(),
+    schedule: [],
+    sharedNotes: []
+  };
+  stu86.skills.assignedTests = [{ id: 't86', title: 'בוחן תפילין', completed: true, score: 4, total: 5, questions: [{ q: 'שאלה לדוגמה', options: ['א', 'ב'], correct: 0 }] }];
+  stu86.skills.homework = { task: 'חזרה על סדר ההנחה', pageNum: 1, pdfUrl: '/doc.pdf', completed: false };
+  sandbox.APP_STATE.students = [stu86];
+  sandbox.drawerAiOpenMap[stu86.id] = true;
+  sandbox.drawerCrmEditingMap[stu86.id] = true;
+  sandbox.openStudentDrawer(stu86.id);
+  sandbox.switchStudentProfileTab(stu86.id, 'progress');
+  sandbox.toggleStudentDrawerCourseExpand(crs86.id);
+  const drawerBodyHe86 = getOrCreateElem('drawer-body-content').innerHTML;
+  sandbox.switchStudentProfileTab(stu86.id, 'portal');
+  sandbox.switchStudentDrawerPortalSubTab(stu86.id, 'homework');
+  const drawerPortalHe86 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    drawerBodyHe86.includes('עוזר AI לפרופיל · יונתן לוי') &&
+    drawerBodyHe86.includes('קוד חיבור להורה:') &&
+    drawerBodyHe86.includes('העתק קוד להורה') &&
+    drawerBodyHe86.includes('>שלח<') &&
+    drawerPortalHe86.includes('ציון: 4/5') &&
+    drawerPortalHe86.includes('צפה בעמוד התרגול') &&
+    drawerPortalHe86.includes('צפה בתצוגת תלמיד'),
+    'Student Drawer AI Panel, CRM Card, Quizzes, Homework & Enrolled Courses render native Hebrew controls'
+  );
+
+  // 4. Calendar Toolbar, Gallery & My Agent Declarative Hebrew Attributes + Active UI Language directive
+  const htmlSrc86 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  assert(
+    htmlSrc86.includes('id="btn-top-add-course"') &&
+    htmlSrc86.includes('data-i18n-he="הוסף קורס חדש"') &&
+    htmlSrc86.includes('id="calendar-today-btn-label" data-i18n-en="Today" data-i18n-he="היום"') &&
+    htmlSrc86.includes('id="lbl-ai-view-title"') &&
+    htmlSrc86.includes('data-i18n-he="הסוכן שלי"') &&
+    htmlSrc86.includes('data-i18n-he="שיחה חדשה"') &&
+    htmlSrc86.includes('Active UI Language: ${APP_STATE.lang === \'he\''),
+    'index.html includes Hebrew data-i18n-* coverage on Gallery, Calendar & My Agent plus Active UI Language directive in Gemini system prompt'
+  );
+
+  sandbox.drawerAiOpenMap[stu86.id] = false;
+  sandbox.drawerCrmEditingMap[stu86.id] = false;
+  sandbox.toggleStudentDrawerCourseExpand(crs86.id);
+  sandbox.switchStudentProfileTab(stu86.id, 'progress');
+  sandbox.exitStudioToLessonList(crs86.id);
+  sandbox.APP_STATE.lang = prevLang86;
+  sandbox.applyLanguageDirection();
+  sandbox.APP_STATE.customCourses = prevCourses86;
+  sandbox.APP_STATE.students = prevStudents86;
+  sandbox.APP_STATE.studioSelectedCourseId = prevSelectedCourse86;
+  sandbox.APP_STATE.studioSelectedLessonId = prevSelectedLesson86;
+  sandbox.APP_STATE.insideCourseId = prevInsideCourse86;
+  sandbox.APP_STATE.activeCourseId = prevActiveCourse86;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer86;
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);
