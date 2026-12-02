@@ -4975,27 +4975,24 @@
   <!-- ============================================== -->
   <!-- DRAWER: DEDICATED STUDENT DETAIL & CHECKLIST   -->
   <!-- ============================================== -->
-  <div id="drawer-student-detail" class="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm hidden transition-opacity duration-300" onclick="closeStudentDrawer()">
-    <div class="bg-slate-900 border-t md:border border-slate-700/80 rounded-t-3xl md:rounded-3xl max-w-4xl w-full h-[90vh] sm:h-[88vh] max-h-[92vh] sm:max-h-[90vh] flex flex-col shadow-2xl relative overflow-hidden animate-slideUp" onclick="event.stopPropagation()">
+  <div id="drawer-student-detail" class="fixed inset-0 z-50 flex items-stretch md:items-center justify-center bg-slate-950 md:bg-black/65 md:backdrop-blur-sm hidden transition-opacity duration-200" onclick="closeStudentDrawer()">
+    <div class="bg-slate-900 md:border md:border-slate-700/80 md:rounded-3xl max-w-4xl w-full h-[100dvh] md:h-[92vh] md:max-h-[92vh] flex flex-col shadow-2xl relative overflow-hidden" onclick="event.stopPropagation()">
 
-      <!-- Mobile Pull Bar Handle -->
-      <div class="md:hidden pt-3 pb-1 flex justify-center">
-        <div class="w-12 h-1.5 rounded-full bg-slate-700"></div>
-      </div>
-
-      <!-- Drawer Sticky Top Bar -->
-      <div class="px-4 py-3 sm:px-6 sm:py-3.5 border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 shrink-0 bg-slate-950/90 backdrop-blur-md">
-        <div class="flex items-center gap-3 min-w-0 w-full sm:w-auto" id="drawer-header-content">
-          <!-- Populated by renderStudentDrawer -->
+      <!-- Sticky Minimal Full-Page Top Navigation Bar -->
+      <div id="drawer-top-nav-bar" class="px-4 py-2.5 sm:px-6 border-b border-slate-800/80 flex items-center justify-between gap-2 shrink-0 bg-slate-950/95 backdrop-blur-md">
+        <div class="flex items-center gap-2 min-w-0">
+          <button type="button" id="btn-drawer-nav-back" onclick="handleStudentDrawerBackAction()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-bold transition active:scale-95 shrink-0">
+            <i data-lucide="arrow-left" class="w-3.5 h-3.5 rtl:rotate-180"></i>
+            <span id="lbl-drawer-nav-back">Students</span>
+          </button>
+          <span id="drawer-subpage-title" class="text-xs sm:text-sm font-extrabold text-white truncate hidden"></span>
         </div>
 
-        <div class="flex items-center justify-end gap-1.5 shrink-0 w-full sm:w-auto pt-2 sm:pt-0 border-t border-slate-800/40 sm:border-t-0" id="drawer-header-actions">
-          <button type="button" id="btn-drawer-toggle-edit" onclick="toggleStudentDrawerCrmEdit()" class="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs rounded-xl font-semibold transition" data-i18n-title-en="Edit Student Info &amp; Guardian" data-i18n-title-he="עריכת פרטי התלמיד וההורים" title="Edit Student Info & Guardian">
-            <i data-lucide="pencil" class="w-3.5 h-3.5 text-slate-300"></i>
-            <span class="hidden sm:inline" data-i18n-en="Edit Info" data-i18n-he="עריכת פרטים">Edit Info</span>
+        <div class="flex items-center justify-end gap-1.5 shrink-0" id="drawer-header-actions">
+          <button type="button" id="btn-drawer-toggle-edit" onclick="toggleStudentDrawerCrmEdit()" class="hidden" aria-hidden="true">
+            <span data-i18n-en="Edit Info" data-i18n-he="עריכת פרטים">Edit Info</span>
           </button>
-          <button type="button" id="btn-drawer-outreach" onclick="if(APP_STATE.activeStudentDrawerId) openOutreachModal(APP_STATE.activeStudentDrawerId, 'parent')" class="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 text-xs rounded-xl font-bold transition" data-i18n-title-en="Send Update or Reminder" data-i18n-title-he="שלח עדכון או תזכורת" title="Send Update or Reminder">
-            <i data-lucide="send" class="w-3.5 h-3.5 text-emerald-400"></i>
+          <button type="button" id="btn-drawer-outreach" onclick="if(APP_STATE.activeStudentDrawerId) openOutreachModal(APP_STATE.activeStudentDrawerId, 'parent')" class="hidden" aria-hidden="true">
             <span data-i18n-en="Update" data-i18n-he="עדכון">Update</span>
           </button>
           <button type="button" id="btn-drawer-toggle-ai" onclick="toggleStudentDrawerAi()" class="flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 border border-indigo-400/35 text-xs rounded-xl font-bold transition" data-i18n-title-en="AI Profile Assistant" data-i18n-title-he="עוזר AI לפרופיל" title="AI Profile Assistant">
@@ -5005,19 +5002,18 @@
           <button type="button" onclick="switchTab('study'); closeStudentDrawer();" class="hidden" aria-hidden="true">
             <span id="drawer-btn-curriculum-label">Curriculum</span>
           </button>
-          <button type="button" id="btn-drawer-archive-student" onclick="if(APP_STATE.activeStudentDrawerId) archiveStudent(APP_STATE.activeStudentDrawerId)" class="p-1.5 text-slate-400 hover:text-amber-300 rounded-xl hover:bg-slate-800 transition active:scale-95" data-i18n-title-en="Archive Student" data-i18n-title-he="העבר לארכיון" title="Archive Student">
-            <i data-lucide="archive" class="w-4 h-4"></i>
-          </button>
-          <button type="button" id="btn-drawer-delete-student" onclick="if(APP_STATE.activeStudentDrawerId) deleteStudent(APP_STATE.activeStudentDrawerId)" class="p-1.5 text-slate-400 hover:text-red-400 rounded-xl hover:bg-slate-800 transition active:scale-95" data-i18n-title-en="Delete Student" data-i18n-title-he="מחק תלמיד" title="Delete Student">
-            <i data-lucide="trash-2" class="w-4 h-4"></i>
-          </button>
-          <button type="button" onclick="closeStudentDrawer()" class="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition active:scale-95" data-i18n-title-en="Close" data-i18n-title-he="סגור" title="Close">
+          <button type="button" onclick="closeStudentDrawer()" class="hidden md:inline-flex p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition active:scale-95" data-i18n-title-en="Close" data-i18n-title-he="סגור" title="Close">
             <i data-lucide="x" class="w-5 h-5"></i>
           </button>
         </div>
       </div>
 
-      <!-- Drawer Scrollable Body -->
+      <!-- Student Hero Overview Card (Shown on Hub Home Page Only) -->
+      <div class="px-4 py-3.5 sm:px-6 border-b border-slate-800/80 bg-slate-950/60 shrink-0 flex items-center gap-3 min-w-0" id="drawer-header-content">
+        <!-- Populated by renderStudentDrawer -->
+      </div>
+
+      <!-- Full-Page Scrollable Content Body -->
       <div id="drawer-body-content" style="scrollbar-gutter: stable;" class="p-4 sm:p-6 overflow-y-auto space-y-4 sm:space-y-5 flex-1">
         <!-- Populated by renderStudentDrawer -->
       </div>
@@ -7948,6 +7944,125 @@
       return { parsha, date, subject: parsha, gradeOrDate: date };
     }
     const getStudentSubjectAndDate = getStudentParshaAndDate;
+
+    function parseStudentIsoDate(rawStr) {
+      if (!rawStr) return null;
+      const trimmed = String(rawStr).trim();
+      if (!trimmed) return null;
+      const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (isoMatch) {
+        const y = parseInt(isoMatch[1], 10);
+        const m = parseInt(isoMatch[2], 10);
+        const d = parseInt(isoMatch[3], 10);
+        if (y >= 1900 && y <= 2200 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+          const dateObj = new Date(y, m - 1, d, 12, 0, 0);
+          if (!Number.isNaN(dateObj.getTime()) && dateObj.getFullYear() === y && dateObj.getMonth() === m - 1 && dateObj.getDate() === d) {
+            return { iso: `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`, dateObj };
+          }
+        }
+        return null;
+      }
+      // Legacy strings such as "Friday, February 26, 2027 - Adar I 19, 5787)"
+      const beforeDash = trimmed.split(/\s+-\s+/)[0].replace(/\)+$/, '').trim();
+      const candidate = beforeDash.replace(/^(?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday),?\s+/i, '').trim();
+      const parsed = new Date(candidate);
+      if (!Number.isNaN(parsed.getTime()) && parsed.getFullYear() >= 1970 && parsed.getFullYear() <= 2150) {
+        const localNoon = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate(), 12, 0, 0);
+        const iso = `${localNoon.getFullYear()}-${String(localNoon.getMonth() + 1).padStart(2, '0')}-${String(localNoon.getDate()).padStart(2, '0')}`;
+        return { iso, dateObj: localNoon };
+      }
+      return null;
+    }
+
+    function formatStudentDualDate(rawStr, lang) {
+      const activeLang = lang || (typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang) || 'en';
+      const parsed = parseStudentIsoDate(rawStr);
+      if (parsed && parsed.dateObj) {
+        let gregorian = '';
+        try {
+          gregorian = activeLang === 'he'
+            ? new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', year: 'numeric' }).format(parsed.dateObj)
+            : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(parsed.dateObj);
+        } catch (_) {
+          gregorian = parsed.iso;
+        }
+        let hebrew = '';
+        if (typeof getHebrewDateInfo === 'function') {
+          const heInfo = getHebrewDateInfo(parsed.dateObj);
+          if (heInfo && heInfo.dayHebrewNumeral && heInfo.monthName && heInfo.yearHebrewNumeral) {
+            hebrew = `${heInfo.dayHebrewNumeral} ${heInfo.monthName} ${heInfo.yearHebrewNumeral}`;
+          }
+        }
+        return {
+          iso: parsed.iso,
+          gregorian,
+          hebrew,
+          combined: hebrew ? `${gregorian} · ${hebrew}` : gregorian
+        };
+      }
+      let clean = String(rawStr || '').trim();
+      if (clean && !clean.includes('(')) {
+        clean = clean.replace(/\)+$/, '').trim();
+      }
+      return { iso: '', gregorian: clean, hebrew: '', combined: clean };
+    }
+
+    function computeStudentLessonPlan(student) {
+      if (!student || typeof student !== 'object') {
+        return { hasPlan: false, totalPlanned: 0, calculatedTotal: 0, manualTarget: 0, lessonsTaken: 0, lessonsRemaining: 0, startIso: '', endIso: '', cadenceCount: 0, cadenceUnit: 'week', source: 'none' };
+      }
+      const ledger = typeof getStudentLedgerSnapshot === 'function' ? getStudentLedgerSnapshot(student) : (student.ledger || {});
+      const lessonsTaken = Math.max(0, Number(ledger.lessonsTaught || 0));
+      const { date: legacyDate } = getStudentParshaAndDate(student);
+      const startParsed = parseStudentIsoDate(student.startDate);
+      const endParsed = parseStudentIsoDate(student.targetEndDate || legacyDate);
+      const cadenceCount = Math.max(0, Number(student.lessonsCadenceCount || 0));
+      const cadenceUnit = student.lessonsCadenceUnit === 'month' ? 'month' : 'week';
+      const manualTarget = Math.max(0, Math.trunc(Number(student.enrolledClassesTarget || 0)));
+
+      let calculatedTotal = 0;
+      if (startParsed && endParsed && cadenceCount > 0) {
+        const diffDays = Math.max(0, Math.round((endParsed.dateObj - startParsed.dateObj) / 86400000));
+        if (diffDays > 0) {
+          calculatedTotal = cadenceUnit === 'week'
+            ? Math.max(1, Math.round((diffDays / 7) * cadenceCount))
+            : Math.max(1, Math.round((diffDays / 30.4375) * cadenceCount));
+        }
+      }
+      const totalPlanned = manualTarget > 0 ? manualTarget : calculatedTotal;
+      const hasPlan = totalPlanned > 0;
+      const lessonsRemaining = hasPlan ? Math.max(0, totalPlanned - lessonsTaken) : 0;
+      return {
+        hasPlan,
+        totalPlanned,
+        calculatedTotal,
+        manualTarget,
+        lessonsTaken,
+        lessonsRemaining,
+        startIso: startParsed ? startParsed.iso : '',
+        endIso: endParsed ? endParsed.iso : '',
+        cadenceCount,
+        cadenceUnit,
+        source: manualTarget > 0 ? 'manual' : (calculatedTotal > 0 ? 'calculated' : 'none')
+      };
+    }
+
+    function getStudentEndDateMilestonesForDate(dateStr) {
+      if (!dateStr || typeof APP_STATE === 'undefined' || !Array.isArray(APP_STATE.students)) return [];
+      return APP_STATE.students.filter(s => {
+        if (!s || s.archived) return false;
+        const { date: legacyDate } = getStudentParshaAndDate(s);
+        const parsed = parseStudentIsoDate(s.targetEndDate || legacyDate);
+        return Boolean(parsed && parsed.iso === dateStr);
+      });
+    }
+
+    if (typeof window !== 'undefined') {
+      window.parseStudentIsoDate = parseStudentIsoDate;
+      window.formatStudentDualDate = formatStudentDualDate;
+      window.computeStudentLessonPlan = computeStudentLessonPlan;
+      window.getStudentEndDateMilestonesForDate = getStudentEndDateMilestonesForDate;
+    }
 
     function getDefaultStudentSkills() {
       return {
@@ -29337,6 +29452,13 @@ Specific Vision / Custom Guidance: ${guidance || 'Provide clear conceptual ancho
       const id = studentId || APP_STATE.activeStudentDrawerId;
       if (!id) return;
       drawerCrmEditingMap[id] = !drawerCrmEditingMap[id];
+      if (typeof studentProfileViewMap === 'object' && studentProfileViewMap) {
+        if (drawerCrmEditingMap[id]) {
+          studentProfileViewMap[id] = 'settings';
+        } else if (studentProfileViewMap[id] === 'settings') {
+          studentProfileViewMap[id] = 'home';
+        }
+      }
       renderStudentDrawer(id, true);
     }
 
@@ -30785,6 +30907,9 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       if (typeof isStudentPortalActive === 'function' && isStudentPortalActive()) return;
       APP_STATE.activeStudentDrawerId = studentId;
       APP_STATE.activeStudentId = studentId;
+      if (typeof studentProfileViewMap === 'object' && studentProfileViewMap) {
+        studentProfileViewMap[studentId] = 'home';
+      }
       const drawer = document.getElementById('drawer-student-detail');
       if (drawer) {
         drawer.classList.remove('hidden');
@@ -31212,6 +31337,38 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
         ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
         : (currentStatus === 'completed' ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30');
       const statusLabel = currentStatus === 'paused' ? (t.statusPaused || 'Paused') : (currentStatus === 'completed' ? (t.statusCompleted || 'Completed') : (t.statusActive || 'Active'));
+      const displayStudentName = getStudentDisplayName(student);
+      const portalTabUnlockedPre = typeof isStudentPortalTabUnlocked === 'function' ? isStudentPortalTabUnlocked(student) : true;
+      let activeView = (typeof studentProfileViewMap !== 'undefined' && studentProfileViewMap[student.id]) || 'home';
+      if (activeView === 'portal' && !portalTabUnlockedPre) activeView = 'home';
+      const lessonPlan = typeof computeStudentLessonPlan === 'function'
+        ? computeStudentLessonPlan(student)
+        : { hasPlan: false, totalPlanned: 0, calculatedTotal: 0, manualTarget: 0, lessonsTaken: Number(student.lessonsTaught || 0), lessonsRemaining: 0, startIso: '', endIso: '', cadenceCount: 0, cadenceUnit: 'week', source: 'none' };
+      const endDateInfo = typeof formatStudentDualDate === 'function'
+        ? formatStudentDualDate(student.targetEndDate || studentDate, APP_STATE.lang)
+        : { iso: '', gregorian: studentDate, hebrew: '', combined: studentDate };
+
+      // Update top navigation bar & sub-page breadcrumb
+      const navBackLabelEl = document.getElementById('lbl-drawer-nav-back');
+      if (navBackLabelEl) {
+        navBackLabelEl.textContent = activeView === 'home' ? (isHe ? 'תלמידים' : 'Students') : displayStudentName;
+      }
+      const subpageTitleEl = document.getElementById('drawer-subpage-title');
+      if (subpageTitleEl) {
+        const viewLabels = {
+          tutor: isHe ? 'אזור המורה' : 'Tutor',
+          portal: isHe ? 'אזור התלמיד' : 'Student',
+          parent: isHe ? 'הורים ותשלומים' : 'Parent & Billing',
+          settings: isHe ? 'פרופיל והגדרות' : 'Profile & Settings'
+        };
+        if (activeView !== 'home' && viewLabels[activeView]) {
+          subpageTitleEl.textContent = viewLabels[activeView];
+          subpageTitleEl.classList.remove('hidden');
+        } else {
+          subpageTitleEl.textContent = '';
+          subpageTitleEl.classList.add('hidden');
+        }
+      }
 
       // Update top sticky header button states
       const aiToggleBtn = document.getElementById('btn-drawer-toggle-ai');
@@ -31220,22 +31377,18 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           ? 'flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-500 text-white keep-white text-xs rounded-xl font-bold shadow transition'
           : 'flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 border border-indigo-400/35 text-xs rounded-xl font-bold transition';
       }
-      const editToggleBtn = document.getElementById('btn-drawer-toggle-edit');
-      if (editToggleBtn) {
-        editToggleBtn.className = drawerCrmEditingMap[student.id]
-          ? 'flex items-center gap-1.5 px-2.5 py-1.5 bg-amber-500 text-slate-950 text-xs rounded-xl font-bold shadow transition'
-          : 'flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs rounded-xl font-semibold transition';
-      }
 
-      // Render Calm Hero Header
+      // Render Clean Hero Overview Header (visible on Hub Home Page; hidden inside sub-pages for full screen focus)
       const header = document.getElementById('drawer-header-content');
       if (header) {
-        const displayStudentName = getStudentDisplayName(student);
+        if (activeView === 'home') header.classList.remove('hidden');
+        else header.classList.add('hidden');
         const avatarHtml = student.avatar
           ? `<img src="${escapeHtml(resolveAuthenticatedMediaUrl(student.avatar))}" class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-brand-500/60 shadow-sm shrink-0">`
           : `<div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-brand-600/20 text-brand-300 border border-brand-500/30 flex items-center justify-center font-extrabold text-xl shrink-0">
               ${escapeHtml((displayStudentName || 'S').charAt(0).toUpperCase())}
             </div>`;
+        const cleanShortNote = String(student.shortNote || '').trim();
 
         header.innerHTML = `
           <div class="relative group cursor-pointer shrink-0 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center" onclick="openStudentPhotoModal('${student.id}', event)" title="${t.photoUploadHint}">
@@ -31247,26 +31400,32 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
               <i data-lucide="camera" class="w-4 h-4 text-white"></i>
             </div>
           </div>
-          <div class="min-w-0 flex-1 space-y-1">
+          <div class="min-w-0 flex-1 space-y-1.5">
             <div class="flex items-center gap-2 flex-wrap">
               <h3 dir="auto" class="text-lg sm:text-xl font-extrabold text-white tracking-tight leading-snug break-words">${escapeHtml(displayStudentName)}</h3>
+              ${cleanShortNote ? `<span id="drawer-header-short-note" dir="auto" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-500/35 shrink-0">${escapeHtml(cleanShortNote)}</span>` : ''}
               ${currentStatus !== 'active' ? `<span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg border shrink-0 ${statusBadgeCls}">${escapeHtml(statusLabel)}</span>` : ''}
             </div>
-            <div class="flex items-center gap-x-2.5 gap-y-1 flex-wrap text-xs text-slate-400">
-              <span id="drawer-header-courses-badge" class="flex items-center gap-1.5 text-brand-300 font-semibold whitespace-nowrap">
+            <div class="flex items-center gap-1.5 flex-wrap text-xs">
+              <span id="drawer-header-courses-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-brand-500/10 border border-brand-500/25 text-brand-200 font-semibold">
                 <i data-lucide="book-open" class="w-3.5 h-3.5 text-brand-400 shrink-0"></i>
                 <span id="drawer-header-courses-badge-text">${activeCourses.length} ${isHe ? (activeCourses.length === 1 ? 'קורס' : 'קורסים') : (activeCourses.length === 1 ? 'Course' : 'Courses')}</span>
+                <span class="opacity-60">&middot;</span>
+                <span class="font-mono font-bold ${overallPct > 50 ? 'text-emerald-300' : 'text-white'}">${overallPct}%</span>
               </span>
-              <span class="text-slate-600">&bull;</span>
-              <span class="font-mono font-semibold ${overallPct > 50 ? 'text-emerald-300' : 'text-slate-300'}">${overallPct}%</span>
-              ${currentGradeLevel && currentGradeLevel !== 'Standard / All Levels' ? `<span class="text-slate-600">&bull;</span><span class="text-slate-300">${escapeHtml(currentGradeLevel)}</span>` : ''}
-              ${studentDate ? `
-                <span class="text-slate-600">&bull;</span>
-                <span class="flex items-center gap-1 text-slate-300 font-mono text-xs whitespace-nowrap">
-                  <i data-lucide="calendar" class="w-3 h-3 text-slate-400 shrink-0"></i>
-                  <span>${escapeHtml(studentDate)}</span>
+              ${lessonPlan.hasPlan ? `
+                <span id="drawer-header-lesson-plan-badge" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/25 text-indigo-200 font-semibold font-mono">
+                  <i data-lucide="layers" class="w-3 h-3 text-indigo-400 shrink-0"></i>
+                  <span>${isHe ? `שיעורים: ${lessonPlan.lessonsTaken}/${lessonPlan.totalPlanned} (נותרו ${lessonPlan.lessonsRemaining})` : `Classes: ${lessonPlan.lessonsTaken}/${lessonPlan.totalPlanned} (${lessonPlan.lessonsRemaining} left)`}</span>
                 </span>
               ` : ''}
+              ${endDateInfo.combined ? `
+                <span id="drawer-header-end-date-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700/80 text-slate-200 text-[11px] font-medium leading-snug break-words">
+                  <i data-lucide="calendar" class="w-3 h-3 text-slate-400 shrink-0"></i>
+                  <span dir="auto" class="break-words">${escapeHtml(endDateInfo.combined)}</span>
+                </span>
+              ` : ''}
+              ${currentGradeLevel && currentGradeLevel !== 'Standard / All Levels' ? `<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-800 text-slate-300 text-[11px]">${escapeHtml(currentGradeLevel)}</span>` : ''}
             </div>
           </div>
         `;
@@ -31348,74 +31507,159 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           student.subject || student.parsha
         );
 
-        const cardCrmGuardianHtml = isCrmEditOpen ? `
-          <div id="drawer-crm-edit-card" class="p-4 rounded-2xl bg-slate-950/80 border border-amber-500/35 space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-amber-400"></i>
-                <span>${isHe ? 'עריכת פרטי תלמיד והורים' : 'Edit Student Details & Guardian'}</span>
-              </span>
-              <button type="button" onclick="toggleStudentDrawerCrmEdit('${student.id}')" class="px-3 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold transition">
-                ${isHe ? 'סיום' : 'Done'}
-              </button>
-            </div>
+        const showSettingsCard = (activeView === 'settings') || isCrmEditOpen;
+        const cardCrmGuardianHtml = showSettingsCard ? `
+          <div id="drawer-crm-edit-card" class="space-y-4">
+            <!-- Subsection 1: Identity & Hero Display -->
+            <div class="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <i data-lucide="user-cog" class="w-3.5 h-3.5 text-amber-400"></i>
+                  <span>${isHe ? 'פרטי פרופיל וכרטיס עליון' : 'Profile & Header Info'}</span>
+                </span>
+                <button type="button" onclick="openStudentPhotoModal('${student.id}', event)" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition">
+                  <i data-lucide="camera" class="w-3 h-3 text-slate-400"></i>
+                  <span>${isHe ? 'ערוך תמונה' : 'Edit Photo'}</span>
+                </button>
+              </div>
 
-            <div class="text-xs">
-              <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'שם בעברית במצב עברית (אופציונלי)' : 'Hebrew Name in Hebrew Mode (Optional)'}</label>
-              <input type="text" dir="rtl" id="drawer-student-name-he-input" value="${escapeHtml(student.nameHe || '')}" onchange="updateStudentDrawerField('${student.id}', 'nameHe', this.value)" placeholder="${isHe ? 'לדוגמה: נועם אדלר' : 'e.g. נועם אדלר'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400" />
-            </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'שם באנגלית / שם ראשי' : 'Student Name'}</label>
+                  <input type="text" id="drawer-student-name-input" value="${escapeHtml(student.name || '')}" onchange="updateStudentDrawerField('${student.id}', 'name', this.value)" placeholder="${isHe ? 'לדוגמה: Avi Cohen' : 'e.g. Avi Cohen'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
+                </div>
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'שם בעברית במצב עברית (אופציונלי)' : 'Hebrew Name in Hebrew Mode (Optional)'}</label>
+                  <input type="text" dir="rtl" id="drawer-student-name-he-input" value="${escapeHtml(student.nameHe || '')}" onchange="updateStudentDrawerField('${student.id}', 'nameHe', this.value)" placeholder="${isHe ? 'לדוגמה: אבי כהן' : 'e.g. נועם אדלר'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
+                </div>
+              </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-              <div>
-                <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'סטטוס' : 'Status'}</label>
-                <select id="drawer-student-status-select" onchange="updateStudentDrawerField('${student.id}', 'status', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400">
-                  <option value="active" ${currentStatus === 'active' ? 'selected' : ''}>${t.statusActive || 'Active'}</option>
-                  <option value="paused" ${currentStatus === 'paused' ? 'selected' : ''}>${t.statusPaused || 'Paused'}</option>
-                  <option value="completed" ${currentStatus === 'completed' ? 'selected' : ''}>${t.statusCompleted || 'Completed'}</option>
-                </select>
-              </div>
-              <div>
-                <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${t.gradeLevelLabel || 'Academic Stage'}</label>
-                <input type="text" id="drawer-student-grade-input" value="${escapeHtml(currentGradeLevel)}" onchange="updateStudentDrawerField('${student.id}', 'gradeLevel', this.value)" placeholder="${isHe ? 'לדוגמה: כיתה ז׳' : 'e.g. Middle School (7th)'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400" />
-              </div>
-              <div>
-                <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${t.hourlyRateLabel || 'Lesson Fee / Rate'}</label>
-                <input type="text" id="drawer-student-hourly-rate-input" value="${escapeHtml(currentHourlyRate)}" onchange="updateStudentDrawerField('${student.id}', 'hourlyRate', this.value)" placeholder="${isHe ? 'לדוגמה: ₪200 לשעה' : 'e.g. $60/hr'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400" />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-              <div>
-                <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${t.guardianNameLabel || 'Guardian Name'}</label>
-                <input type="text" id="drawer-student-guardian-name-input" value="${escapeHtml(guardian.name || '')}" onchange="updateStudentDrawerGuardianField('${student.id}', 'name', this.value)" placeholder="${isHe ? 'לדוגמה: רחל כהן' : 'e.g. Rachel Cohen'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400" />
-              </div>
-              <div>
-                <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${t.guardianPhoneLabel || 'Phone / WhatsApp'}</label>
-                <input type="tel" id="drawer-student-guardian-phone-input" value="${escapeHtml(guardian.phone || '')}" onchange="updateStudentDrawerGuardianField('${student.id}', 'phone', this.value)" placeholder="e.g. +972 50-000-0000" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400" />
-              </div>
-              <div>
-                <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${t.guardianEmailLabel || 'Guardian Email'}</label>
-                <input type="email" id="drawer-student-guardian-email-input" value="${escapeHtml(guardian.email || '')}" onchange="updateStudentDrawerGuardianField('${student.id}', 'email', this.value)" placeholder="e.g. parent@example.com" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400" />
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'הערה קצרה בראש הפרופיל (אופציונלי)' : 'Short Header Note (Optional)'}</label>
+                  <input type="text" dir="auto" id="drawer-student-short-note-input" value="${escapeHtml(student.shortNote || '')}" onchange="updateStudentDrawerField('${student.id}', 'shortNote', this.value)" placeholder="${isHe ? 'לדוגמה: פרשת תשא' : 'e.g. Parshat Tisa'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
+                </div>
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'סטטוס' : 'Status'}</label>
+                  <select id="drawer-student-status-select" onchange="updateStudentDrawerField('${student.id}', 'status', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400">
+                    <option value="active" ${currentStatus === 'active' ? 'selected' : ''}>${t.statusActive || 'Active'}</option>
+                    <option value="paused" ${currentStatus === 'paused' ? 'selected' : ''}>${t.statusPaused || 'Paused'}</option>
+                    <option value="completed" ${currentStatus === 'completed' ? 'selected' : ''}>${t.statusCompleted || 'Completed'}</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${t.gradeLevelLabel || 'Academic Stage'}</label>
+                  <input type="text" id="drawer-student-grade-input" value="${escapeHtml(currentGradeLevel)}" onchange="updateStudentDrawerField('${student.id}', 'gradeLevel', this.value)" placeholder="${isHe ? 'לדוגמה: כיתה ז׳' : 'e.g. Middle School (7th)'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
+                </div>
               </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs pt-1 border-t border-slate-800/70">
+            <!-- Subsection 2: Built-In Study Timeline & Lesson Plan Calculator -->
+            <div id="drawer-lesson-plan-card" class="p-4 rounded-2xl bg-slate-950/80 border border-indigo-500/30 space-y-3">
               <div>
-                <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'טלפון / וואטסאפ של התלמיד (תזכורות)' : 'Student WhatsApp / SMS (Reminders)'}</label>
-                <input type="tel" id="drawer-student-own-phone-input" value="${escapeHtml((student.studentContact && student.studentContact.phone) || '')}" onchange="updateStudentDrawerOwnContactField('${student.id}', 'phone', this.value)" placeholder="${isHe ? 'נייד / וואטסאפ לתלמיד (אופציונלי)' : 'Optional student cell / WhatsApp'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-teal-400" />
+                <div class="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
+                  <i data-lucide="calendar-range" class="w-3.5 h-3.5 text-indigo-400"></i>
+                  <span>${isHe ? 'לו״ז לימוד ומחשבון שיעורים (אופציונלי)' : 'Study Timeline & Lesson Plan (Optional)'}</span>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-0.5">${isHe ? 'קבע תאריך התחלה, תדירות שבועית או חודשית ותאריך סיום — והמערכת תחשב כמה שיעורים יש סה״כ וכמה נותרו.' : 'Set a start date, lessons per week or month, and end date to auto-calculate total planned lessons and remaining count.'}</p>
               </div>
-              <div>
-                <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'אימייל תלמיד (אופציונלי)' : 'Student Email (Optional)'}</label>
-                <input type="email" id="drawer-student-own-email-input" value="${escapeHtml((student.studentContact && student.studentContact.email) || '')}" onchange="updateStudentDrawerOwnContactField('${student.id}', 'email', this.value)" placeholder="${isHe ? 'אימייל לתלמיד (אופציונלי)' : 'Optional student email'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-teal-400" />
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'תאריך התחלה' : 'Start Date'}</label>
+                  <input type="date" id="drawer-student-start-date-input" value="${escapeHtml(lessonPlan.startIso || '')}" onchange="updateStudentDrawerField('${student.id}', 'startDate', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-400" />
+                </div>
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'תאריך יעד / סיום (מוצג גם ביומן)' : 'End / Target Date (Shown on Calendar)'}</label>
+                  <input type="date" id="drawer-student-end-date-input" value="${escapeHtml(lessonPlan.endIso || '')}" onchange="updateStudentDrawerField('${student.id}', 'targetEndDate', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-400" />
+                  ${endDateInfo.combined ? `<div class="text-[11px] text-indigo-300 mt-1" dir="auto">${escapeHtml(endDateInfo.combined)}</div>` : ''}
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'קצב שיעורים' : 'Lessons Cadence'}</label>
+                  <div class="flex items-center gap-2">
+                    <input type="number" min="0" max="30" step="1" id="drawer-student-cadence-count" value="${lessonPlan.cadenceCount > 0 ? lessonPlan.cadenceCount : ''}" onchange="updateStudentDrawerField('${student.id}', 'lessonsCadenceCount', this.value)" placeholder="0" class="w-20 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-400" />
+                    <select id="drawer-student-cadence-unit" onchange="updateStudentDrawerField('${student.id}', 'lessonsCadenceUnit', this.value)" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-400">
+                      <option value="week" ${lessonPlan.cadenceUnit !== 'month' ? 'selected' : ''}>${isHe ? 'שיעורים בשבוע' : 'lessons per week'}</option>
+                      <option value="month" ${lessonPlan.cadenceUnit === 'month' ? 'selected' : ''}>${isHe ? 'שיעורים בחודש' : 'lessons per month'}</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'יעד שיעורים ידני (אופציונלי, במקום חישוב)' : 'Total Enrolled Classes Override (Optional)'}</label>
+                  <input type="number" min="0" step="1" id="drawer-student-enrolled-classes-input" value="${lessonPlan.manualTarget > 0 ? lessonPlan.manualTarget : ''}" onchange="updateStudentDrawerField('${student.id}', 'enrolledClassesTarget', this.value)" placeholder="${isHe ? (lessonPlan.calculatedTotal > 0 ? `אוטומטי: ${lessonPlan.calculatedTotal}` : 'למשל 50') : (lessonPlan.calculatedTotal > 0 ? `Auto: ${lessonPlan.calculatedTotal}` : 'e.g. 50')}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-400" />
+                </div>
+              </div>
+
+              ${lessonPlan.hasPlan ? `
+                <div class="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-between gap-2 flex-wrap text-xs text-indigo-100">
+                  <span class="font-bold">${isHe ? `סה״כ מתוכנן: ${lessonPlan.totalPlanned} · התקיימו: ${lessonPlan.lessonsTaken} · נותרו: ${lessonPlan.lessonsRemaining}` : `Planned: ${lessonPlan.totalPlanned} · Taken: ${lessonPlan.lessonsTaken} · Remaining: ${lessonPlan.lessonsRemaining}`}</span>
+                  <span class="text-[10px] text-indigo-300 font-semibold">${lessonPlan.source === 'manual' ? (isHe ? 'יעד ידני' : 'Manual Target') : (isHe ? 'חושב אוטומטית' : 'Auto-calculated')}</span>
+                </div>
+              ` : ''}
+            </div>
+
+            <!-- Subsection 3: Contacts & Hourly Rate Shortcut -->
+            <div class="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3 text-xs">
+              <div class="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                <i data-lucide="phone" class="w-3.5 h-3.5 text-sky-400"></i>
+                <span>${isHe ? 'פרטי קשר הורה ותלמיד' : 'Parent & Student Contact Info'}</span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${t.guardianNameLabel || 'Guardian Name'}</label>
+                  <input type="text" id="drawer-student-guardian-name-input" value="${escapeHtml(guardian.name || '')}" onchange="updateStudentDrawerGuardianField('${student.id}', 'name', this.value)" placeholder="${isHe ? 'לדוגמה: רחל כהן' : 'e.g. Rachel Cohen'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
+                </div>
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${t.guardianPhoneLabel || 'Phone / WhatsApp'}</label>
+                  <input type="tel" id="drawer-student-guardian-phone-input" value="${escapeHtml(guardian.phone || '')}" onchange="updateStudentDrawerGuardianField('${student.id}', 'phone', this.value)" placeholder="e.g. +972 50-000-0000" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
+                </div>
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${t.guardianEmailLabel || 'Guardian Email'}</label>
+                  <input type="email" id="drawer-student-guardian-email-input" value="${escapeHtml(guardian.email || '')}" onchange="updateStudentDrawerGuardianField('${student.id}', 'email', this.value)" placeholder="e.g. parent@example.com" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-slate-800/70">
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'טלפון / וואטסאפ של התלמיד' : 'Student WhatsApp / SMS'}</label>
+                  <input type="tel" id="drawer-student-own-phone-input" value="${escapeHtml((student.studentContact && student.studentContact.phone) || '')}" onchange="updateStudentDrawerOwnContactField('${student.id}', 'phone', this.value)" placeholder="${isHe ? 'אופציונלי' : 'Optional'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-teal-400" />
+                </div>
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'אימייל תלמיד' : 'Student Email'}</label>
+                  <input type="email" id="drawer-student-own-email-input" value="${escapeHtml((student.studentContact && student.studentContact.email) || '')}" onchange="updateStudentDrawerOwnContactField('${student.id}', 'email', this.value)" placeholder="${isHe ? 'אופציונלי' : 'Optional'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-teal-400" />
+                </div>
+                <div>
+                  <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${t.hourlyRateLabel || 'Lesson Fee / Rate'}</label>
+                  <input type="text" id="drawer-student-hourly-rate-input" value="${escapeHtml(currentHourlyRate)}" onchange="updateStudentDrawerField('${student.id}', 'hourlyRate', this.value)" placeholder="${isHe ? 'לדוגמה: ₪200' : 'e.g. $60/hr'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
+                </div>
+              </div>
+
+              <div class="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-[10px] uppercase font-bold text-sky-300">${isHe ? 'קוד חיבור להורה:' : 'Parent Connect Code:'}</span>
+                  <code class="px-2 py-0.5 rounded-md bg-slate-950 border border-sky-500/40 text-sky-200 font-mono font-bold tracking-wider">${escapeHtml(student.parentConnectCode || (isHe ? 'יוצר קוד...' : 'Generating...'))}</code>
+                </div>
+                <button type="button" onclick="copyParentConnectCode('${student.id}')" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35 text-[11px] font-bold transition">${isHe ? 'העתק קוד להורה' : 'Copy Parent Code'}</button>
               </div>
             </div>
 
-            <div class="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 flex-wrap text-xs">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-[10px] uppercase font-bold text-sky-300">${isHe ? 'קוד חיבור להורה:' : 'Parent Connect Code:'}</span>
-                <code class="px-2 py-0.5 rounded-md bg-slate-950 border border-sky-500/40 text-sky-200 font-mono font-bold tracking-wider">${escapeHtml(student.parentConnectCode || (isHe ? 'יוצר קוד...' : 'Generating...'))}</code>
+            <!-- Subsection 4: Archive & Delete Danger Zone -->
+            <div class="p-4 rounded-2xl bg-rose-950/15 border border-rose-500/25 flex items-center justify-between gap-3 flex-wrap">
+              <span class="text-xs font-semibold text-slate-300">${isHe ? 'ניהול תלמיד' : 'Student Actions'}</span>
+              <div class="flex items-center gap-2">
+                <button type="button" id="btn-drawer-archive-student" onclick="archiveStudent('${student.id}')" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-amber-950/60 hover:text-amber-300 text-slate-300 border border-slate-700 text-xs font-bold flex items-center gap-1.5 transition">
+                  <i data-lucide="archive" class="w-3.5 h-3.5"></i>
+                  <span>${isHe ? 'העבר לארכיון' : 'Archive Student'}</span>
+                </button>
+                <button type="button" id="btn-drawer-delete-student" onclick="deleteStudent('${student.id}')" class="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35 text-xs font-bold flex items-center gap-1.5 transition">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  <span>${isHe ? 'מחק תלמיד' : 'Delete Student'}</span>
+                </button>
               </div>
-              <button type="button" onclick="copyParentConnectCode('${student.id}')" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35 text-[11px] font-bold transition">${isHe ? 'העתק קוד להורה' : 'Copy Parent Code'}</button>
             </div>
           </div>
         ` : `
@@ -32194,47 +32438,120 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
         const nextTeachRows = typeof estimateTextareaRows === 'function' ? estimateTextareaRows(formattedNextToTeach, 3, 12) : 3;
         const fullNoteRows = typeof estimateTextareaRows === 'function' ? estimateTextareaRows(student.notes || '', 5, 22) : 5;
 
+        const balanceStr = typeof formatMoneyCents === 'function' ? formatMoneyCents(ledger.balanceOwedCents || 0) : '$0.00';
+        const activeHomeworkOpenCount = allHomeworkItems.filter(it => it && !it.completed).length;
+
         body.innerHTML = `
           ${studentAiCardHtml}
-          ${cardCrmGuardianHtml}
 
-          <!-- Prominent Top-Level 2-Section Switcher (Progress & Tutor Notes vs Student Portal) -->
-          <div id="student-profile-tabs-bar" class="grid ${portalTabUnlocked ? 'grid-cols-2' : 'grid-cols-1'} gap-2 p-1.5 rounded-2xl bg-slate-950 border border-slate-700/80 shadow-sm">
-            <button
-              type="button"
-              id="btn-student-profile-tab-progress"
-              onclick="switchStudentProfileTab('${student.id}', 'progress')"
-              class="py-2.5 px-3 rounded-xl transition flex items-center justify-center gap-2.5 border ${activeProfileTab === 'progress' ? 'bg-indigo-600 text-white keep-white border-indigo-500 shadow-md' : 'bg-slate-900 border-slate-700/80 text-slate-200 hover:border-indigo-400/60'}"
-            >
-              <span class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${activeProfileTab === 'progress' ? 'bg-white/20 text-white' : 'bg-indigo-500/15 text-indigo-400'}">
-                <i data-lucide="layers" class="w-4 h-4"></i>
-              </span>
-              <span class="text-left rtl:text-right min-w-0">
-                <span class="block text-xs sm:text-sm font-extrabold leading-tight truncate">${isHe ? 'התקדמות והערות מורה' : 'Progress & Tutor Notes'}</span>
-                <span class="block text-[10px] opacity-80 truncate">${isHe ? 'רצף • קורסים • הערות' : 'Continuity • Courses • Notes'}</span>
-              </span>
-            </button>
-            ${portalTabUnlocked ? `
+          <!-- LEVEL 1: CLEAN 4-BOX STUDENT HOME HUB -->
+          <div id="student-profile-view-home" class="${activeView === 'home' ? 'space-y-4' : 'hidden space-y-4'}">
+            <!-- Row 1: 2 Large Side-by-Side Hero Boxes (Tutor vs Student) -->
+            <div id="student-profile-tabs-bar" class="grid grid-cols-2 gap-3">
               <button
                 type="button"
-                id="btn-student-profile-tab-portal"
-                onclick="switchStudentProfileTab('${student.id}', 'portal')"
-                class="py-2.5 px-3 rounded-xl transition flex items-center justify-center gap-2.5 border ${activeProfileTab === 'portal' ? 'bg-teal-600 text-white keep-white border-teal-500 shadow-md' : 'bg-slate-900 border-slate-700/80 text-slate-200 hover:border-teal-400/60'}"
+                id="btn-student-profile-tab-progress"
+                onclick="openStudentProfileView('${student.id}', 'tutor')"
+                class="group p-4 rounded-2xl border border-indigo-500/35 bg-gradient-to-br from-indigo-950/70 via-slate-900 to-slate-950 hover:border-indigo-400/70 transition text-left rtl:text-right flex flex-col justify-between gap-3 shadow-sm active:scale-[0.99]"
               >
-                <span class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${activeProfileTab === 'portal' ? 'bg-white/20 text-white' : 'bg-teal-500/15 text-teal-400'}">
-                  <i data-lucide="share-2" class="w-4 h-4"></i>
-                </span>
-                <span class="text-left rtl:text-right min-w-0">
-                  <span class="block text-xs sm:text-sm font-extrabold leading-tight truncate">${isHe ? 'אזור התלמיד' : 'Student Portal'}</span>
-                  <span class="block text-[10px] opacity-80 truncate">${isHe ? 'שיעורי בית • יעדים • משותף' : 'Homework • Goals • Shared'}</span>
-                </span>
+                <div class="flex items-center justify-between gap-2 w-full">
+                  <span class="w-10 h-10 rounded-xl bg-indigo-500 text-white keep-white flex items-center justify-center shadow-sm shrink-0">
+                    <i data-lucide="layers" class="w-5 h-5"></i>
+                  </span>
+                  <span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-200 border border-indigo-400/30">${activeCourses.length} &middot; ${overallPct}%</span>
+                </div>
+                <div class="space-y-0.5">
+                  <div class="text-sm sm:text-base font-extrabold text-white">${isHe ? 'אזור המורה' : 'Tutor'}</div>
+                  <div class="text-[11px] text-slate-400 leading-snug">${isHe ? 'רצף • קורסים • הערות מורה' : 'Continuity • Courses • Notes'}</div>
+                </div>
               </button>
-            ` : ''}
+
+              ${portalTabUnlocked ? `
+                <button
+                  type="button"
+                  id="btn-student-profile-tab-portal"
+                  onclick="openStudentProfileView('${student.id}', 'portal')"
+                  class="group p-4 rounded-2xl border border-teal-500/35 bg-gradient-to-br from-teal-950/65 via-slate-900 to-slate-950 hover:border-teal-400/70 transition text-left rtl:text-right flex flex-col justify-between gap-3 shadow-sm active:scale-[0.99]"
+                >
+                  <div class="flex items-center justify-between gap-2 w-full">
+                    <span class="w-10 h-10 rounded-xl bg-teal-500 text-white keep-white flex items-center justify-center shadow-sm shrink-0">
+                      <i data-lucide="share-2" class="w-5 h-5"></i>
+                    </span>
+                    <span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-200 border border-teal-400/30">${activeHomeworkOpenCount} ${isHe ? 'משימות' : 'HW'}</span>
+                  </div>
+                  <div class="space-y-0.5">
+                    <div class="text-sm sm:text-base font-extrabold text-white">${isHe ? 'אזור התלמיד' : 'Student'}</div>
+                    <div class="text-[11px] text-slate-400 leading-snug">${isHe ? 'שיעורי בית • יעדים • משותף' : 'Homework • Goals • Shared'}</div>
+                  </div>
+                </button>
+              ` : `
+                <button
+                  type="button"
+                  id="btn-student-hub-connect-portal"
+                  onclick="openPortalActivationModal('${student.id}')"
+                  class="group p-4 rounded-2xl border border-slate-700/80 bg-slate-950/75 hover:border-teal-500/45 transition text-left rtl:text-right flex flex-col justify-between gap-3 shadow-sm active:scale-[0.99]"
+                >
+                  <div class="flex items-center justify-between gap-2 w-full">
+                    <span class="w-10 h-10 rounded-xl bg-slate-800 text-slate-300 border border-slate-700 flex items-center justify-center shrink-0">
+                      <i data-lucide="lock" class="w-4 h-4"></i>
+                    </span>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">${isHe ? 'חבר הורה לפתיחה' : 'Unlock Portal'}</span>
+                  </div>
+                  <div class="space-y-0.5">
+                    <div class="text-sm sm:text-base font-extrabold text-white">${isHe ? 'אזור התלמיד' : 'Student'}</div>
+                    <div class="text-[11px] text-slate-400 leading-snug">${isHe ? 'שיעורי בית • יעדים • משותף' : 'Homework • Goals • Shared'}</div>
+                  </div>
+                </button>
+              `}
+            </div>
+
+            <!-- Row 2: Dedicated Parent & Billing Full-Width Box -->
+            <button
+              type="button"
+              id="btn-student-hub-parent"
+              onclick="openStudentProfileView('${student.id}', 'parent')"
+              class="w-full p-4 rounded-2xl border border-sky-500/30 bg-slate-950/75 hover:border-sky-400/60 transition flex items-center justify-between gap-3 text-left rtl:text-right active:scale-[0.99]"
+            >
+              <div class="flex items-center gap-3.5 min-w-0">
+                <span class="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-300 flex items-center justify-center shrink-0">
+                  <i data-lucide="wallet" class="w-5 h-5"></i>
+                </span>
+                <div class="min-w-0 space-y-0.5">
+                  <div class="text-sm sm:text-base font-extrabold text-white">${isHe ? 'הורים ותשלומים' : 'Parent & Billing'}</div>
+                  <div class="text-xs text-slate-400 flex items-center gap-2 flex-wrap">
+                    <span class="font-mono">${isHe ? `שיעורים: ${ledger.lessonsTaught || 0}` : `Lessons: ${ledger.lessonsTaught || 0}`}</span>
+                    <span>&middot;</span>
+                    <span class="font-mono font-bold ${(ledger.balanceOwedCents || 0) > 0 ? 'text-amber-300' : 'text-emerald-300'}">${isHe ? `יתרה: ${balanceStr}` : `Owed: ${balanceStr}`}</span>
+                    <span>&middot;</span>
+                    <span class="truncate">${escapeHtml(portalBadgeLabel)}</span>
+                  </div>
+                </div>
+              </div>
+              <i data-lucide="chevron-right" class="w-5 h-5 text-slate-500 shrink-0 rtl:rotate-180"></i>
+            </button>
+
+            <!-- Row 3: Dedicated Profile & Settings Full-Width Box -->
+            <button
+              type="button"
+              id="btn-student-hub-settings"
+              onclick="openStudentProfileView('${student.id}', 'settings')"
+              class="w-full p-4 rounded-2xl border border-slate-800 bg-slate-950/65 hover:border-amber-500/45 transition flex items-center justify-between gap-3 text-left rtl:text-right active:scale-[0.99]"
+            >
+              <div class="flex items-center gap-3.5 min-w-0">
+                <span class="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center shrink-0">
+                  <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+                </span>
+                <div class="min-w-0 space-y-0.5">
+                  <div class="text-sm sm:text-base font-extrabold text-white">${isHe ? 'פרופיל והגדרות' : 'Profile & Settings'}</div>
+                  <div class="text-xs text-slate-400 truncate">${isHe ? 'שם, הערה קצרה, תאריך סיום, מחשבון שיעורים ופרטי קשר' : 'Name, short note, end date, lesson plan & contact details'}</div>
+                </div>
+              </div>
+              <i data-lucide="chevron-right" class="w-5 h-5 text-slate-500 shrink-0 rtl:rotate-180"></i>
+            </button>
           </div>
 
-          <!-- TAB 1: PROGRESS & PRIVATE TUTOR NOTES (3 Clean Sub-Sections) -->
-          <div id="student-profile-panel-progress" class="${activeProfileTab === 'progress' ? 'space-y-4' : 'hidden space-y-4'}">
-            ${parentConnectCardHtml}
+          <!-- SUB-PAGE 1: TUTOR (Continuity | Courses | Private Tutor Notes) -->
+          <div id="student-profile-panel-progress" class="${activeView === 'tutor' ? 'space-y-4' : 'hidden space-y-4'}">
             <div id="drawer-progress-subtabs-bar" class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-900/75 border border-slate-800">
               <button type="button" id="btn-drawer-progress-sub-continuity" onclick="switchStudentDrawerProgressSubTab('${student.id}', 'continuity')" class="py-2 px-2 rounded-lg text-center transition flex items-center justify-center gap-1.5 text-xs font-bold ${activeProgressSubTab === 'continuity' ? 'bg-slate-800 text-white shadow-sm border border-slate-700' : 'text-slate-400 hover:text-slate-200'}">
                 <i data-lucide="compass" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
@@ -32253,7 +32570,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
               </button>
             </div>
 
-            <!-- 1A. Teaching Continuity (Full-Width Vertically Stacked Multi-Line Cards) -->
+            <!-- 1A. Teaching Continuity -->
             <div id="drawer-progress-section-continuity" class="${activeProgressSubTab === 'continuity' ? 'space-y-4' : 'hidden space-y-4'}">
               <div id="drawer-teaching-continuity-card" class="p-4 rounded-2xl bg-slate-950/65 border border-indigo-500/25 space-y-4">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -32294,7 +32611,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
               ${(sk.assignedTest && sk.assignedTest.completed) ? assignedTestSummaryHtml : ''}
             </div>
 
-            <!-- 1C. Teacher Notes (Spacious Multi-Line Format) -->
+            <!-- 1C. Teacher Notes -->
             <div id="drawer-progress-section-notes" class="${activeProgressSubTab === 'notes' ? 'space-y-4' : 'hidden space-y-4'}">
               <div class="bg-slate-950/65 border border-slate-800/90 rounded-2xl p-4 space-y-2.5">
                 <div class="flex items-center text-xs">
@@ -32310,12 +32627,13 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                   class="studio-autogrow w-full min-h-[140px] bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500 leading-relaxed whitespace-pre-wrap resize-none"
                 >${escapeHtml(student.notes || '')}</textarea>
               </div>
+              ${cardParshaReadingHtml}
             </div>
           </div>
 
-          <!-- TAB 2: STUDENT PORTAL (Homework | Custom Student Goals | Shared Notes with Student) -->
+          <!-- SUB-PAGE 2: STUDENT PORTAL (Homework | Custom Student Goals | Shared Notes) -->
           ${portalTabUnlocked ? `
-            <div id="student-profile-panel-portal" class="${activeProfileTab === 'portal' ? 'space-y-4' : 'hidden space-y-4'}">
+            <div id="student-profile-panel-portal" class="${activeView === 'portal' ? 'space-y-4' : 'hidden space-y-4'}">
               ${portalAccessCardHtml}
 
               <div id="drawer-portal-subtabs-bar" class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-900/75 border border-slate-800">
@@ -32350,10 +32668,35 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
             </div>
           ` : ''}
 
-          <!-- Quiet Collapsible Lessons & Billing Footer Strip -->
-          ${billingLedgerCardHtml}
+          <!-- SUB-PAGE 3: PARENT & BILLING (Connect, Updates, Lesson Rate & Payments) -->
+          <div id="student-profile-panel-parent" class="${activeView === 'parent' ? 'space-y-4' : 'hidden space-y-4'}">
+            <div class="p-4 rounded-2xl bg-slate-950/75 border border-emerald-500/30 flex items-center justify-between gap-3 flex-wrap">
+              <div class="space-y-0.5">
+                <div class="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                  <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                  <span>${isHe ? 'תקשורת ועדכונים להורים' : 'Parent Updates & Communication'}</span>
+                </div>
+                <p class="text-[11px] text-slate-400">${guardian.name ? `${escapeHtml(guardian.name)}${guardian.phone ? ' · ' + escapeHtml(guardian.phone) : ''}` : (isHe ? 'שלח סיכום שיעור או תזכורת ישירות להורה' : 'Send a progress recap or reminder directly to the parent')}</p>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <button type="button" onclick="openOutreachModal('${student.id}', 'parent')" class="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 transition">
+                  <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
+                  <span>${isHe ? 'שלח עדכון להורה' : 'Send Update'}</span>
+                </button>
+                ${cleanPhone ? `<a href="https://wa.me/${cleanPhone}" target="_blank" rel="noopener" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 text-xs font-bold transition">WhatsApp</a>` : ''}
+                ${guardian.phone ? `<a href="tel:${escapeHtml(guardian.phone)}" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition">${isHe ? 'חייג' : 'Call'}</a>` : ''}
+                ${guardian.email ? `<a href="mailto:${escapeHtml(guardian.email)}" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition">${isHe ? 'אימייל' : 'Email'}</a>` : ''}
+              </div>
+            </div>
 
-          ${cardParshaReadingHtml}
+            ${parentConnectCardHtml}
+            ${billingLedgerCardHtml}
+          </div>
+
+          <!-- SUB-PAGE 4: PROFILE & SETTINGS (Identity, Timeline/Lesson Plan, Contacts, Danger Zone) -->
+          <div id="student-profile-panel-settings" class="${activeView === 'settings' ? 'space-y-4' : 'hidden space-y-4'}">
+            ${cardCrmGuardianHtml}
+          </div>
         `;
       }
 
@@ -32370,10 +32713,39 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       }
     }
 
+    var studentProfileViewMap = {};
     var studentProfileTabMap = {};
     var drawerProgressSubTabMap = {};
     var drawerPortalSubTabMap = {};
     var drawerBillingExpandedMap = {};
+
+    function openStudentProfileView(studentId, viewName) {
+      if (!studentId) return;
+      const student = (APP_STATE.students || []).find(s => s.id === studentId);
+      if (viewName === 'portal' && typeof isStudentPortalTabUnlocked === 'function' && !isStudentPortalTabUnlocked(student)) {
+        studentProfileTabMap[studentId] = 'progress';
+        if (typeof openPortalActivationModal === 'function') openPortalActivationModal(studentId);
+        renderStudentDrawer(studentId, true);
+        return;
+      }
+      const normalized = (viewName === 'tutor' || viewName === 'portal' || viewName === 'parent' || viewName === 'settings') ? viewName : 'home';
+      studentProfileViewMap[studentId] = normalized;
+      if (normalized === 'portal') studentProfileTabMap[studentId] = 'portal';
+      else if (normalized === 'tutor') studentProfileTabMap[studentId] = 'progress';
+      if (normalized === 'parent') drawerBillingExpandedMap[studentId] = true;
+      renderStudentDrawer(studentId, true);
+      const bodyEl = document.getElementById('drawer-body-content');
+      if (bodyEl) bodyEl.scrollTop = 0;
+    }
+
+    function handleStudentDrawerBackAction() {
+      const id = APP_STATE.activeStudentDrawerId;
+      if (id && studentProfileViewMap[id] && studentProfileViewMap[id] !== 'home') {
+        openStudentProfileView(id, 'home');
+        return;
+      }
+      closeStudentDrawer();
+    }
 
     function toggleStudentDrawerBillingDetails(studentId) {
       if (!studentId) return;
@@ -32390,7 +32762,13 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
         renderStudentDrawer(studentId, true);
         return;
       }
-      studentProfileTabMap[studentId] = tabName === 'portal' ? 'portal' : 'progress';
+      if (tabName === 'home' || tabName === 'parent' || tabName === 'settings') {
+        openStudentProfileView(studentId, tabName);
+        return;
+      }
+      const nextTab = tabName === 'portal' ? 'portal' : 'progress';
+      studentProfileTabMap[studentId] = nextTab;
+      studentProfileViewMap[studentId] = nextTab === 'portal' ? 'portal' : 'tutor';
       renderStudentDrawer(studentId, true);
     }
 
@@ -32409,9 +32787,15 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
     function updateStudentDrawerField(studentId, field, value) {
       const student = APP_STATE.students.find(s => s.id === studentId);
       if (!student) return;
-      student[field] = value;
+      let cleanVal = value;
+      if (field === 'lessonsCadenceCount' || field === 'enrolledClassesTarget') {
+        cleanVal = Math.max(0, Math.trunc(Number(value) || 0));
+      } else if (field === 'lessonsCadenceUnit') {
+        cleanVal = value === 'month' ? 'month' : 'week';
+      }
+      student[field] = cleanVal;
       if (field === 'hourlyRate') {
-        const cents = parseDollarsInputToCents(value);
+        const cents = parseDollarsInputToCents(cleanVal);
         student.lessonRateCents = cents;
         if (student.ledger) {
           student.ledger.lessonRateCents = cents;
@@ -32421,9 +32805,17 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       saveStudentsToStorage(true);
       pushStudentToCloud(student);
       renderStudents();
-      if (field === 'nameHe' && APP_STATE.activeStudentDrawerId === student.id) {
+      if (['name', 'nameHe', 'shortNote', 'startDate', 'targetEndDate', 'lessonsCadenceCount', 'lessonsCadenceUnit', 'enrolledClassesTarget', 'status'].includes(field) && APP_STATE.activeStudentDrawerId === student.id) {
         renderStudentDrawer(student.id, true);
       }
+      if (field === 'targetEndDate' && typeof renderCalendar === 'function') {
+        renderCalendar();
+      }
+    }
+
+    if (typeof window !== 'undefined') {
+      window.openStudentProfileView = openStudentProfileView;
+      window.handleStudentDrawerBackAction = handleStudentDrawerBackAction;
     }
 
     function updateStudentContinuityField(studentId, field, value) {
@@ -33468,6 +33860,31 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           </button>
         </div>
 
+        ${(() => {
+          const milestoneStudents = typeof getStudentEndDateMilestonesForDate === 'function' ? getStudentEndDateMilestonesForDate(dateStr) : [];
+          if (!milestoneStudents.length) return '';
+          return `
+            <div id="calendar-day-student-milestones" class="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/35 space-y-2">
+              <div class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                <i data-lucide="flag" class="w-3.5 h-3.5 text-amber-400"></i>
+                <span>${isHe ? 'תאריך יעד / סיום לימודים' : 'Student Target End Dates'}</span>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                ${milestoneStudents.map(st => {
+                  const stName = typeof getStudentDisplayName === 'function' ? getStudentDisplayName(st) : st.name;
+                  const noteLabel = String(st.shortNote || '').trim();
+                  return `
+                    <button type="button" onclick="openStudentDrawer('${st.id}')" class="px-3 py-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-900 border border-amber-500/40 text-xs font-bold text-white flex items-center gap-2 transition">
+                      <span>🎯 ${escapeHtml(stName)}</span>
+                      ${noteLabel ? `<span class="text-[11px] text-amber-300 font-semibold">(${escapeHtml(noteLabel)})</span>` : ''}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        })()}
+
         ${sessions.length === 0 ? `
           <div class="py-12 px-6 text-center rounded-3xl bg-slate-900/60 border border-dashed border-slate-800 space-y-3">
             <i data-lucide="calendar-plus" class="w-8 h-8 text-slate-500 mx-auto"></i>
@@ -34079,6 +34496,23 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       const showHebrew = !!APP_STATE.enableHebrewCalendar;
       const isShabbat = showHebrew && dayOfWeek === 6;
 
+      const milestoneStudents = typeof getStudentEndDateMilestonesForDate === 'function' ? getStudentEndDateMilestonesForDate(dateStr) : [];
+      const milestoneBadges = milestoneStudents.map(st => {
+        const stName = typeof getStudentDisplayName === 'function' ? getStudentDisplayName(st) : (st.name || '');
+        const noteTag = String(st.shortNote || '').trim();
+        return `
+          <div
+            data-student-end-milestone="${escapeHtml(st.id)}"
+            onclick="event.stopPropagation(); openStudentDrawer('${escapeHtml(st.id)}')"
+            title="${escapeHtml(stName)}${noteTag ? ' (' + escapeHtml(noteTag) + ')' : ''}"
+            class="cursor-pointer flex items-center gap-1 px-1 py-0.5 rounded border border-amber-400/50 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 transition text-[8px] sm:text-[10px] font-bold truncate"
+          >
+            <span class="shrink-0">🎯</span>
+            <span class="truncate">${escapeHtml(stName.split(' ')[0])}${noteTag ? ' · ' + escapeHtml(noteTag) : ''}</span>
+          </div>
+        `;
+      }).join('');
+
       const maxDirect = 2;
       const directSessions = sessions.slice(0, maxDirect);
       const extraCount = sessions.length - maxDirect;
@@ -34148,6 +34582,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
 
           <!-- Scheduled Session Chips Container -->
           <div class="space-y-1 my-1 overflow-hidden">
+            ${milestoneBadges}
             ${sessionBadges}
             ${extraBadge}
           </div>

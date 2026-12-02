@@ -6673,7 +6673,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   console.log('\n[Gate 69] Student Portal Spacious Neat Layout & Fixed-Size Profile/Portal Frames...');
   assert(
     indexHtml.includes('id="drawer-student-detail"') &&
-    indexHtml.includes('h-[90vh] sm:h-[88vh] max-h-[92vh] sm:max-h-[90vh]') &&
+    indexHtml.includes('h-[100dvh] md:h-[92vh] md:max-h-[92vh]') &&
     indexHtml.includes('id="drawer-body-content" style="scrollbar-gutter: stable;"') &&
     indexHtml.includes('h-[90vh] sm:h-[88vh] max-h-[94vh]') &&
     indexHtml.includes('id="view-student-portal" class="hidden w-full max-w-4xl mx-auto space-y-6"') &&
@@ -9008,6 +9008,260 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.activeCourseId = prevActive88;
   sandbox.APP_STATE.studioSelectedLessonId = prevSelLesson88;
   sandbox.APP_STATE.lang = prevLang88;
+  sandbox.applyLanguageDirection();
+
+  // --- GATE 89: Milestone M157 Full-Page 4-Box Student Profile Hub, Dual End-Date & Lesson Plan Calculator ---
+  console.log('\n--- Running Gate 89: Full-Page 4-Box Student Profile, Dual Dates, Lesson Plan & Calendar Milestones ---');
+  assert(
+    typeof sandbox.parseStudentIsoDate === 'function' &&
+    typeof sandbox.formatStudentDualDate === 'function' &&
+    typeof sandbox.computeStudentLessonPlan === 'function' &&
+    typeof sandbox.getStudentEndDateMilestonesForDate === 'function' &&
+    typeof sandbox.openStudentProfileView === 'function' &&
+    typeof sandbox.handleStudentDrawerBackAction === 'function',
+    'Gate 89 dual-date, lesson plan, milestone, and full-page student navigation helpers are defined'
+  );
+
+  // 1. parseStudentIsoDate & formatStudentDualDate (ISO + legacy string cleanup)
+  const parsedIso89 = sandbox.parseStudentIsoDate('2027-02-26');
+  const legacyDualHe89 = sandbox.formatStudentDualDate('Friday, February 26, 2027 - Adar I 19, 5787)', 'he');
+  const legacyDualEn89 = sandbox.formatStudentDualDate('Friday, February 26, 2027 - Adar I 19, 5787)', 'en');
+  assert(
+    parsedIso89 && parsedIso89.iso === '2027-02-26' &&
+    legacyDualHe89.iso === '2027-02-26' &&
+    !legacyDualHe89.combined.includes(')') &&
+    /[\u0590-\u05FF]/.test(legacyDualHe89.hebrew) &&
+    legacyDualHe89.combined.includes('2027') &&
+    legacyDualEn89.combined.includes('Feb') &&
+    /[\u0590-\u05FF]/.test(legacyDualEn89.hebrew),
+    'parseStudentIsoDate and formatStudentDualDate format Gregorian and Hebrew calendar dates cleanly without stray parentheses'
+  );
+
+  // 2. computeStudentLessonPlan: unconfigured vs weekly cadence vs monthly cadence vs manual override
+  const prevStudents89 = sandbox.APP_STATE.students;
+  const prevDrawer89 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevLang89 = sandbox.APP_STATE.lang;
+  const prevCal89 = { ...(sandbox.APP_STATE.calendar || {}) };
+
+  const unconfiguredStu89 = {
+    id: 'stu_89_none',
+    name: 'No Plan Student',
+    skills: sandbox.getDefaultStudentSkills(),
+    schedule: [],
+    ledger: { lessonsTaught: 4 }
+  };
+  const planNone89 = sandbox.computeStudentLessonPlan(unconfiguredStu89);
+  assert(planNone89.hasPlan === false && planNone89.totalPlanned === 0, 'Unconfigured student returns hasPlan=false cleanly');
+
+  const weeklyStu89 = {
+    id: 'stu_89_weekly',
+    name: 'Weekly Student',
+    startDate: '2026-09-01',
+    targetEndDate: '2026-11-10', // 70 days = 10 weeks * 2/week = 20 lessons
+    lessonsCadenceCount: 2,
+    lessonsCadenceUnit: 'week',
+    skills: sandbox.getDefaultStudentSkills(),
+    schedule: [],
+    ledger: { lessonsTaught: 5 }
+  };
+  const planWeekly89 = sandbox.computeStudentLessonPlan(weeklyStu89);
+  assert(
+    planWeekly89.hasPlan === true &&
+    planWeekly89.totalPlanned === 20 &&
+    planWeekly89.lessonsTaken === 5 &&
+    planWeekly89.lessonsRemaining === 15 &&
+    planWeekly89.source === 'calculated',
+    'computeStudentLessonPlan auto-calculates total and remaining classes from start date, end date, and weekly cadence'
+  );
+
+  const monthlyStu89 = {
+    id: 'stu_89_monthly',
+    name: 'Monthly Student',
+    startDate: '2026-01-01',
+    targetEndDate: '2026-07-02', // ~6 months * 4/month = 24 lessons
+    lessonsCadenceCount: 4,
+    lessonsCadenceUnit: 'month',
+    skills: sandbox.getDefaultStudentSkills(),
+    schedule: [],
+    ledger: { lessonsTaught: 10 }
+  };
+  const planMonthly89 = sandbox.computeStudentLessonPlan(monthlyStu89);
+  assert(
+    planMonthly89.hasPlan === true &&
+    planMonthly89.totalPlanned === 24 &&
+    planMonthly89.lessonsRemaining === 14,
+    'computeStudentLessonPlan supports monthly cadence calculation cleanly'
+  );
+
+  const manualStu89 = {
+    id: 'stu_89_manual',
+    name: 'Avi',
+    nameHe: 'אבי',
+    shortNote: 'פרשת תשא',
+    targetEndDate: '2027-02-26',
+    enrolledClassesTarget: 50,
+    portalStatus: 'trialing',
+    portalUnlocked: true,
+    parentConnectCode: 'PAR-89TEST',
+    studentAccessCode: 'AVI89K',
+    skills: sandbox.getDefaultStudentSkills(),
+    schedule: [],
+    sharedNotes: [],
+    ledger: { lessonRateCents: 6000, effectiveRateCents: 6000, lessonsTaught: 2, balanceOwedCents: 12000, openRequests: [] }
+  };
+  const planManual2 = sandbox.computeStudentLessonPlan(manualStu89);
+  manualStu89.ledger.lessonsTaught = 3;
+  const planManual3 = sandbox.computeStudentLessonPlan(manualStu89);
+  manualStu89.ledger.lessonsTaught = 2;
+  assert(
+    planManual2.totalPlanned === 50 &&
+    planManual2.lessonsTaken === 2 &&
+    planManual2.lessonsRemaining === 48 &&
+    planManual2.source === 'manual' &&
+    planManual3.lessonsTaken === 3 &&
+    planManual3.lessonsRemaining === 47,
+    'Manual enrolledClassesTarget=50 computes taken vs remaining dynamically as lessons increase'
+  );
+
+  // 3. Full-Page 4-Box Hub & Dedicated Sub-Page Navigation in Hebrew mode
+  sandbox.APP_STATE.students = [manualStu89, unconfiguredStu89];
+  sandbox.APP_STATE.lang = 'he';
+  sandbox.applyLanguageDirection();
+  sandbox.drawerCrmEditingMap[manualStu89.id] = false;
+  sandbox.openStudentDrawer(manualStu89.id);
+
+  const headerHomeEl89 = getOrCreateElem('drawer-header-content');
+  const headerHome89 = headerHomeEl89.innerHTML;
+  const bodyHome89 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    !headerHomeEl89.classList.contains('hidden') &&
+    headerHome89.includes('id="drawer-header-short-note"') &&
+    headerHome89.includes('פרשת תשא') &&
+    headerHome89.includes('id="drawer-header-lesson-plan-badge"') &&
+    headerHome89.includes('2/50') &&
+    headerHome89.includes('48') &&
+    headerHome89.includes('id="drawer-header-end-date-badge"') &&
+    !bodyHome89.includes('id="drawer-crm-edit-card"'),
+    'Student Home opens with clean hero badges (shortNote, 2/50 left, dual date) and omits Settings form inputs at rest'
+  );
+  assert(
+    sandbox.studentProfileViewMap[manualStu89.id] === 'home' &&
+    bodyHome89.includes('id="student-profile-view-home" class="space-y-4"') &&
+    bodyHome89.includes('id="btn-student-profile-tab-progress"') &&
+    bodyHome89.includes('id="btn-student-profile-tab-portal"') &&
+    bodyHome89.includes('id="btn-student-hub-parent"') &&
+    bodyHome89.includes('id="btn-student-hub-settings"') &&
+    bodyHome89.includes('אזור המורה') &&
+    bodyHome89.includes('אזור התלמיד') &&
+    bodyHome89.includes('הורים ותשלומים') &&
+    bodyHome89.includes('פרופיל והגדרות'),
+    'Student Home displays all 4 navigation boxes cleanly'
+  );
+
+  // Drill into each of the 4 dedicated full-screen sub-pages & return via handleStudentDrawerBackAction
+  sandbox.openStudentProfileView(manualStu89.id, 'tutor');
+  const tutorBody89 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    sandbox.studentProfileViewMap[manualStu89.id] === 'tutor' &&
+    getOrCreateElem('drawer-header-content').classList.contains('hidden') &&
+    tutorBody89.includes('id="student-profile-view-home" class="hidden space-y-4"') &&
+    tutorBody89.includes('id="student-profile-panel-progress" class="space-y-4"') &&
+    tutorBody89.includes('id="student-profile-panel-portal" class="hidden space-y-4"') &&
+    getOrCreateElem('lbl-drawer-nav-back').textContent === 'אבי',
+    'Tutor box opens dedicated full-screen Tutor page and hides hero header + hub'
+  );
+
+  sandbox.openStudentProfileView(manualStu89.id, 'portal');
+  const portalBody89 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    sandbox.studentProfileViewMap[manualStu89.id] === 'portal' &&
+    portalBody89.includes('id="student-profile-panel-portal" class="space-y-4"') &&
+    portalBody89.includes('id="student-profile-panel-progress" class="hidden space-y-4"'),
+    'Student box opens dedicated full-screen Student page'
+  );
+
+  sandbox.openStudentProfileView(manualStu89.id, 'parent');
+  const parentBody89 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    sandbox.studentProfileViewMap[manualStu89.id] === 'parent' &&
+    parentBody89.includes('id="student-profile-panel-parent" class="space-y-4"') &&
+    parentBody89.includes('id="student-profile-panel-portal" class="hidden space-y-4"'),
+    'Parent & Billing box opens dedicated full-screen Parent & Billing page'
+  );
+
+  sandbox.openStudentProfileView(manualStu89.id, 'settings');
+  const settingsHtml89 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    sandbox.studentProfileViewMap[manualStu89.id] === 'settings' &&
+    settingsHtml89.includes('id="student-profile-panel-settings" class="space-y-4"') &&
+    settingsHtml89.includes('id="drawer-crm-edit-card"') &&
+    settingsHtml89.includes('id="drawer-lesson-plan-card"') &&
+    settingsHtml89.includes('id="drawer-student-short-note-input"') &&
+    settingsHtml89.includes('id="drawer-student-start-date-input"') &&
+    settingsHtml89.includes('id="drawer-student-end-date-input"') &&
+    settingsHtml89.includes('id="drawer-student-cadence-count"') &&
+    settingsHtml89.includes('id="drawer-student-cadence-unit"') &&
+    settingsHtml89.includes('id="drawer-student-enrolled-classes-input"'),
+    'Settings box opens dedicated Profile & Settings page with Short Note and Lesson Plan Calculator inputs'
+  );
+
+  sandbox.handleStudentDrawerBackAction();
+  const backBody89 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    sandbox.studentProfileViewMap[manualStu89.id] === 'home' &&
+    !getOrCreateElem('drawer-header-content').classList.contains('hidden') &&
+    backBody89.includes('id="student-profile-view-home" class="space-y-4"') &&
+    backBody89.includes('id="student-profile-panel-settings" class="hidden space-y-4"'),
+    'handleStudentDrawerBackAction returns cleanly from sub-page back to Student Home Hub'
+  );
+
+  // 4. Calendar Target-Date Milestone Rendering
+  const milestones89 = sandbox.getStudentEndDateMilestonesForDate('2027-02-26');
+  sandbox.APP_STATE.calendar = { ...(sandbox.APP_STATE.calendar || {}), view: 'month', year: 2027, month: 1 };
+  sandbox.renderMonthCalendarGrid();
+  const feb2027Grid89 = getOrCreateElem('calendar-days-grid').innerHTML;
+  assert(
+    milestones89.length === 1 &&
+    milestones89[0].id === 'stu_89_manual' &&
+    feb2027Grid89.includes('data-student-end-milestone="stu_89_manual"') &&
+    feb2027Grid89.includes('פרשת תשא'),
+    'Calendar renders student target end date milestone marker cleanly on target month grid'
+  );
+
+  // 5. Backend Persistence Round-Trip (buildStudentDbFields + mapStudentRowToClient)
+  const { buildStudentDbFields } = await import('./functions/api/students/index.js');
+  const { mapStudentRowToClient } = await import('./functions/api/workspace/bootstrap.js');
+  const dbFields89 = buildStudentDbFields({
+    id: 'stu_be_89',
+    name: 'Avi Backend',
+    nameHe: 'אבי בקאנד',
+    shortNote: 'פרשת תשא',
+    startDate: '2026-09-01',
+    targetEndDate: '2027-02-26',
+    lessonsCadenceCount: 2,
+    lessonsCadenceUnit: 'week',
+    enrolledClassesTarget: 50
+  }, null, { id: 'usr_89', school_id: 'sch_89', full_name: 'Tutor', email: 't@example.com' });
+  const mapped89 = mapStudentRowToClient({
+    ...dbFields89,
+    parent_connect_code: dbFields89.parent_connect_code,
+    access_code: dbFields89.access_code
+  });
+  assert(
+    mapped89.shortNote === 'פרשת תשא' &&
+    mapped89.startDate === '2026-09-01' &&
+    mapped89.targetEndDate === '2027-02-26' &&
+    mapped89.lessonsCadenceCount === 2 &&
+    mapped89.lessonsCadenceUnit === 'week' &&
+    mapped89.enrolledClassesTarget === 50,
+    'Backend buildStudentDbFields and mapStudentRowToClient persist and hydrate all M157 optional fields'
+  );
+
+  // Restore Gate 89 state cleanly
+  sandbox.APP_STATE.students = prevStudents89;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer89;
+  sandbox.APP_STATE.lang = prevLang89;
+  sandbox.APP_STATE.calendar = prevCal89;
   sandbox.applyLanguageDirection();
 
   console.log(`\n========================================`);

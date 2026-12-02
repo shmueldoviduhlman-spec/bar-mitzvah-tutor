@@ -54,6 +54,12 @@ export function buildStudentDbFields(body, existingRow, user) {
 
   const profileObj = {
     nameHe: String((body && (body.nameHe ?? body.name_he)) ?? existingProfile.nameHe ?? '').trim(),
+    shortNote: String((body && body.shortNote) ?? existingProfile.shortNote ?? '').trim(),
+    startDate: String((body && body.startDate) ?? existingProfile.startDate ?? '').trim(),
+    targetEndDate: String((body && body.targetEndDate) ?? existingProfile.targetEndDate ?? '').trim(),
+    lessonsCadenceCount: Math.max(0, Number((body && body.lessonsCadenceCount !== undefined) ? body.lessonsCadenceCount : (existingProfile.lessonsCadenceCount || 0)) || 0),
+    lessonsCadenceUnit: ((body && body.lessonsCadenceUnit) || existingProfile.lessonsCadenceUnit) === 'month' ? 'month' : 'week',
+    enrolledClassesTarget: Math.max(0, Math.trunc(Number((body && body.enrolledClassesTarget !== undefined) ? body.enrolledClassesTarget : (existingProfile.enrolledClassesTarget || 0)) || 0)),
     subject: String((body && body.subject) ?? existingProfile.subject ?? ''),
     gradeOrDate: String((body && body.gradeOrDate) ?? existingProfile.gradeOrDate ?? ''),
     gradeLevel: String((body && body.gradeLevel) ?? existingProfile.gradeLevel ?? 'Standard / All Levels'),
