@@ -8048,6 +8048,97 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.customCourses = prevCourses80;
   sandbox.APP_STATE.activeStudentDrawerId = prevDrawer80;
 
+  // =========================================================================
+  // GATE 81: WhatsApp-Style Student Photo Viewer & Pan/Zoom Cropper
+  // =========================================================================
+  console.log('\n[GATE 81] Checking WhatsApp-style student photo viewer, clean entry points & pan/zoom bounds...');
+  const prevStudents81 = sandbox.APP_STATE.students;
+  const prevDrawer81 = sandbox.APP_STATE.activeStudentDrawerId;
+
+  // 1. HTML modal, registry placement, and clean entry points
+  const hasPhotoModal81 = indexHtml.includes('id="modal-student-photo-editor"') &&
+    indexHtml.includes('id="student-photo-crop-stage"') &&
+    indexHtml.includes('id="student-photo-crop-canvas"') &&
+    indexHtml.includes('id="student-photo-zoom-slider"');
+  const firstModalKey81 = vm.runInContext("typeof SPA_MODAL_REGISTRY !== 'undefined' && SPA_MODAL_REGISTRY[0] && SPA_MODAL_REGISTRY[0].key", sandbox);
+  assert(
+    hasPhotoModal81 &&
+    firstModalKey81 === 'photo_editor' &&
+    indexHtml.includes('onclick="openStudentPhotoModal(\'new\', event)"'),
+    'Photo viewer/cropper modal exists, is registered first in SPA_MODAL_REGISTRY, and Add Student uses openStudentPhotoModal'
+  );
+
+  // 2. Roster card has zero triggerPhotoUpload; drawer photo opens photo modal without stray header remove link
+  const stu81 = {
+    id: 'stu_photo_81',
+    name: 'Noam Photo Test',
+    parsha: 'General Studies',
+    avatar: 'data:image/jpeg;base64,/9j/4AAQ',
+    completed_topics: { _meta: {} }
+  };
+  sandbox.APP_STATE.students = [stu81];
+  sandbox.renderStudents();
+  const rosterHtml81 = getOrCreateElem('students-grid').innerHTML;
+  sandbox.renderStudentDrawer(stu81.id, true);
+  const drawerHeaderHtml81 = getOrCreateElem('drawer-header-content').innerHTML;
+  assert(
+    !rosterHtml81.includes('triggerPhotoUpload(') &&
+    drawerHeaderHtml81.includes(`openStudentPhotoModal('${stu81.id}'`) &&
+    !drawerHeaderHtml81.includes(`removeStudentPhoto('${stu81.id}'`),
+    'Student roster cards omit direct upload triggers and drawer header opens photo modal cleanly without stray remove link'
+  );
+
+  // 3. Tapping existing student photo opens viewer mode strictly inside #modal-student-photo-editor
+  sandbox.openStudentPhotoModal(stu81.id);
+  const photoModalEl81 = getOrCreateElem('modal-student-photo-editor');
+  const viewBox81 = getOrCreateElem('student-photo-view-mode');
+  const cropBox81 = getOrCreateElem('student-photo-crop-mode');
+  assert(
+    !photoModalEl81.classList.contains('hidden') &&
+    sandbox.studentPhotoEditorState.mode === 'view' &&
+    !viewBox81.classList.contains('hidden') &&
+    cropBox81.classList.contains('hidden'),
+    'Tapping an existing student photo opens #modal-student-photo-editor in view mode with adjust/change/remove controls'
+  );
+
+  // 4. Pan & zoom bounds math (800x600 at 2.0x -> dispW=640, dispH=480 inside 240 crop diameter => maxX=200, maxY=120)
+  sandbox.studentPhotoEditorState.img = { width: 800, height: 600 };
+  sandbox.setStudentPhotoCropZoom(2.0);
+  sandbox.studentPhotoEditorState.offsetX = 999;
+  sandbox.studentPhotoEditorState.offsetY = -999;
+  sandbox.clampStudentPhotoCropOffsets();
+  const maxX81 = sandbox.studentPhotoEditorState.offsetX;
+  const maxY81 = sandbox.studentPhotoEditorState.offsetY;
+  sandbox.setStudentPhotoCropZoom(10);
+  const maxZoom81 = sandbox.studentPhotoEditorState.zoom;
+  sandbox.setStudentPhotoCropZoom(0.2);
+  const minZoom81 = sandbox.studentPhotoEditorState.zoom;
+  sandbox.resetStudentPhotoCrop();
+  assert(
+    Math.abs(maxX81 - 200) < 0.01 &&
+    Math.abs(maxY81 - (-120)) < 0.01 &&
+    maxZoom81 === 3.5 &&
+    minZoom81 === 1 &&
+    sandbox.studentPhotoEditorState.zoom === 1 &&
+    sandbox.studentPhotoEditorState.offsetX === 0 &&
+    sandbox.studentPhotoEditorState.offsetY === 0,
+    'Pan & zoom cropper enforces exact circular bounds, clamps zoom [1..3.5], and resets cleanly'
+  );
+
+  // 5. Removing photo from modal works cleanly for both pending new student and existing student
+  sandbox.APP_STATE.newStudentPendingAvatar = 'data:image/jpeg;base64,abc';
+  sandbox.removeStudentPhoto('new');
+  sandbox.removeStudentPhoto(stu81.id);
+  assert(
+    sandbox.APP_STATE.newStudentPendingAvatar === '' &&
+    stu81.avatar === '' &&
+    photoModalEl81.classList.contains('hidden'),
+    'removeStudentPhoto clears both new student pending avatar and existing student avatar and closes photo modal'
+  );
+
+  sandbox.APP_STATE.students = prevStudents81;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer81;
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);

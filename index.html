@@ -4233,7 +4233,7 @@
 
         <!-- Photo Selector Preview -->
         <div class="flex justify-center mb-1">
-          <div onclick="triggerPhotoUpload('new', event)" class="cursor-pointer group flex flex-col items-center">
+          <div onclick="openStudentPhotoModal('new', event)" class="cursor-pointer group flex flex-col items-center">
             <div id="new-student-avatar-preview" class="w-16 h-16 rounded-full bg-slate-800 border-2 border-dashed border-slate-600 group-hover:border-brand-400 flex items-center justify-center text-slate-400 group-hover:text-white transition overflow-hidden shadow-inner">
               <i data-lucide="camera" class="w-6 h-6"></i>
             </div>
@@ -4988,6 +4988,85 @@
 
   <!-- Hidden Photo File Input -->
   <input type="file" id="student-photo-file-input" accept="image/*" class="hidden" onchange="handleStudentPhotoSelected(event)">
+
+  <!-- ============================================== -->
+  <!-- MODAL: STUDENT PHOTO VIEWER & CROPPER (WhatsApp-style) -->
+  <!-- ============================================== -->
+  <div id="modal-student-photo-editor" onclick="if (event.target === this) closeStudentPhotoEditorModal()" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4 hidden backdrop-blur-sm">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl relative">
+      <button type="button" onclick="closeStudentPhotoEditorModal()" class="absolute top-4 right-4 rtl:right-auto rtl:left-4 text-slate-400 hover:text-slate-200 transition" title="Close">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+
+      <div class="text-center mb-4 pr-6 rtl:pr-0 rtl:pl-6">
+        <h3 id="student-photo-editor-title" class="text-base font-extrabold text-white truncate">Profile Photo</h3>
+        <p id="student-photo-editor-subtitle" class="text-xs text-slate-400 mt-0.5 truncate"></p>
+      </div>
+
+      <!-- Mode A: Photo Viewer (Only when tapping existing photo) -->
+      <div id="student-photo-view-mode" class="space-y-4">
+        <div class="flex justify-center">
+          <div class="w-[220px] h-[220px] rounded-full overflow-hidden border-4 border-indigo-500/40 bg-slate-950 shadow-2xl flex items-center justify-center">
+            <img id="student-photo-view-img" src="" alt="Student Photo" class="w-full h-full object-cover hidden">
+            <div id="student-photo-view-empty" class="flex flex-col items-center justify-center text-slate-500 gap-2">
+              <i data-lucide="user" class="w-12 h-12"></i>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 pt-1">
+          <button type="button" id="btn-photo-adjust-crop" onclick="enterStudentPhotoCropMode()" class="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold border border-slate-700 transition">
+            <i data-lucide="crop" class="w-4 h-4 text-indigo-400"></i>
+            <span id="lbl-photo-adjust-crop">Adjust</span>
+          </button>
+          <button type="button" id="btn-photo-change" onclick="triggerPhotoUpload(studentPhotoEditorState.target, event)" class="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 text-indigo-200 text-xs font-bold border border-indigo-500/40 transition">
+            <i data-lucide="camera" class="w-4 h-4 text-indigo-300"></i>
+            <span id="lbl-photo-change">Change</span>
+          </button>
+          <button type="button" id="btn-photo-remove" onclick="removeStudentPhoto(studentPhotoEditorState.target, event)" class="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-300 text-xs font-bold border border-red-500/30 transition">
+            <i data-lucide="trash-2" class="w-4 h-4 text-red-400"></i>
+            <span id="lbl-photo-remove">Remove</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mode B: Interactive Pan & Zoom Cropper -->
+      <div id="student-photo-crop-mode" class="hidden space-y-4">
+        <div id="student-photo-crop-stage" class="relative w-[260px] h-[260px] mx-auto rounded-2xl overflow-hidden bg-slate-950 border border-slate-700 touch-none select-none cursor-grab active:cursor-grabbing shadow-inner">
+          <canvas id="student-photo-crop-canvas" width="260" height="260" class="w-full h-full block"></canvas>
+        </div>
+
+        <p id="lbl-photo-drag-zoom-hint" class="text-[11px] text-center text-slate-400">Drag to move &bull; Pinch or use slider to zoom</p>
+
+        <div class="flex items-center gap-2.5 px-1">
+          <button type="button" onclick="setStudentPhotoCropZoom(studentPhotoEditorState.zoom - 0.15)" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-center shrink-0 transition" title="Zoom Out">
+            <i data-lucide="zoom-out" class="w-4 h-4"></i>
+          </button>
+          <input id="student-photo-zoom-slider" type="range" min="1" max="3.5" step="0.01" value="1" oninput="setStudentPhotoCropZoom(this.value)" class="flex-1 accent-indigo-500 cursor-pointer h-1.5 bg-slate-800 rounded-lg">
+          <button type="button" onclick="setStudentPhotoCropZoom(studentPhotoEditorState.zoom + 0.15)" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-center shrink-0 transition" title="Zoom In">
+            <i data-lucide="zoom-in" class="w-4 h-4"></i>
+          </button>
+          <button type="button" onclick="resetStudentPhotoCrop()" class="px-2.5 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-300 shrink-0 transition">
+            Reset
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <button type="button" onclick="triggerPhotoUpload(studentPhotoEditorState.target, event)" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 transition">
+            <span id="lbl-photo-choose-different">Choose Different</span>
+          </button>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="closeStudentPhotoEditorModal()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition">
+              Cancel
+            </button>
+            <button type="button" id="btn-save-cropped-student-photo" onclick="saveCroppedStudentPhoto()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold shadow-lg shadow-indigo-600/25 transition">
+              Save Photo
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
   <!-- Hidden Parsha Audio File Input -->
   <input type="file" id="parsha-audio-file-input" accept="audio/*" class="hidden" onchange="handleParshaAudioSelected(event)">
   <!-- Hidden Dvar Torah File Input -->
@@ -7210,7 +7289,13 @@
         changePhoto: "Change Photo",
         removePhoto: "Remove Photo",
         uploadPhoto: "Upload Photo",
-        photoUploadHint: "Tap to upload or change student photo",
+        photoUploadHint: "Tap photo to view or edit",
+        photoViewerTitle: "Profile Photo",
+        adjustCrop: "Adjust",
+        savePhoto: "Save Photo",
+        chooseDifferent: "Choose Different",
+        dragZoomHint: "Drag to position • Pinch or use slider to zoom",
+        tapPhotoToEdit: "Tap photo to edit",
         selectParshaPrompt: "-- Select Primary Course / Subject (Optional) --",
         customParshaOption: "Custom Subject / Topic...",
         parshaDropdownLabel: "Primary Course / Subject",
@@ -7579,7 +7664,13 @@
         changePhoto: "שנה תמונה",
         removePhoto: "הסר תמונה",
         uploadPhoto: "העלה תמונה",
-        photoUploadHint: "הקש להעלאה או החלפת תמונת התלמיד",
+        photoUploadHint: "הקש על התמונה לצפייה או עריכה",
+        photoViewerTitle: "תמונת פרופיל",
+        adjustCrop: "כוונון",
+        savePhoto: "שמור תמונה",
+        chooseDifferent: "בחר תמונה אחרת",
+        dragZoomHint: "גרור להזזה • צבוט או החלק לזום",
+        tapPhotoToEdit: "הקש על התמונה לעריכה",
         selectParshaPrompt: "-- בחר קורס / מקצוע ראשי (אופציונלי) --",
         customParshaOption: "מקצוע / נושא מותאם אישית...",
         parshaDropdownLabel: "קורס / מקצוע ראשי",
@@ -27899,9 +27990,313 @@ Specific Vision / Custom Guidance: ${guidance || 'Provide clear conceptual ancho
       }
     }
 
-    function triggerPhotoUpload(target, event) {
+    var studentPhotoEditorState = {
+      target: '',
+      mode: 'view',
+      sourceUrl: '',
+      img: null,
+      zoom: 1,
+      offsetX: 0,
+      offsetY: 0,
+      isSaving: false
+    };
+
+    const STUDENT_PHOTO_STAGE_SIZE = 260;
+    const STUDENT_PHOTO_CROP_DIAMETER = 240;
+    const STUDENT_PHOTO_CROP_PAD = (STUDENT_PHOTO_STAGE_SIZE - STUDENT_PHOTO_CROP_DIAMETER) / 2;
+
+    function getStudentPhotoTargetMeta(target) {
+      const t = I18N[APP_STATE.lang] || I18N.en;
+      if (target === 'new') {
+        const nameEl = document.getElementById('new-student-name');
+        const typedName = (nameEl && nameEl.value ? nameEl.value.trim() : '') || (APP_STATE.lang === 'he' ? 'תלמיד חדש' : 'New Student');
+        return {
+          name: typedName,
+          avatarUrl: APP_STATE.newStudentPendingAvatar || ''
+        };
+      }
+      const student = APP_STATE.students.find(s => s.id === target);
+      return {
+        name: student ? student.name : (t.photoViewerTitle || 'Profile Photo'),
+        avatarUrl: student ? (student.avatar || '') : ''
+      };
+    }
+
+    function syncStudentPhotoEditorLabels() {
+      const t = I18N[APP_STATE.lang] || I18N.en;
+      const meta = getStudentPhotoTargetMeta(studentPhotoEditorState.target);
+      const titleEl = document.getElementById('student-photo-editor-title');
+      const subEl = document.getElementById('student-photo-editor-subtitle');
+      if (titleEl) titleEl.textContent = meta.name || t.photoViewerTitle || 'Profile Photo';
+      if (subEl) subEl.textContent = t.photoViewerTitle || 'Profile Photo';
+      const lblAdj = document.getElementById('lbl-photo-adjust-crop');
+      const lblChg = document.getElementById('lbl-photo-change');
+      const lblRem = document.getElementById('lbl-photo-remove');
+      const lblHint = document.getElementById('lbl-photo-drag-zoom-hint');
+      const lblDiff = document.getElementById('lbl-photo-choose-different');
+      const btnSave = document.getElementById('btn-save-cropped-student-photo');
+      if (lblAdj) lblAdj.textContent = t.adjustCrop || 'Adjust';
+      if (lblChg) lblChg.textContent = t.changePhoto || 'Change';
+      if (lblRem) lblRem.textContent = t.removePhoto || 'Remove';
+      if (lblHint) lblHint.textContent = t.dragZoomHint || 'Drag to position • Pinch or use slider to zoom';
+      if (lblDiff) lblDiff.textContent = t.chooseDifferent || 'Choose Different';
+      if (btnSave && !studentPhotoEditorState.isSaving) btnSave.textContent = t.savePhoto || 'Save Photo';
+    }
+
+    function setStudentPhotoEditorMode(mode) {
+      studentPhotoEditorState.mode = mode;
+      const viewBox = document.getElementById('student-photo-view-mode');
+      const cropBox = document.getElementById('student-photo-crop-mode');
+      if (viewBox) {
+        if (mode === 'view') viewBox.classList.remove('hidden');
+        else viewBox.classList.add('hidden');
+      }
+      if (cropBox) {
+        if (mode === 'crop') cropBox.classList.remove('hidden');
+        else cropBox.classList.add('hidden');
+      }
+    }
+
+    function openStudentPhotoModal(target, event) {
       if (event && event.stopPropagation) event.stopPropagation();
       currentPhotoTarget = target;
+      const meta = getStudentPhotoTargetMeta(target);
+
+      // If there is no photo yet, go straight to file picker (cropper opens on pick)
+      if (!meta.avatarUrl) {
+        triggerPhotoUpload(target, event);
+        return;
+      }
+
+      studentPhotoEditorState.target = target;
+      studentPhotoEditorState.sourceUrl = meta.avatarUrl;
+      syncStudentPhotoEditorLabels();
+      setStudentPhotoEditorMode('view');
+
+      const viewImg = document.getElementById('student-photo-view-img');
+      const viewEmpty = document.getElementById('student-photo-view-empty');
+      if (viewImg && viewEmpty) {
+        viewImg.src = typeof resolveAuthenticatedMediaUrl === 'function'
+          ? resolveAuthenticatedMediaUrl(meta.avatarUrl)
+          : meta.avatarUrl;
+        viewImg.classList.remove('hidden');
+        viewEmpty.classList.add('hidden');
+      }
+
+      const modal = document.getElementById('modal-student-photo-editor');
+      if (modal) modal.classList.remove('hidden');
+      if (typeof markModalOpened === 'function') markModalOpened('photo_editor');
+      if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+    }
+
+    function closeStudentPhotoEditorModal() {
+      const modal = document.getElementById('modal-student-photo-editor');
+      if (modal) modal.classList.add('hidden');
+      studentPhotoEditorState.isSaving = false;
+      const btnSave = document.getElementById('btn-save-cropped-student-photo');
+      if (btnSave) {
+        const t = I18N[APP_STATE.lang] || I18N.en;
+        btnSave.disabled = false;
+        btnSave.textContent = t.savePhoto || 'Save Photo';
+      }
+      if (typeof markModalClosed === 'function') markModalClosed('photo_editor');
+    }
+
+    function enterStudentPhotoCropMode() {
+      const meta = getStudentPhotoTargetMeta(studentPhotoEditorState.target || currentPhotoTarget);
+      const rawUrl = studentPhotoEditorState.sourceUrl || meta.avatarUrl;
+      if (!rawUrl) {
+        triggerPhotoUpload(studentPhotoEditorState.target || currentPhotoTarget);
+        return;
+      }
+      const resolvedUrl = typeof resolveAuthenticatedMediaUrl === 'function'
+        ? resolveAuthenticatedMediaUrl(rawUrl)
+        : rawUrl;
+      const img = new Image();
+      if (!resolvedUrl.startsWith('data:')) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onload = function() {
+        studentPhotoEditorState.img = img;
+        studentPhotoEditorState.zoom = 1;
+        studentPhotoEditorState.offsetX = 0;
+        studentPhotoEditorState.offsetY = 0;
+        syncStudentPhotoEditorLabels();
+        setStudentPhotoEditorMode('crop');
+        bindStudentPhotoCropStageEvents();
+        clampStudentPhotoCropOffsets();
+        const slider = document.getElementById('student-photo-zoom-slider');
+        if (slider) slider.value = '1';
+        drawStudentPhotoCropCanvas();
+        if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+      };
+      img.onerror = function() {
+        showToast('Could not load photo for cropping. Choose a new image instead.', true);
+      };
+      img.src = resolvedUrl;
+    }
+
+    function clampStudentPhotoCropOffsets() {
+      const img = studentPhotoEditorState.img;
+      if (!img) {
+        studentPhotoEditorState.offsetX = 0;
+        studentPhotoEditorState.offsetY = 0;
+        return;
+      }
+      const imgW = Math.max(1, img.naturalWidth || img.width || 1);
+      const imgH = Math.max(1, img.naturalHeight || img.height || 1);
+      const zoom = Math.max(1, Math.min(3.5, Number(studentPhotoEditorState.zoom) || 1));
+      const baseScale = Math.max(STUDENT_PHOTO_CROP_DIAMETER / imgW, STUDENT_PHOTO_CROP_DIAMETER / imgH);
+      const dispW = imgW * baseScale * zoom;
+      const dispH = imgH * baseScale * zoom;
+      const maxOffsetX = Math.max(0, (dispW - STUDENT_PHOTO_CROP_DIAMETER) / 2);
+      const maxOffsetY = Math.max(0, (dispH - STUDENT_PHOTO_CROP_DIAMETER) / 2);
+      studentPhotoEditorState.offsetX = Math.max(-maxOffsetX, Math.min(maxOffsetX, Number(studentPhotoEditorState.offsetX) || 0));
+      studentPhotoEditorState.offsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY, Number(studentPhotoEditorState.offsetY) || 0));
+    }
+
+    function setStudentPhotoCropZoom(nextZoom) {
+      const clamped = Math.max(1, Math.min(3.5, Number(nextZoom) || 1));
+      studentPhotoEditorState.zoom = clamped;
+      const slider = document.getElementById('student-photo-zoom-slider');
+      if (slider) slider.value = String(clamped);
+      clampStudentPhotoCropOffsets();
+      drawStudentPhotoCropCanvas();
+    }
+
+    function resetStudentPhotoCrop() {
+      studentPhotoEditorState.zoom = 1;
+      studentPhotoEditorState.offsetX = 0;
+      studentPhotoEditorState.offsetY = 0;
+      const slider = document.getElementById('student-photo-zoom-slider');
+      if (slider) slider.value = '1';
+      clampStudentPhotoCropOffsets();
+      drawStudentPhotoCropCanvas();
+    }
+
+    function drawStudentPhotoCropCanvas() {
+      const canvas = document.getElementById('student-photo-crop-canvas');
+      if (!canvas || !canvas.getContext) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const stage = STUDENT_PHOTO_STAGE_SIZE;
+      const center = stage / 2;
+      const radius = STUDENT_PHOTO_CROP_DIAMETER / 2;
+
+      ctx.clearRect(0, 0, stage, stage);
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(0, 0, stage, stage);
+
+      const img = studentPhotoEditorState.img;
+      if (img) {
+        const imgW = Math.max(1, img.naturalWidth || img.width || 1);
+        const imgH = Math.max(1, img.naturalHeight || img.height || 1);
+        const baseScale = Math.max(STUDENT_PHOTO_CROP_DIAMETER / imgW, STUDENT_PHOTO_CROP_DIAMETER / imgH);
+        const dispW = imgW * baseScale * studentPhotoEditorState.zoom;
+        const dispH = imgH * baseScale * studentPhotoEditorState.zoom;
+        const drawX = center + studentPhotoEditorState.offsetX - dispW / 2;
+        const drawY = center + studentPhotoEditorState.offsetY - dispH / 2;
+        ctx.drawImage(img, drawX, drawY, dispW, dispH);
+      }
+
+      // WhatsApp-style dark vignette outside circular avatar window
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, stage, stage);
+      ctx.arc(center, center, radius, 0, Math.PI * 2, true);
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.68)';
+      ctx.fill('evenodd');
+
+      // Crisp circular crop ring
+      ctx.beginPath();
+      ctx.arc(center, center, radius, 0, Math.PI * 2);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function bindStudentPhotoCropStageEvents() {
+      const stage = document.getElementById('student-photo-crop-stage');
+      if (!stage || stage.dataset.cropBound === '1') return;
+      stage.dataset.cropBound = '1';
+
+      const activePointers = new Map();
+      let lastPinchDist = null;
+      let lastPinchMid = null;
+
+      function getPointerPairMetrics() {
+        const pts = Array.from(activePointers.values());
+        if (pts.length < 2) return null;
+        const dx = pts[1].x - pts[0].x;
+        const dy = pts[1].y - pts[0].y;
+        return {
+          dist: Math.hypot(dx, dy) || 1,
+          midX: (pts[0].x + pts[1].x) / 2,
+          midY: (pts[0].y + pts[1].y) / 2
+        };
+      }
+
+      stage.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (typeof stage.setPointerCapture === 'function') {
+          try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+        if (activePointers.size === 2) {
+          const m = getPointerPairMetrics();
+          lastPinchDist = m.dist;
+          lastPinchMid = { x: m.midX, y: m.midY };
+        }
+      });
+
+      stage.addEventListener('pointermove', (e) => {
+        if (!activePointers.has(e.pointerId)) return;
+        const prev = activePointers.get(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1) {
+          studentPhotoEditorState.offsetX += e.clientX - prev.x;
+          studentPhotoEditorState.offsetY += e.clientY - prev.y;
+          clampStudentPhotoCropOffsets();
+          drawStudentPhotoCropCanvas();
+        } else if (activePointers.size >= 2) {
+          const m = getPointerPairMetrics();
+          if (lastPinchDist && m) {
+            const ratio = m.dist / lastPinchDist;
+            if (lastPinchMid) {
+              studentPhotoEditorState.offsetX += m.midX - lastPinchMid.x;
+              studentPhotoEditorState.offsetY += m.midY - lastPinchMid.y;
+            }
+            setStudentPhotoCropZoom(studentPhotoEditorState.zoom * ratio);
+          }
+          lastPinchDist = m ? m.dist : null;
+          lastPinchMid = m ? { x: m.midX, y: m.midY } : null;
+        }
+      });
+
+      function releasePointer(e) {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) {
+          lastPinchDist = null;
+          lastPinchMid = null;
+        }
+      }
+
+      stage.addEventListener('pointerup', releasePointer);
+      stage.addEventListener('pointercancel', releasePointer);
+
+      stage.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.1 : -0.1;
+        setStudentPhotoCropZoom(studentPhotoEditorState.zoom + delta);
+      }, { passive: false });
+    }
+
+    function triggerPhotoUpload(target, event) {
+      if (event && event.stopPropagation) event.stopPropagation();
+      currentPhotoTarget = target || studentPhotoEditorState.target;
       const fileInput = document.getElementById('student-photo-file-input');
       if (fileInput) {
         fileInput.value = '';
@@ -27912,74 +28307,152 @@ Specific Vision / Custom Guidance: ${guidance || 'Provide clear conceptual ancho
     function handleStudentPhotoSelected(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
+      const target = currentPhotoTarget || studentPhotoEditorState.target;
+      if (!target) return;
 
       const reader = new FileReader();
       reader.onload = function(e) {
+        const dataUrl = e && e.target ? e.target.result : '';
+        if (!dataUrl) return;
         const img = new Image();
-        img.onload = async function() {
-          const canvas = document.createElement('canvas');
-          const maxDim = 120;
-          let width = img.width;
-          let height = img.height;
+        img.onload = function() {
+          studentPhotoEditorState.target = target;
+          studentPhotoEditorState.sourceUrl = dataUrl;
+          studentPhotoEditorState.img = img;
+          studentPhotoEditorState.zoom = 1;
+          studentPhotoEditorState.offsetX = 0;
+          studentPhotoEditorState.offsetY = 0;
+          syncStudentPhotoEditorLabels();
+          setStudentPhotoEditorMode('crop');
 
-          let sx = 0, sy = 0, sWidth = width, sHeight = height;
-          if (width > height) {
-            sx = (width - height) / 2;
-            sWidth = height;
-          } else if (height > width) {
-            sy = (height - width) / 2;
-            sHeight = width;
-          }
+          const modal = document.getElementById('modal-student-photo-editor');
+          if (modal) modal.classList.remove('hidden');
+          if (typeof markModalOpened === 'function') markModalOpened('photo_editor');
 
-          canvas.width = maxDim;
-          canvas.height = maxDim;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, maxDim, maxDim);
-
-          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
-          let finalAvatarUrl = compressedDataUrl;
-          try {
-            if (typeof uploadMediaToR2 === 'function') {
-              const up = await uploadMediaToR2({
-                dataUrl: compressedDataUrl,
-                originalName: 'avatar.jpg',
-                studentId: currentPhotoTarget === 'new' ? '' : currentPhotoTarget
-              });
-              if (up && !up.fallbackLocal && up.ok && up.url) finalAvatarUrl = up.url;
-            }
-          } catch (err) {
-            console.warn('Avatar R2 upload fallback:', err);
-          }
-
-          if (currentPhotoTarget === 'new') {
-            APP_STATE.newStudentPendingAvatar = finalAvatarUrl;
-            const preview = document.getElementById('new-student-avatar-preview');
-            if (preview) {
-              preview.innerHTML = `<img src="${resolveAuthenticatedMediaUrl(finalAvatarUrl)}" class="w-full h-full object-cover">`;
-            }
-          } else if (currentPhotoTarget) {
-            const student = APP_STATE.students.find(s => s.id === currentPhotoTarget);
-            if (student) {
-              student.avatar = finalAvatarUrl;
-              saveStudentsToStorage(true);
-              pushStudentToCloud(student);
-              renderStudents();
-              if (APP_STATE.activeStudentDrawerId === student.id) {
-                renderStudentDrawer(student.id);
-              }
-              const t = I18N[APP_STATE.lang];
-              showToast(t.toastPhotoUpdated);
-            }
-          }
+          bindStudentPhotoCropStageEvents();
+          clampStudentPhotoCropOffsets();
+          const slider = document.getElementById('student-photo-zoom-slider');
+          if (slider) slider.value = '1';
+          drawStudentPhotoCropCanvas();
+          if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
         };
-        img.src = e.target.result;
+        img.src = dataUrl;
       };
       reader.readAsDataURL(file);
     }
 
+    async function saveCroppedStudentPhoto() {
+      if (studentPhotoEditorState.isSaving) return;
+      const img = studentPhotoEditorState.img;
+      const target = studentPhotoEditorState.target || currentPhotoTarget;
+      if (!img || !target) return;
+
+      const btnSave = document.getElementById('btn-save-cropped-student-photo');
+      const t = I18N[APP_STATE.lang] || I18N.en;
+      studentPhotoEditorState.isSaving = true;
+      if (btnSave) {
+        btnSave.disabled = true;
+        btnSave.textContent = APP_STATE.lang === 'he' ? 'שומר...' : 'Saving...';
+      }
+
+      try {
+        clampStudentPhotoCropOffsets();
+        const outSize = 320;
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = outSize;
+        outCanvas.height = outSize;
+        const outCtx = outCanvas.getContext('2d');
+
+        const imgW = Math.max(1, img.naturalWidth || img.width || 1);
+        const imgH = Math.max(1, img.naturalHeight || img.height || 1);
+        const baseScale = Math.max(STUDENT_PHOTO_CROP_DIAMETER / imgW, STUDENT_PHOTO_CROP_DIAMETER / imgH);
+        const dispW = imgW * baseScale * studentPhotoEditorState.zoom;
+        const dispH = imgH * baseScale * studentPhotoEditorState.zoom;
+
+        const imgLeftInStage = STUDENT_PHOTO_STAGE_SIZE / 2 + studentPhotoEditorState.offsetX - dispW / 2;
+        const imgTopInStage = STUDENT_PHOTO_STAGE_SIZE / 2 + studentPhotoEditorState.offsetY - dispH / 2;
+        const outScale = outSize / STUDENT_PHOTO_CROP_DIAMETER;
+
+        outCtx.fillStyle = '#0f172a';
+        outCtx.fillRect(0, 0, outSize, outSize);
+        outCtx.drawImage(
+          img,
+          (imgLeftInStage - STUDENT_PHOTO_CROP_PAD) * outScale,
+          (imgTopInStage - STUDENT_PHOTO_CROP_PAD) * outScale,
+          dispW * outScale,
+          dispH * outScale
+        );
+
+        const compressedDataUrl = outCanvas.toDataURL('image/jpeg', 0.88);
+        let finalAvatarUrl = compressedDataUrl;
+        try {
+          if (typeof uploadMediaToR2 === 'function') {
+            const up = await uploadMediaToR2({
+              dataUrl: compressedDataUrl,
+              originalName: 'avatar.jpg',
+              studentId: target === 'new' ? '' : target
+            });
+            if (up && !up.fallbackLocal && up.ok && up.url) finalAvatarUrl = up.url;
+          }
+        } catch (err) {
+          console.warn('Avatar R2 upload fallback:', err);
+        }
+
+        if (target === 'new') {
+          APP_STATE.newStudentPendingAvatar = finalAvatarUrl;
+          const preview = document.getElementById('new-student-avatar-preview');
+          if (preview) {
+            preview.innerHTML = `<img src="${resolveAuthenticatedMediaUrl(finalAvatarUrl)}" class="w-full h-full object-cover">`;
+          }
+          const lblAdd = document.getElementById('lbl-add-photo-text');
+          if (lblAdd) lblAdd.textContent = t.tapPhotoToEdit || 'Tap photo to edit';
+          showToast(t.toastPhotoUpdated);
+        } else {
+          const student = APP_STATE.students.find(s => s.id === target);
+          if (student) {
+            student.avatar = finalAvatarUrl;
+            saveStudentsToStorage(true);
+            pushStudentToCloud(student);
+            renderStudents();
+            if (APP_STATE.activeStudentDrawerId === student.id) {
+              renderStudentDrawer(student.id);
+            }
+            showToast(t.toastPhotoUpdated);
+          }
+        }
+        closeStudentPhotoEditorModal();
+      } catch (err) {
+        console.error('Failed to export cropped student photo:', err);
+        showToast('Could not process this image. Please choose a different photo.', true);
+      } finally {
+        studentPhotoEditorState.isSaving = false;
+        if (btnSave) {
+          btnSave.disabled = false;
+          btnSave.textContent = t.savePhoto || 'Save Photo';
+        }
+      }
+    }
+
     function removeStudentPhoto(studentId, event) {
       if (event && event.stopPropagation) event.stopPropagation();
-      const student = APP_STATE.students.find(s => s.id === studentId);
+      const target = studentId || studentPhotoEditorState.target || currentPhotoTarget;
+      const t = I18N[APP_STATE.lang] || I18N.en;
+
+      if (target === 'new') {
+        APP_STATE.newStudentPendingAvatar = '';
+        const preview = document.getElementById('new-student-avatar-preview');
+        if (preview) {
+          preview.innerHTML = '<i data-lucide="camera" class="w-6 h-6"></i>';
+        }
+        const lblAdd = document.getElementById('lbl-add-photo-text');
+        if (lblAdd) lblAdd.textContent = '+ Add Photo (Optional)';
+        closeStudentPhotoEditorModal();
+        if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+        showToast(t.toastPhotoRemoved);
+        return;
+      }
+
+      const student = APP_STATE.students.find(s => s.id === target);
       if (!student) return;
       student.avatar = '';
       saveStudentsToStorage(true);
@@ -27988,7 +28461,7 @@ Specific Vision / Custom Guidance: ${guidance || 'Provide clear conceptual ancho
       if (APP_STATE.activeStudentDrawerId === student.id) {
         renderStudentDrawer(student.id);
       }
-      const t = I18N[APP_STATE.lang];
+      closeStudentPhotoEditorModal();
       showToast(t.toastPhotoRemoved);
     }
 
@@ -29628,12 +30101,12 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
             </div>`;
 
         header.innerHTML = `
-          <div class="relative group cursor-pointer shrink-0 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center" onclick="triggerPhotoUpload('${student.id}', event)" title="${t.photoUploadHint}">
+          <div class="relative group cursor-pointer shrink-0 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center" onclick="openStudentPhotoModal('${student.id}', event)" title="${t.photoUploadHint}">
             <div class="absolute inset-0 flex items-center justify-center">
               ${renderCircularProgressSvg(overallPct, 60, 3.5)}
             </div>
             <div class="relative z-10">${avatarHtml}</div>
-            <div class="absolute inset-0 z-20 bg-black/45 rounded-2xl flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
+            <div class="absolute inset-0 z-20 bg-black/45 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
               <i data-lucide="camera" class="w-4 h-4 text-white"></i>
             </div>
           </div>
@@ -29656,11 +30129,6 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                   <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
                   <span>${escapeHtml(studentDate)}</span>
                 </span>
-              ` : ''}
-              ${student.avatar ? `
-                <button type="button" onclick="removeStudentPhoto('${student.id}', event)" class="hover:text-red-400 text-[11px] text-slate-500 transition whitespace-nowrap">
-                  ${t.removePhoto}
-                </button>
               ` : ''}
             </div>
           </div>
@@ -30834,14 +31302,11 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
             <div class="modern-gradient-cover keep-white h-2 bg-gradient-to-r from-indigo-500 via-violet-500 to-amber-500"></div>
 
             <div class="p-5 flex-1 flex items-center gap-4 min-w-0">
-              <div onclick="triggerPhotoUpload('${student.id}', event)" title="${t.changePhoto}" class="relative group/avatar shrink-0 w-14 h-14 flex items-center justify-center">
+              <div class="relative shrink-0 w-14 h-14 flex items-center justify-center">
                 <div class="absolute inset-0 flex items-center justify-center">
                   ${renderCircularProgressSvg(progressInfo.overallPct || 0, 56, 3)}
                 </div>
                 <div class="relative z-10">${avatarHtml}</div>
-                <div class="absolute inset-0 z-20 bg-black/40 rounded-full flex items-center justify-center opacity-0 group-hover/avatar:opacity-100 transition">
-                  <i data-lucide="camera" class="w-3.5 h-3.5 text-white"></i>
-                </div>
               </div>
               <h4 dir="auto" class="text-lg sm:text-xl font-extrabold text-white truncate group-hover:text-indigo-400 transition flex-1 min-w-0">${escapeHtml(student.name)}</h4>
             </div>
@@ -30931,6 +31396,8 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       if (form) form.reset();
 
       APP_STATE.newStudentPendingAvatar = '';
+      const lblAddPhotoReset = document.getElementById('lbl-add-photo-text');
+      if (lblAddPhotoReset) lblAddPhotoReset.textContent = '+ Add Photo (Optional)';
       const avatarPreview = document.getElementById('new-student-avatar-preview');
       if (avatarPreview) {
         avatarPreview.innerHTML = '<i data-lucide="camera" class="w-6 h-6"></i>';
@@ -31000,6 +31467,8 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       const form = document.getElementById('add-student-form');
       if (form) form.reset();
       APP_STATE.newStudentPendingAvatar = '';
+      const lblAddPhoto = document.getElementById('lbl-add-photo-text');
+      if (lblAddPhoto) lblAddPhoto.textContent = '+ Add Photo (Optional)';
       const avatarPreview = document.getElementById('new-student-avatar-preview');
       if (avatarPreview) {
         avatarPreview.innerHTML = '<i data-lucide="camera" class="w-6 h-6"></i>';
@@ -41325,6 +41794,7 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
     // UNIVERSAL DESKTOP & MOBILE BACK NAVIGATION ENGINE (History API / popstate)
     // =========================================================================
     const SPA_MODAL_REGISTRY = [
+      { key: 'photo_editor', id: 'modal-student-photo-editor', close: 'closeStudentPhotoEditorModal' },
       { key: 'booklet_viewer', id: 'modal-booklet-page-viewer', close: 'closeBookletPageViewerModal' },
       { key: 'cloud', id: 'modal-cloud', open: 'openCloudModal', close: 'closeCloudModal' },
       { key: 'school', id: 'modal-school-workspace', open: 'openSchoolWorkspaceModal', close: 'closeSchoolWorkspaceModal' },
