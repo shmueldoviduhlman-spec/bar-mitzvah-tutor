@@ -42,6 +42,7 @@ export function sanitizeStudentForPortal(row, opts = {}) {
   return {
     id: row.id,
     name: row.name,
+    nameHe: profile.nameHe || '',
     subject: profile.subject || row.parsha_or_date || '',
     gradeOrDate: profile.gradeOrDate || row.parsha_or_date || '',
     gradeLevel: profile.gradeLevel || 'Standard / All Levels',

@@ -8078,7 +8078,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   };
   sandbox.APP_STATE.students = [stu81];
   sandbox.renderStudents();
-  const rosterHtml81 = getOrCreateElem('students-grid').innerHTML;
+  const rosterHtml81 = getOrCreateElem('students-list').innerHTML;
   sandbox.renderStudentDrawer(stu81.id, true);
   const drawerHeaderHtml81 = getOrCreateElem('drawer-header-content').innerHTML;
   assert(
@@ -8414,6 +8414,104 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.activeStudentDrawerId = prevDrawer84;
   sandbox.APP_STATE.studentPortalMode = prevPortalMode84;
   sandbox.APP_STATE.studentPortalStudent = prevPortalStu84;
+
+  // =========================================================================
+  // GATE 85: Native Hebrew Phase 1 — i18n Engine, URL/Browser Lang, RTL CSS & Optional nameHe
+  // =========================================================================
+  console.log('\n[GATE 85] Checking native Hebrew i18n engine, URL ?lang=he, declarative DOM sweep, and optional nameHe...');
+  const prevLang85 = sandbox.APP_STATE.lang;
+  const prevStudents85 = sandbox.APP_STATE.students;
+  const prevDrawer85 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevSearch85 = sandbox.window.location.search;
+  const prevQueryAll85 = sandbox.document.querySelectorAll;
+
+  // 1. resolveInitialLanguage honors ?lang=he URL parameter and updates tr()
+  sandbox.window.location.search = '?lang=he';
+  const resolvedUrlLang85 = sandbox.resolveInitialLanguage();
+  sandbox.window.location.search = prevSearch85 || '';
+  sandbox.APP_STATE.lang = 'he';
+  const heTerm85 = sandbox.tr('Courses', 'קורסים');
+  sandbox.APP_STATE.lang = 'en';
+  const enTerm85 = sandbox.tr('Courses', 'קורסים');
+  assert(
+    resolvedUrlLang85 === 'he' &&
+    heTerm85 === 'קורסים' &&
+    enTerm85 === 'Courses',
+    'resolveInitialLanguage honors ?lang=he and tr() resolves English/Hebrew strings accurately'
+  );
+
+  // 2. applyDeclarativeI18n sweeps [data-i18n-en][data-i18n-he], placeholders, and titles cleanly
+  const mockDeclEl = {
+    textContent: 'Settings',
+    placeholder: 'Search',
+    title: 'Close',
+    getAttribute(attr) {
+      if (attr === 'data-i18n-en') return 'Settings';
+      if (attr === 'data-i18n-he') return 'הגדרות';
+      if (attr === 'data-i18n-placeholder-en') return 'Search';
+      if (attr === 'data-i18n-placeholder-he') return 'חיפוש';
+      if (attr === 'data-i18n-title-en') return 'Close';
+      if (attr === 'data-i18n-title-he') return 'סגור';
+      return null;
+    }
+  };
+  sandbox.document.querySelectorAll = () => [mockDeclEl];
+  sandbox.APP_STATE.lang = 'he';
+  sandbox.applyLanguageDirection();
+  assert(
+    mockDeclEl.textContent === 'הגדרות' &&
+    mockDeclEl.placeholder === 'חיפוש' &&
+    mockDeclEl.title === 'סגור' &&
+    indexHtml.includes('data-i18n-he="מרכז השליטה למורה"') &&
+    indexHtml.includes('.ltr-token'),
+    'applyDeclarativeI18n updates text/placeholder/title attributes cleanly and RTL CSS includes ltr-token isolation'
+  );
+  sandbox.document.querySelectorAll = prevQueryAll85;
+
+  // 3. Optional student Hebrew Name (nameHe) in Edit Info, Roster, Drawer Header & Backend APIs
+  const stu85 = {
+    id: 'stu_namehe_85',
+    name: 'Noam Adler',
+    nameHe: 'נועם אדלר',
+    subject: 'Parsha',
+    portalStatus: 'trialing',
+    portalUnlocked: true,
+    skills: sandbox.getDefaultStudentSkills(),
+    schedule: []
+  };
+  sandbox.APP_STATE.students = [stu85];
+  sandbox.APP_STATE.lang = 'en';
+  const nameEn85 = sandbox.getStudentDisplayName(stu85);
+  sandbox.APP_STATE.lang = 'he';
+  const nameHe85 = sandbox.getStudentDisplayName(stu85);
+  sandbox.renderStudents();
+  const cardsHeHtml85 = getOrCreateElem('students-list').innerHTML;
+  sandbox.drawerCrmEditingMap[stu85.id] = true;
+  sandbox.openStudentDrawer(stu85.id);
+  const drawerHeaderHe85 = getOrCreateElem('drawer-header-content').innerHTML;
+  const drawerBodyHe85 = getOrCreateElem('drawer-body-content').innerHTML;
+  const studentsApi85 = fs.readFileSync(path.join(__dirname, 'functions/api/students/index.js'), 'utf8');
+  const bootstrapApi85 = fs.readFileSync(path.join(__dirname, 'functions/api/workspace/bootstrap.js'), 'utf8');
+  const portalLogin85 = fs.readFileSync(path.join(__dirname, 'functions/api/student-portal/login.js'), 'utf8');
+  assert(
+    nameEn85 === 'Noam Adler' &&
+    nameHe85 === 'נועם אדלר' &&
+    cardsHeHtml85.includes('נועם אדלר') &&
+    drawerHeaderHe85.includes('נועם אדלר') &&
+    drawerBodyHe85.includes('id="drawer-student-name-he-input"') &&
+    sandbox.getStudentPortalDirectUrl({ ...stu85, studentAccessCode: 'ABC123' }).includes('&lang=he') &&
+    studentsApi85.includes('nameHe:') &&
+    bootstrapApi85.includes('nameHe:') &&
+    portalLogin85.includes('nameHe:'),
+    'Optional nameHe renders across Roster, Drawer & Portal in Hebrew mode and persists cleanly in backend APIs'
+  );
+
+  sandbox.drawerCrmEditingMap[stu85.id] = false;
+  sandbox.APP_STATE.lang = prevLang85;
+  sandbox.applyLanguageDirection();
+  sandbox.APP_STATE.students = prevStudents85;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer85;
+  mockLocalStorage.setItem('tutor_lang', prevLang85 || 'en');
 
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);

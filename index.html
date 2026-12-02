@@ -150,8 +150,22 @@
     }
 
     html[dir="rtl"] body {
-      font-family: 'Heebo', sans-serif;
+      font-family: 'Heebo', -apple-system, BlinkMacSystemFont, sans-serif;
       letter-spacing: 0;
+    }
+
+    html[dir="rtl"] .font-serif {
+      font-family: 'Frank Ruhl Libre', 'Heebo', serif;
+    }
+
+    .ltr-token {
+      direction: ltr;
+      unicode-bidi: isolate;
+      display: inline-block;
+    }
+
+    html[dir="rtl"] .rtl-flip {
+      transform: scaleX(-1);
     }
 
     /* Custom smooth scrollbars */
@@ -1358,25 +1372,25 @@
             <!-- School & Team Workspace -->
             <button id="btn-open-school-workspace" onclick="openSchoolWorkspaceModal(); toggleUserDropdown()" class="w-full flex items-center gap-2 p-2 rounded-xl text-amber-300 hover:text-amber-200 hover:bg-amber-950/30 transition border border-amber-500/20">
               <i data-lucide="users" class="w-4 h-4 text-amber-400"></i>
-              <span id="user-dropdown-school-label">School & Team Workspace</span>
+              <span id="user-dropdown-school-label" data-i18n-en="School &amp; Team Workspace" data-i18n-he="מרחב צוות ובית ספר">School & Team Workspace</span>
             </button>
             <!-- Join School with Code -->
             <button id="btn-open-join-school" onclick="openJoinSchoolModal(); toggleUserDropdown()" class="w-full flex items-center gap-2 p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 transition">
               <i data-lucide="user-plus" class="w-4 h-4 text-emerald-400"></i>
-              <span id="user-dropdown-join-school-label">Join School with Code</span>
+              <span id="user-dropdown-join-school-label" data-i18n-en="Join School with Code" data-i18n-he="הצטרפות לבית ספר עם קוד">Join School with Code</span>
             </button>
             <!-- Super Admin User Directory Item (visible only to shmueldoviduhlman@gmail.com) -->
             <button id="btn-user-dropdown-admin" onclick="openAdminUserDirectoryModal(); toggleUserDropdown()" class="hidden w-full flex items-center gap-2 p-2 rounded-xl text-amber-300 hover:text-amber-200 hover:bg-amber-950/30 transition border border-amber-500/20">
               <i data-lucide="shield-check" class="w-4 h-4 text-amber-400"></i>
-              <span id="user-dropdown-admin-label">Master User Directory</span>
+              <span id="user-dropdown-admin-label" data-i18n-en="Master User Directory" data-i18n-he="ניהול משתמשים ראשי">Master User Directory</span>
             </button>
             <button onclick="openSettingsModal(); toggleUserDropdown()" class="w-full flex items-center gap-2 p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 transition">
               <i data-lucide="settings" class="w-4 h-4 text-slate-400"></i>
-              <span id="user-dropdown-settings-label">Settings</span>
+              <span id="user-dropdown-settings-label" data-i18n-en="Settings" data-i18n-he="הגדרות">Settings</span>
             </button>
             <button onclick="handleLogout()" class="w-full flex items-center gap-2 p-2 rounded-xl text-rose-400 hover:text-rose-300 hover:bg-rose-950/30 transition">
               <i data-lucide="log-out" class="w-4 h-4"></i>
-              <span id="user-dropdown-logout-label">Log Out</span>
+              <span id="user-dropdown-logout-label" data-i18n-en="Log Out" data-i18n-he="התנתקות">Log Out</span>
             </button>
           </div>
         </div>
@@ -1384,7 +1398,7 @@
 
       <!-- Desktop Vertical Sidebar Navigation Rail -->
       <nav id="desktop-sidebar-nav" class="hidden md:flex flex-col gap-1.5 sidebar-scroll-item">
-        <div class="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Workspace</div>
+        <div class="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400" data-i18n-en="Workspace" data-i18n-he="סביבת עבודה">Workspace</div>
         <button type="button" onclick="switchTab('study')" id="tab-study" class="tab-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition bg-brand-600 text-white shadow-md shadow-brand-500/20">
           <i data-lucide="book-open" class="w-4 h-4 shrink-0"></i>
           <span id="tab-study-label" class="truncate">Courses</span>
@@ -1406,7 +1420,7 @@
       <!-- Basic Live Daily Overview Section under Workspace -->
       <div id="sidebar-daily-overview-section" class="hidden md:flex flex-col gap-2.5 pt-3.5 border-t border-slate-800/70 sidebar-scroll-item">
         <div class="flex items-center justify-between px-2.5">
-          <span id="lbl-sidebar-daily-overview" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Today's Overview</span>
+          <span id="lbl-sidebar-daily-overview" data-i18n-en="Today's Overview" data-i18n-he="מבט מהיר להיום" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Today's Overview</span>
           <span id="sidebar-daily-date-label" class="text-[10px] font-semibold text-indigo-400"></span>
         </div>
         <div id="sidebar-daily-overview-body" class="space-y-2 px-1"></div>
@@ -1416,11 +1430,11 @@
 
     <!-- Student Portal Header Controls (Shown only when logged in as Student) -->
     <div id="student-header-controls" class="hidden flex items-center gap-2 shrink-0">
-      <span class="px-2.5 py-1 rounded-xl bg-indigo-500/15 border border-indigo-400/35 text-indigo-200 text-xs font-bold">Student Portal</span>
-      <button type="button" id="btn-student-portal-refresh" onclick="refreshStudentPortalRecord(true)" class="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-800/90 hover:bg-slate-700 text-teal-300 border border-slate-700/80 transition" title="Sync Latest Lessons, Homework & Quizzes">
+      <span data-i18n-en="Student Portal" data-i18n-he="אזור התלמיד" class="px-2.5 py-1 rounded-xl bg-indigo-500/15 border border-indigo-400/35 text-indigo-200 text-xs font-bold">Student Portal</span>
+      <button type="button" id="btn-student-portal-refresh" onclick="refreshStudentPortalRecord(true)" class="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-800/90 hover:bg-slate-700 text-teal-300 border border-slate-700/80 transition" data-i18n-title-en="Sync Latest Lessons, Homework &amp; Quizzes" data-i18n-title-he="סנכרן שיעורים, משימות וחידונים" title="Sync Latest Lessons, Homework & Quizzes">
         <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
       </button>
-      <button type="button" onclick="toggleThemeMode()" class="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/80 transition" title="Switch Theme">
+      <button type="button" onclick="toggleThemeMode()" class="w-8 h-8 flex items-center justify-center rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/80 transition" data-i18n-title-en="Switch Theme" data-i18n-title-he="החלף ערכת נושא" title="Switch Theme">
         <i data-lucide="moon" class="w-3.5 h-3.5"></i>
       </button>
       <button type="button" onclick="toggleLanguage()" class="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-semibold transition">
@@ -1428,7 +1442,7 @@
       </button>
       <button type="button" id="btn-student-portal-logout" onclick="logoutStudentPortal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-bold transition">
         <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
-        <span>Log Out</span>
+        <span data-i18n-en="Log Out" data-i18n-he="יציאה">Log Out</span>
       </button>
     </div>
 
@@ -1444,12 +1458,12 @@
           <i data-lucide="lock" class="w-4 h-4"></i>
         </div>
         <div class="min-w-0">
-          <div id="tutor-readonly-title" class="text-xs sm:text-sm font-extrabold text-white">Read-Only Mode Active — All Notes, Courses & History Preserved</div>
-          <p id="tutor-readonly-desc" class="text-[11px] sm:text-xs text-slate-300 mt-0.5 leading-relaxed">Your trial or $15/mo subscription has ended and you currently have fewer than 5 active paying students. Past lessons, homework, and payment history stay 100% visible.</p>
+          <div id="tutor-readonly-title" data-i18n-en="Read-Only Mode Active — All Notes, Courses &amp; History Preserved" data-i18n-he="מצב קריאה בלבד — כל הקורסים, ההערות וההיסטוריה שמורים" class="text-xs sm:text-sm font-extrabold text-white">Read-Only Mode Active — All Notes, Courses & History Preserved</div>
+          <p id="tutor-readonly-desc" data-i18n-en="Your trial or $15/mo subscription has ended and you currently have fewer than 5 active paying students. Past lessons, homework, and payment history stay 100% visible." data-i18n-he="תקופת הניסיון או מנוי ה-$15 לחודש הסתיימו וכרגע יש פחות מ-5 תלמידים משלמים פעילים. כל השיעורים, שיעורי הבית וההיסטוריה נשארים גלויים במלואם." class="text-[11px] sm:text-xs text-slate-300 mt-0.5 leading-relaxed">Your trial or $15/mo subscription has ended and you currently have fewer than 5 active paying students. Past lessons, homework, and payment history stay 100% visible.</p>
         </div>
       </div>
       <div class="flex items-center gap-2 shrink-0 flex-wrap">
-        <button type="button" onclick="openBillingSettingsModal('plan')" class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold text-xs shadow transition active:scale-95">
+        <button type="button" onclick="openBillingSettingsModal('plan')" data-i18n-en="Reactivate Studio Plan ($15/mo)" data-i18n-he="חידוש מנוי הסטודיו ($15 לחודש)" class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold text-xs shadow transition active:scale-95">
           Reactivate Studio Plan ($15/mo)
         </button>
       </div>
@@ -1462,7 +1476,7 @@
     <!-- Hidden Legacy Top Pull-Down Pill (Moved into clean Header Today button) -->
     <div class="hidden" id="container-top-command-center-trigger" aria-hidden="true">
       <button type="button" id="btn-top-command-center-trigger" onclick="openCommandCenterDrawer()">
-        <span id="lbl-top-cmd-trigger">Today</span>
+        <span id="lbl-top-cmd-trigger" data-i18n-en="Today" data-i18n-he="היום">Today</span>
       </button>
     </div>
 
@@ -1481,10 +1495,10 @@
             </div>
             <div>
               <div class="flex items-center gap-2 flex-wrap">
-                <h2 id="command-center-greeting" class="text-base sm:text-lg font-bold text-white tracking-tight">Teacher Command Center</h2>
-                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/10 text-amber-300 border border-amber-500/30 font-semibold" id="command-center-date-pill">Today</span>
+                <h2 id="command-center-greeting" data-i18n-en="Teacher Command Center" data-i18n-he="מרכז השליטה למורה" class="text-base sm:text-lg font-bold text-white tracking-tight">Teacher Command Center</h2>
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/10 text-amber-300 border border-amber-500/30 font-semibold" id="command-center-date-pill" data-i18n-en="Today" data-i18n-he="היום">Today</span>
               </div>
-              <p id="command-center-subheading" class="text-xs text-slate-400">Your daily teaching cockpit, agenda, and quick actions</p>
+              <p id="command-center-subheading" data-i18n-en="Your daily teaching cockpit, agenda, and quick actions" data-i18n-he="תמונת מצב יומית, מערכת שיעורים ופעולות מהירות" class="text-xs text-slate-400">Your daily teaching cockpit, agenda, and quick actions</p>
             </div>
           </div>
 
@@ -1492,25 +1506,25 @@
           <div class="flex items-center gap-1.5 flex-wrap">
             <button type="button" onclick="closeCommandCenterDrawer(); openAddStudentModal();" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition active:scale-95 shadow-sm flex items-center gap-1.5">
               <i data-lucide="user-plus" class="w-3.5 h-3.5 text-brand-400"></i>
-              <span id="lbl-cmd-add-student">+ Student</span>
+              <span id="lbl-cmd-add-student" data-i18n-en="+ Student" data-i18n-he="+ תלמיד">+ Student</span>
             </button>
             <button type="button" onclick="closeCommandCenterDrawer(); openCreateCourseModal();" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition active:scale-95 shadow-sm flex items-center gap-1.5">
               <i data-lucide="book-plus" class="w-3.5 h-3.5 text-amber-400"></i>
-              <span id="lbl-cmd-add-course">+ Course</span>
+              <span id="lbl-cmd-add-course" data-i18n-en="+ Course" data-i18n-he="+ קורס">+ Course</span>
             </button>
             <button type="button" onclick="closeCommandCenterDrawer(); openScheduleModalForToday();" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition active:scale-95 shadow-sm flex items-center gap-1.5">
               <i data-lucide="calendar-plus" class="w-3.5 h-3.5 text-cyan-400"></i>
-              <span id="lbl-cmd-book-session">+ Schedule</span>
+              <span id="lbl-cmd-book-session" data-i18n-en="+ Schedule" data-i18n-he="+ שיעור ביומן">+ Schedule</span>
             </button>
             <button type="button" onclick="closeCommandCenterDrawer(); openPedagogicalAiModal();" class="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-500/20 to-purple-500/20 hover:from-indigo-500/30 hover:to-purple-500/30 text-indigo-300 border border-indigo-500/40 text-xs font-bold transition active:scale-95 shadow-sm flex items-center gap-1.5">
               <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-400"></i>
-              <span id="lbl-cmd-ai-tools">AI Tools</span>
+              <span id="lbl-cmd-ai-tools" data-i18n-en="AI Tools" data-i18n-he="כלי AI">AI Tools</span>
             </button>
-            <button type="button" onclick="closeCommandCenterDrawer(); openPrintLessonPlanModal();" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold transition active:scale-95 shadow-sm flex items-center gap-1.5" title="Printable Lesson Plan / PDF Export">
+            <button type="button" onclick="closeCommandCenterDrawer(); openPrintLessonPlanModal();" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold transition active:scale-95 shadow-sm flex items-center gap-1.5" data-i18n-title-en="Printable Lesson Plan / PDF Export" data-i18n-title-he="מערך שיעור להדפסה / ייצוא PDF" title="Printable Lesson Plan / PDF Export">
               <i data-lucide="printer" class="w-3.5 h-3.5 text-slate-400"></i>
-              <span id="lbl-cmd-print-lesson">Print</span>
+              <span id="lbl-cmd-print-lesson" data-i18n-en="Print" data-i18n-he="הדפסה">Print</span>
             </button>
-            <button type="button" onclick="closeCommandCenterDrawer()" id="btn-toggle-command-center" class="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white transition" title="Close Cockpit">
+            <button type="button" onclick="closeCommandCenterDrawer()" id="btn-toggle-command-center" class="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white transition" data-i18n-title-en="Close" data-i18n-title-he="סגור" title="Close Cockpit">
               <i data-lucide="x" class="w-4 h-4" id="icon-toggle-command-center"></i>
             </button>
           </div>
@@ -1528,7 +1542,7 @@
             <div class="flex items-center justify-between">
               <h3 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
                 <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-                <span id="lbl-cmd-today-schedule-title">Today's Teaching Schedule</span>
+                <span id="lbl-cmd-today-schedule-title" data-i18n-en="Today's Teaching Schedule" data-i18n-he="מערכת השיעורים להיום">Today's Teaching Schedule</span>
               </h3>
               <span id="cmd-today-sessions-count" class="text-xs font-mono text-slate-400">0 sessions</span>
             </div>
@@ -1545,7 +1559,7 @@
           <button type="button" class="w-6 h-6 rounded-full bg-slate-800/90 group-hover:bg-amber-500/20 text-slate-400 group-hover:text-amber-300 border border-slate-700 group-hover:border-amber-500/40 flex items-center justify-center transition shadow-sm active:scale-90" aria-label="Slide up and close Command Center">
             <i data-lucide="chevron-up" class="w-3.5 h-3.5 group-hover:-translate-y-0.5 transition-transform"></i>
           </button>
-          <span class="text-[10px] text-slate-500 group-hover:text-slate-300 font-medium tracking-tight mt-0.5" id="lbl-cmd-slide-up">Slide up to close</span>
+          <span class="text-[10px] text-slate-500 group-hover:text-slate-300 font-medium tracking-tight mt-0.5" id="lbl-cmd-slide-up" data-i18n-en="Slide up to close" data-i18n-he="לחץ או החלק לסגירה">Slide up to close</span>
         </div>
       </div>
     </section>
@@ -2170,16 +2184,16 @@
         <div id="student-roster-filter-bar" class="flex items-center justify-between gap-3 flex-wrap">
           <div class="flex items-center gap-1.5 p-1 rounded-xl bg-slate-900/80 border border-slate-800 text-xs font-medium">
             <button type="button" onclick="setStudentRosterFilter('all')" id="filter-btn-all" class="px-2.5 py-1 rounded-lg bg-brand-600 text-white font-semibold transition flex items-center gap-1 shadow-sm">
-              <span id="lbl-filter-all">All</span> <span id="count-filter-all" class="text-[10px] opacity-75 font-mono"></span>
+              <span id="lbl-filter-all" data-i18n-en="All" data-i18n-he="הכל">All</span> <span id="count-filter-all" class="text-[10px] opacity-75 font-mono"></span>
             </button>
             <button type="button" onclick="setStudentRosterFilter('active')" id="filter-btn-active" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 transition flex items-center gap-1">
-              <span id="lbl-filter-active">Active</span> <span id="count-filter-active" class="text-[10px] opacity-75 font-mono"></span>
+              <span id="lbl-filter-active" data-i18n-en="Active" data-i18n-he="פעילים">Active</span> <span id="count-filter-active" class="text-[10px] opacity-75 font-mono"></span>
             </button>
             <button type="button" onclick="setStudentRosterFilter('paused')" id="filter-btn-paused" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 transition flex items-center gap-1">
-              <span id="lbl-filter-paused">Paused</span> <span id="count-filter-paused" class="text-[10px] opacity-75 font-mono"></span>
+              <span id="lbl-filter-paused" data-i18n-en="Paused" data-i18n-he="מושהה">Paused</span> <span id="count-filter-paused" class="text-[10px] opacity-75 font-mono"></span>
             </button>
             <button type="button" onclick="setStudentRosterFilter('completed')" id="filter-btn-completed" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 transition flex items-center gap-1">
-              <span id="lbl-filter-completed">Completed</span> <span id="count-filter-completed" class="text-[10px] opacity-75 font-mono"></span>
+              <span id="lbl-filter-completed" data-i18n-en="Completed" data-i18n-he="סיימו">Completed</span> <span id="count-filter-completed" class="text-[10px] opacity-75 font-mono"></span>
             </button>
           </div>
         </div>
@@ -4952,28 +4966,28 @@
         </div>
 
         <div class="flex items-center justify-end gap-1.5 shrink-0 w-full sm:w-auto pt-2 sm:pt-0 border-t border-slate-800/40 sm:border-t-0" id="drawer-header-actions">
-          <button type="button" id="btn-drawer-toggle-edit" onclick="toggleStudentDrawerCrmEdit()" class="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs rounded-xl font-semibold transition" title="Edit Student Info & Guardian">
+          <button type="button" id="btn-drawer-toggle-edit" onclick="toggleStudentDrawerCrmEdit()" class="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs rounded-xl font-semibold transition" data-i18n-title-en="Edit Student Info &amp; Guardian" data-i18n-title-he="עריכת פרטי התלמיד וההורים" title="Edit Student Info & Guardian">
             <i data-lucide="pencil" class="w-3.5 h-3.5 text-slate-300"></i>
-            <span class="hidden sm:inline">Edit Info</span>
+            <span class="hidden sm:inline" data-i18n-en="Edit Info" data-i18n-he="עריכת פרטים">Edit Info</span>
           </button>
-          <button type="button" id="btn-drawer-outreach" onclick="if(APP_STATE.activeStudentDrawerId) openOutreachModal(APP_STATE.activeStudentDrawerId, 'parent')" class="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 text-xs rounded-xl font-bold transition" title="Send Update or Reminder">
+          <button type="button" id="btn-drawer-outreach" onclick="if(APP_STATE.activeStudentDrawerId) openOutreachModal(APP_STATE.activeStudentDrawerId, 'parent')" class="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 text-xs rounded-xl font-bold transition" data-i18n-title-en="Send Update or Reminder" data-i18n-title-he="שלח עדכון או תזכורת" title="Send Update or Reminder">
             <i data-lucide="send" class="w-3.5 h-3.5 text-emerald-400"></i>
-            <span>Update</span>
+            <span data-i18n-en="Update" data-i18n-he="עדכון">Update</span>
           </button>
-          <button type="button" id="btn-drawer-toggle-ai" onclick="toggleStudentDrawerAi()" class="flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 border border-indigo-400/35 text-xs rounded-xl font-bold transition" title="AI Profile Assistant">
+          <button type="button" id="btn-drawer-toggle-ai" onclick="toggleStudentDrawerAi()" class="flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 border border-indigo-400/35 text-xs rounded-xl font-bold transition" data-i18n-title-en="AI Profile Assistant" data-i18n-title-he="עוזר AI לפרופיל" title="AI Profile Assistant">
             <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-300"></i>
-            <span>AI</span>
+            <span data-i18n-en="AI" data-i18n-he="עוזר AI">AI</span>
           </button>
           <button type="button" onclick="switchTab('study'); closeStudentDrawer();" class="hidden" aria-hidden="true">
             <span id="drawer-btn-curriculum-label">Curriculum</span>
           </button>
-          <button type="button" id="btn-drawer-archive-student" onclick="if(APP_STATE.activeStudentDrawerId) archiveStudent(APP_STATE.activeStudentDrawerId)" class="p-1.5 text-slate-400 hover:text-amber-300 rounded-xl hover:bg-slate-800 transition active:scale-95" title="Archive Student">
+          <button type="button" id="btn-drawer-archive-student" onclick="if(APP_STATE.activeStudentDrawerId) archiveStudent(APP_STATE.activeStudentDrawerId)" class="p-1.5 text-slate-400 hover:text-amber-300 rounded-xl hover:bg-slate-800 transition active:scale-95" data-i18n-title-en="Archive Student" data-i18n-title-he="העבר לארכיון" title="Archive Student">
             <i data-lucide="archive" class="w-4 h-4"></i>
           </button>
-          <button type="button" id="btn-drawer-delete-student" onclick="if(APP_STATE.activeStudentDrawerId) deleteStudent(APP_STATE.activeStudentDrawerId)" class="p-1.5 text-slate-400 hover:text-red-400 rounded-xl hover:bg-slate-800 transition active:scale-95" title="Delete Student">
+          <button type="button" id="btn-drawer-delete-student" onclick="if(APP_STATE.activeStudentDrawerId) deleteStudent(APP_STATE.activeStudentDrawerId)" class="p-1.5 text-slate-400 hover:text-red-400 rounded-xl hover:bg-slate-800 transition active:scale-95" data-i18n-title-en="Delete Student" data-i18n-title-he="מחק תלמיד" title="Delete Student">
             <i data-lucide="trash-2" class="w-4 h-4"></i>
           </button>
-          <button type="button" onclick="closeStudentDrawer()" class="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition active:scale-95" title="Close">
+          <button type="button" onclick="closeStudentDrawer()" class="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition active:scale-95" data-i18n-title-en="Close" data-i18n-title-he="סגור" title="Close">
             <i data-lucide="x" class="w-5 h-5"></i>
           </button>
         </div>
@@ -6517,9 +6531,63 @@
       localStorage.removeItem('tutor_gemini_model');
     }
 
+    function resolveInitialLanguage() {
+      try {
+        const searchStr = (typeof window !== 'undefined' && window.location && typeof window.location.search === 'string' && window.location.search)
+          || (typeof location !== 'undefined' && location && typeof location.search === 'string' ? location.search : '');
+        if (searchStr) {
+          const m = searchStr.match(/(?:^\?|&)lang=(he|en)(?:&|$)/i);
+          if (m && m[1]) {
+            const urlLang = m[1].toLowerCase();
+            if (typeof localStorage !== 'undefined') localStorage.setItem('tutor_lang', urlLang);
+            return urlLang;
+          }
+        }
+        const saved = typeof localStorage !== 'undefined' ? (localStorage.getItem('tutor_lang') || '') : '';
+        if (saved === 'he' || saved === 'en') return saved;
+        if (typeof navigator !== 'undefined' && typeof navigator.language === 'string' && navigator.language.toLowerCase().startsWith('he')) {
+          return 'he';
+        }
+      } catch (_) {}
+      return 'en';
+    }
+
+    function tr(en, he) {
+      return (typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he') ? he : en;
+    }
+
+    function getStudentDisplayName(student) {
+      if (!student) return '';
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      if (isHe && student.nameHe && String(student.nameHe).trim()) {
+        return String(student.nameHe).trim();
+      }
+      return String(student.name || '');
+    }
+
+    function applyDeclarativeI18n() {
+      if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      const textEls = document.querySelectorAll('[data-i18n-en][data-i18n-he]') || [];
+      textEls.forEach(el => {
+        const val = isHe ? el.getAttribute('data-i18n-he') : el.getAttribute('data-i18n-en');
+        if (val !== null) el.textContent = val;
+      });
+      const phEls = document.querySelectorAll('[data-i18n-placeholder-en][data-i18n-placeholder-he]') || [];
+      phEls.forEach(el => {
+        const val = isHe ? el.getAttribute('data-i18n-placeholder-he') : el.getAttribute('data-i18n-placeholder-en');
+        if (val !== null) el.placeholder = val;
+      });
+      const titleEls = document.querySelectorAll('[data-i18n-title-en][data-i18n-title-he]') || [];
+      titleEls.forEach(el => {
+        const val = isHe ? el.getAttribute('data-i18n-title-he') : el.getAttribute('data-i18n-title-en');
+        if (val !== null) el.title = val;
+      });
+    }
+
     // Application State
     const APP_STATE = {
-      lang: localStorage.getItem('tutor_lang') || 'en', // 'en' or 'he'
+      lang: resolveInitialLanguage(), // 'en' or 'he'
       activeTab: 'study', // 'study', 'students', 'calendar'
       enableHebrewCalendar: localStorage.getItem('tutor_enable_hebrew_calendar') === 'true',
       activeStudyCategory: 'lessons', // 'lessons', 'reading', 'speech', 'custom'
@@ -10567,7 +10635,7 @@
                   <span>✨</span>
                   <span>${isHe ? 'אזור הלמידה שלי' : 'My Learning Space'}</span>
                 </div>
-                <h1 dir="auto" class="text-2xl sm:text-3xl font-black text-white tracking-tight truncate">${isHe ? `שלום, ${escapeHtml(stu.name)}!` : `Welcome back, ${escapeHtml(stu.name)}!`}</h1>
+                <h1 dir="auto" class="text-2xl sm:text-3xl font-black text-white tracking-tight truncate">${isHe ? `שלום, ${escapeHtml(getStudentDisplayName(stu))}!` : `Welcome back, ${escapeHtml(getStudentDisplayName(stu))}!`}</h1>
                 <div class="flex items-center gap-1.5 sm:gap-2.5 flex-wrap text-[11px] sm:text-sm">
                   ${stu.subject ? `<span class="px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-xl bg-white/20 border border-white/25 font-bold">${escapeHtml(stu.subject)}</span>` : ''}
                   ${stu.gradeOrDate ? `<span class="px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-xl bg-black/20 border border-white/15 font-mono font-semibold">${escapeHtml(stu.gradeOrDate)}</span>` : ''}
@@ -12921,6 +12989,10 @@
       const html = document.documentElement;
       html.setAttribute('dir', isHe ? 'rtl' : 'ltr');
       html.setAttribute('lang', isHe ? 'he' : 'en');
+      if (typeof document !== 'undefined') {
+        document.title = isHe ? 'TutorPilot · הסטודיו החכם למורים פרטיים' : 'TutorPilot · Private Tutoring Studio';
+      }
+      applyDeclarativeI18n();
 
       const t = I18N[APP_STATE.lang];
 
@@ -30033,11 +30105,12 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       const baseOrigin = (typeof window !== 'undefined' && window.location && window.location.origin && !window.location.origin.startsWith('file:') && window.location.origin !== 'null')
         ? window.location.origin
         : 'https://tutorpilot.us';
-      if (!student) return `${baseOrigin}/?student=1`;
+      if (!student) return `${baseOrigin}/?student=1${(APP_STATE && APP_STATE.lang === 'he') ? '&lang=he' : ''}`;
       const sName = String(student.name || '').trim();
       const sCode = String(student.studentAccessCode || '').toUpperCase().trim();
-      if (!sName || !sCode) return `${baseOrigin}/?student=1`;
-      return `${baseOrigin}/?student=1&student_name=${encodeURIComponent(sName)}&student_code=${encodeURIComponent(sCode)}`;
+      const langSuffix = (APP_STATE && APP_STATE.lang === 'he') ? '&lang=he' : '';
+      if (!sName || !sCode) return `${baseOrigin}/?student=1${langSuffix}`;
+      return `${baseOrigin}/?student=1&student_name=${encodeURIComponent(sName)}&student_code=${encodeURIComponent(sCode)}${langSuffix}`;
     }
 
     function copyStudentPortalInvite(studentId) {
@@ -30551,10 +30624,11 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       // Render Calm Hero Header
       const header = document.getElementById('drawer-header-content');
       if (header) {
+        const displayStudentName = getStudentDisplayName(student);
         const avatarHtml = student.avatar
           ? `<img src="${escapeHtml(resolveAuthenticatedMediaUrl(student.avatar))}" class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-brand-500/60 shadow-sm shrink-0">`
           : `<div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-brand-600/20 text-brand-300 border border-brand-500/30 flex items-center justify-center font-extrabold text-xl shrink-0">
-              ${escapeHtml((student.name || 'S').charAt(0).toUpperCase())}
+              ${escapeHtml((displayStudentName || 'S').charAt(0).toUpperCase())}
             </div>`;
 
         header.innerHTML = `
@@ -30569,7 +30643,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           </div>
           <div class="min-w-0 flex-1 space-y-1">
             <div class="flex items-center gap-2 flex-wrap">
-              <h3 dir="auto" class="text-lg sm:text-xl font-extrabold text-white tracking-tight leading-snug break-words">${escapeHtml(student.name)}</h3>
+              <h3 dir="auto" class="text-lg sm:text-xl font-extrabold text-white tracking-tight leading-snug break-words">${escapeHtml(displayStudentName)}</h3>
               ${currentStatus !== 'active' ? `<span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg border shrink-0 ${statusBadgeCls}">${escapeHtml(statusLabel)}</span>` : ''}
             </div>
             <div class="flex items-center gap-x-2.5 gap-y-1 flex-wrap text-xs text-slate-400">
@@ -30673,11 +30747,16 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
                 <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-amber-400"></i>
-                <span>Edit Student Details & Guardian</span>
+                <span>${isHe ? 'עריכת פרטי תלמיד והורים' : 'Edit Student Details & Guardian'}</span>
               </span>
               <button type="button" onclick="toggleStudentDrawerCrmEdit('${student.id}')" class="px-3 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold transition">
-                Done
+                ${isHe ? 'סיום' : 'Done'}
               </button>
+            </div>
+
+            <div class="text-xs">
+              <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'שם בעברית במצב עברית (אופציונלי)' : 'Hebrew Name in Hebrew Mode (Optional)'}</label>
+              <input type="text" dir="rtl" id="drawer-student-name-he-input" value="${escapeHtml(student.nameHe || '')}" onchange="updateStudentDrawerField('${student.id}', 'nameHe', this.value)" placeholder="${isHe ? 'לדוגמה: נועם אדלר' : 'e.g. נועם אדלר'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400" />
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
@@ -31736,6 +31815,9 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       saveStudentsToStorage(true);
       pushStudentToCloud(student);
       renderStudents();
+      if (field === 'nameHe' && APP_STATE.activeStudentDrawerId === student.id) {
+        renderStudentDrawer(student.id, true);
+      }
     }
 
     function updateStudentContinuityField(studentId, field, value) {
@@ -32010,7 +32092,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                 </div>
                 <div class="relative z-10">${avatarHtml}</div>
               </div>
-              <h4 dir="auto" class="text-lg sm:text-xl font-extrabold text-white truncate group-hover:text-indigo-400 transition flex-1 min-w-0">${escapeHtml(student.name)}</h4>
+              <h4 dir="auto" class="text-lg sm:text-xl font-extrabold text-white truncate group-hover:text-indigo-400 transition flex-1 min-w-0">${escapeHtml(getStudentDisplayName(student))}</h4>
             </div>
           </div>
         `;

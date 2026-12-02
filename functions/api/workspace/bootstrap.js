@@ -35,6 +35,7 @@ export function mapStudentRowToClient(row) {
   return {
     id: row.id,
     name: row.name,
+    nameHe: profile.nameHe || '',
     subject: profile.subject || row.parsha_or_date || '',
     parshaOrDate: row.parsha_or_date || profile.gradeOrDate || '',
     gradeOrDate: profile.gradeOrDate || row.parsha_or_date || '',

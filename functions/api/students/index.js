@@ -53,6 +53,7 @@ export function buildStudentDbFields(body, existingRow, user) {
     : 'child';
 
   const profileObj = {
+    nameHe: String((body && (body.nameHe ?? body.name_he)) ?? existingProfile.nameHe ?? '').trim(),
     subject: String((body && body.subject) ?? existingProfile.subject ?? ''),
     gradeOrDate: String((body && body.gradeOrDate) ?? existingProfile.gradeOrDate ?? ''),
     gradeLevel: String((body && body.gradeLevel) ?? existingProfile.gradeLevel ?? 'Standard / All Levels'),
