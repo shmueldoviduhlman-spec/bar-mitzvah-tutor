@@ -9590,10 +9590,13 @@
       try {
         updateCloudStatusPill('syncing');
         await ensureStudentMediaUploaded(student);
-        await apiFetch('/api/students/' + encodeURIComponent(student.id), {
+        const res = await apiFetch('/api/students/' + encodeURIComponent(student.id), {
           method: 'PUT',
           body: JSON.stringify(student)
         });
+        if (res && res.student && res.student.ledger) {
+          student.ledger = res.student.ledger;
+        }
         updateCloudStatusPill('connected');
       } catch (err) {
         if (err && (err.code === 'SUBSCRIPTION_READ_ONLY' || err.status === 402)) {
@@ -30687,14 +30690,14 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                 ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
                 : 'bg-slate-800/90 text-slate-300 border-slate-700')));
         const portalBadgeLabel = portalSubStatus === 'comped'
-          ? (isHe ? 'גישה חינמית ✓' : 'Free Grant ✓')
+          ? (isHe ? 'פורטל תלמיד: גישה חינמית ✓' : 'Student Portal: Free Grant ✓')
           : (portalSubStatus === 'active'
-            ? (isHe ? 'מנוי פעיל ($5)' : 'Active ($5/mo)')
+            ? (isHe ? 'פורטל תלמיד: פעיל ($5 לחודש)' : 'Student Portal: Active ($5/mo)')
             : (portalSubStatus === 'trialing'
-              ? (isHe ? 'ניסיון 7 ימים' : '7-Day Trial')
+              ? (isHe ? 'פורטל תלמיד: ניסיון 7 ימים' : 'Student Portal: 7-Day Free Trial')
               : ((portalSubStatus === 'past_due' || portalSubStatus === 'canceled' || portalSubStatus === 'read_only')
-                ? (isHe ? 'קריאה בלבד' : 'Read-Only')
-                : (isHe ? 'לא הופעל עדיין' : 'Not Activated'))));
+                ? (isHe ? 'פורטל תלמיד: קריאה בלבד' : 'Student Portal: Read-Only')
+                : (isHe ? 'פורטל תלמיד: טרם חובר ע"י הורה' : 'Student Portal: Not Connected Yet'))));
 
         const ledger = typeof getStudentLedgerSnapshot === 'function'
           ? getStudentLedgerSnapshot(student)
@@ -30723,89 +30726,120 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                 <span class="text-slate-600">&bull;</span>
                 <span class="font-bold font-mono ${(ledger.balanceOwedCents || 0) > 0 ? 'text-amber-300' : 'text-emerald-300'}">${isHe ? 'יתרה:' : 'Owed:'} ${typeof formatMoneyCents === 'function' ? formatMoneyCents(ledger.balanceOwedCents || 0) : ('$0.00')}</span>
               </div>
-              <button type="button" id="btn-drawer-billing-toggle" onclick="toggleStudentDrawerBillingDetails('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 text-xs font-semibold flex items-center gap-1.5 transition" title="${isHe ? 'תעריף, תשלומים וקוד הורה' : 'Billing, Payments & Parent Code'}">
+              <button type="button" id="btn-drawer-billing-toggle" onclick="toggleStudentDrawerBillingDetails('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 text-xs font-semibold flex items-center gap-1.5 transition" title="${isHe ? 'תעריף, תשלומים וקוד הורה' : 'Lesson Rate, Payments & Parent Portal'}">
                 <span>${isHe ? 'תשלומים ופרטים' : 'Billing & Details'}</span>
                 <i data-lucide="${isBillingExpanded ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5"></i>
               </button>
             </div>
 
-            <div id="drawer-student-billing-details" class="${isBillingExpanded ? 'space-y-2.5 pt-2.5 border-t border-slate-800/75' : 'hidden space-y-2.5 pt-2.5 border-t border-slate-800/75'}">
-              <div class="flex items-center justify-between gap-2 flex-wrap">
-                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${portalBadgeCls}">${escapeHtml(portalBadgeLabel)}</span>
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <button type="button" id="btn-drawer-ai-recap" onclick="openSessionRecapModal('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/35 text-[11px] font-bold flex items-center gap-1 transition">
-                    <i data-lucide="mic" class="w-3 h-3"></i>
-                    <span>${isHe ? 'סיכום שיעור AI' : 'AI Lesson Recap'}</span>
+            <div id="drawer-student-billing-details" class="${isBillingExpanded ? 'space-y-2.5 pt-3 border-t border-slate-800/75' : 'hidden space-y-2.5 pt-3 border-t border-slate-800/75'}">
+              <!-- Block 1: Lesson Rate & Payments -->
+              <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-800 space-y-3">
+                <div>
+                  <div class="text-xs font-bold text-white flex items-center gap-1.5">
+                    <i data-lucide="dollar-sign" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <span>${isHe ? 'תעריף לשיעור ותשלומים' : 'Lesson Rate & Payments'}</span>
+                  </div>
+                  <p class="text-[11px] text-slate-400 mt-0.5">${isHe ? 'קבע את המחיר לשיעור ובקש או תעד תשלומים (ללא עמלת פלטפורמה).' : 'Track what you charge per class and log payments (0% platform fee).'}</p>
+                </div>
+
+                <div class="space-y-1">
+                  <label class="text-[11px] text-slate-300 font-semibold block">${isHe ? 'מחיר לשיעור ($)' : 'Price per Lesson ($)'}</label>
+                  <div class="flex items-center gap-2">
+                    <input id="drawer-student-rate-input" type="number" min="0" step="1" value="${escapeHtml(rateDollars)}" placeholder="e.g. 60" onkeydown="if(event.key==='Enter'){ event.preventDefault(); updateStudentBillingMeta('${student.id}', { lessonRateDollars: this.value }); }" onchange="updateStudentBillingMeta('${student.id}', { lessonRateDollars: this.value })" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-emerald-400" />
+                    <button type="button" id="btn-save-student-rate" onclick="updateStudentBillingMeta('${student.id}', { lessonRateDollars: (document.getElementById('drawer-student-rate-input') ? document.getElementById('drawer-student-rate-input').value : '') })" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white keep-white text-xs font-bold transition shrink-0">
+                      ${isHe ? 'שמור' : 'Save'}
+                    </button>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left rtl:text-right">
+                  <button type="button" id="btn-drawer-request-payment" onclick="openPaymentRequestModal('${student.id}')" class="p-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition shadow-sm text-left rtl:text-right">
+                    <div class="text-xs font-extrabold flex items-center gap-1.5">
+                      <i data-lucide="send" class="w-3.5 h-3.5 shrink-0"></i>
+                      <span>${isHe ? 'בקש תשלום מהורה' : 'Request Payment'}</span>
+                    </div>
+                    <div class="text-[10px] font-medium opacity-85 mt-0.5">${isHe ? 'שלח קישור תשלום (כרטיס / Zelle / מזומן)' : 'Send parent a payment link (Card / Zelle / Cash App)'}</div>
                   </button>
-                  <button type="button" id="btn-drawer-request-payment" onclick="openPaymentRequestModal('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 transition shadow-sm">
-                    <i data-lucide="send" class="w-3 h-3"></i>
-                    <span>${isHe ? 'בקש תשלום' : 'Request Payment'}</span>
+                  <button type="button" id="btn-drawer-record-paid" onclick="openPaymentRequestModal('${student.id}', 'record_paid')" class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition text-left rtl:text-right">
+                    <div class="text-xs font-bold flex items-center gap-1.5">
+                      <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+                      <span>${isHe ? 'תעד תשלום ישיר (Zelle / מזומן)' : 'Log Cash / Zelle Paid'}</span>
+                    </div>
+                    <div class="text-[10px] text-slate-400 mt-0.5">${isHe ? 'כבר שילמו לך ישירות? סמן כאן לאיפוס היתרה' : 'Already got paid directly? Record it here to clear balance'}</div>
                   </button>
                 </div>
+
+                ${openReqs.length > 0 ? `
+                  <div class="space-y-1.5 pt-1 border-t border-slate-800/75">
+                    ${openReqs.map(req => {
+                      const isPendingConfirm = req.status === 'pending_confirmation';
+                      return `
+                        <div class="p-2.5 rounded-xl ${isPendingConfirm ? 'bg-amber-500/15 border border-amber-400/45' : 'bg-slate-950/75 border border-slate-800'} flex items-center justify-between gap-2 flex-wrap text-xs">
+                          <div class="min-w-0 flex-1">
+                            <div class="font-bold ${isPendingConfirm ? 'text-amber-200' : 'text-slate-100'} flex items-center gap-2 flex-wrap">
+                              <span class="font-mono">${typeof formatMoneyCents === 'function' ? formatMoneyCents(req.amountCents || req.amount_cents || 0) : ''}</span>
+                              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isPendingConfirm ? 'bg-amber-500/25 text-amber-200' : 'bg-slate-800 text-slate-300'}">${isPendingConfirm ? (isHe ? 'ממתין לאישור קבלה' : 'Parent Reported Sent') : (isHe ? 'נשלח / פתוח' : 'Sent / Open')}</span>
+                              ${req.reportedMethod || req.reported_method ? `<span class="text-[11px] text-amber-300 font-semibold">(${escapeHtml(req.reportedMethod || req.reported_method)})</span>` : ''}
+                            </div>
+                            ${req.description ? `<div class="text-[11px] text-slate-400 truncate">${escapeHtml(req.description)}</div>` : ''}
+                          </div>
+                          <div class="flex items-center gap-1.5 shrink-0">
+                            ${isPendingConfirm ? `
+                              <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[11px] transition">
+                                ${isHe ? 'אשר קבלה ✓' : 'Confirm Received ✓'}
+                              </button>
+                              <button type="button" onclick="reopenLessonPaymentRequest('${req.id}', '${student.id}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold">
+                                ${isHe ? 'טרם התקבל' : 'Still Waiting'}
+                              </button>
+                            ` : `
+                              ${req.payToken || req.pay_token ? `<button type="button" onclick="copyPaymentRequestLink('${escapeHtml(req.payToken || req.pay_token)}')" class="px-2 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/35 text-[11px] font-bold">${isHe ? 'העתק קישור' : 'Copy Pay Link'}</button>` : ''}
+                              <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold">${isHe ? 'סמן שולם' : 'Mark Paid'}</button>
+                            `}
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : ''}
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs items-end">
-                <div class="p-2 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
-                  <label class="text-[10px] text-slate-400 font-semibold block">${isHe ? 'תעריף לשיעור ($)' : 'Rate ($/lesson)'}</label>
-                  <input id="drawer-student-rate-input" type="number" min="0" step="1" value="${escapeHtml(rateDollars)}" placeholder="e.g. 60" onchange="updateStudentBillingMeta('${student.id}', { lessonRateDollars: this.value })" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-emerald-400" />
+              <!-- Block 2: Parent & Student Portal -->
+              <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-800 space-y-2.5">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <span class="text-xs font-bold text-white flex items-center gap-1.5">
+                    <i data-lucide="users" class="w-3.5 h-3.5 text-sky-400"></i>
+                    <span>${isHe ? 'חיבור הורה ואזור תלמיד' : 'Parent & Student Portal'}</span>
+                  </span>
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${portalBadgeCls}">${escapeHtml(portalBadgeLabel)}</span>
                 </div>
-                <div class="p-2 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
-                  <label class="text-[10px] text-slate-400 font-semibold block">${isHe ? 'סוג פורטל' : 'Portal Type'}</label>
-                  <select id="drawer-student-learner-type" onchange="updateStudentBillingMeta('${student.id}', { learnerType: this.value })" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-indigo-400">
-                    <option value="child" ${learnerTypeVal === 'child' ? 'selected' : ''}>${isHe ? 'ילד + הורה משלם' : 'Child + Parent Pays'}</option>
-                    <option value="adult_student" ${learnerTypeVal === 'adult_student' ? 'selected' : ''}>${isHe ? 'תלמיד בוגר (משלם בעצמו)' : 'Adult Student (Self-Pay)'}</option>
+                <p class="text-[11px] text-slate-400 leading-relaxed">
+                  ${portalTabUnlocked
+                    ? (isHe ? 'הורים יכולים להתחבר עם קוד ההורה למטה כדי לצפות בסיכומי שיעור ולשלם.' : 'Parents can connect with the code below to view lesson recaps and pay invoices.')
+                    : (isHe ? 'ההורה טרם חיבר את החשבון שלו. שלח להורה את הקוד כדי לפתוח את אזור התלמיד.' : "The parent has not linked their account yet. Share the Parent Invite Code in Tab 1 so they can connect and activate this student's portal.")}
+                </p>
+
+                <div class="space-y-1">
+                  <label class="text-[11px] text-slate-300 font-semibold block">${isHe ? 'מי משלם עבור השיעורים?' : 'Who manages payments?'}</label>
+                  <select id="drawer-student-learner-type" onchange="updateStudentBillingMeta('${student.id}', { learnerType: this.value })" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-400">
+                    <option value="child" ${learnerTypeVal === 'child' ? 'selected' : ''}>${isHe ? 'הורה משלם (תלמיד צעיר)' : 'Parent pays (Child student)'}</option>
+                    <option value="adult_student" ${learnerTypeVal === 'adult_student' ? 'selected' : ''}>${isHe ? 'התלמיד משלם בעצמו (בוגר)' : 'Student pays themselves (Adult)'}</option>
                   </select>
                 </div>
-                <button type="button" id="btn-drawer-record-paid" onclick="openPaymentRequestModal('${student.id}', 'record_paid')" class="w-full px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition">
-                  ${isHe ? 'סמן ששולם ישירות' : 'Record Paid Direct (0% Cut)'}
-                </button>
+
+                ${portalTabUnlocked ? `
+                  <div class="pt-2 border-t border-slate-800/75 flex items-center justify-between gap-2 flex-wrap text-xs">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-slate-300 font-semibold">${isHe ? 'קוד הזמנה להורה:' : 'Parent Invite Code:'}</span>
+                      <code id="drawer-parent-connect-code" class="px-2 py-0.5 rounded-md bg-slate-950 border border-sky-400/35 text-sky-300 font-mono font-bold tracking-wider">${escapeHtml(parentConnectCode)}</code>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <button type="button" onclick="copyParentConnectCode('${student.id}')" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35 text-[11px] font-bold transition" title="Copy parent invite code">${isHe ? 'העתק קוד' : 'Copy Code'}</button>
+                      <button type="button" onclick="openPortalActivationModal('${student.id}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold transition" title="Open ready-to-send parent message">${isHe ? 'שלח הזמנה' : 'Send Invite'}</button>
+                    </div>
+                  </div>
+                ` : ''}
               </div>
-
-              ${portalTabUnlocked ? `
-                <div class="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 flex-wrap text-xs">
-                  <div class="flex items-center gap-2 flex-wrap">
-                    <span class="text-slate-400 font-semibold">${isHe ? 'קוד הורה:' : 'Parent Code:'}</span>
-                    <code id="drawer-parent-connect-code" class="px-2 py-0.5 rounded-md bg-slate-900 border border-sky-400/35 text-sky-300 font-mono font-bold tracking-wider">${escapeHtml(parentConnectCode)}</code>
-                  </div>
-                  <div class="flex items-center gap-1.5">
-                    <button type="button" onclick="copyParentConnectCode('${student.id}')" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35 text-[11px] font-bold transition">${isHe ? 'העתק' : 'Copy'}</button>
-                    <button type="button" onclick="openPortalActivationModal('${student.id}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold transition">${isHe ? 'הזמנה' : 'Invite'}</button>
-                  </div>
-                </div>
-              ` : ''}
-
-              ${openReqs.length > 0 ? `
-                <div class="space-y-1.5">
-                  ${openReqs.map(req => {
-                    const isPendingConfirm = req.status === 'pending_confirmation';
-                    return `
-                      <div class="p-2.5 rounded-xl ${isPendingConfirm ? 'bg-amber-500/15 border border-amber-400/45' : 'bg-slate-900/85 border border-slate-800'} flex items-center justify-between gap-2 flex-wrap text-xs">
-                        <div class="min-w-0 flex-1">
-                          <div class="font-bold ${isPendingConfirm ? 'text-amber-200' : 'text-slate-100'} flex items-center gap-2 flex-wrap">
-                            <span class="font-mono">${typeof formatMoneyCents === 'function' ? formatMoneyCents(req.amountCents || req.amount_cents || 0) : ''}</span>
-                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isPendingConfirm ? 'bg-amber-500/25 text-amber-200' : 'bg-slate-800 text-slate-300'}">${isPendingConfirm ? (isHe ? 'ממתין לאישור קבלה' : 'Parent Reported Sent') : (isHe ? 'נשלח / פתוח' : 'Sent / Open')}</span>
-                            ${req.reportedMethod || req.reported_method ? `<span class="text-[11px] text-amber-300 font-semibold">(${escapeHtml(req.reportedMethod || req.reported_method)})</span>` : ''}
-                          </div>
-                          ${req.description ? `<div class="text-[11px] text-slate-400 truncate">${escapeHtml(req.description)}</div>` : ''}
-                        </div>
-                        <div class="flex items-center gap-1.5 shrink-0">
-                          ${isPendingConfirm ? `
-                            <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[11px] transition">
-                              ${isHe ? 'אשר קבלה ✓' : 'Confirm Received ✓'}
-                            </button>
-                            <button type="button" onclick="reopenLessonPaymentRequest('${req.id}', '${student.id}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold">
-                              ${isHe ? 'טרם התקבל' : 'Still Waiting'}
-                            </button>
-                          ` : `
-                            ${req.payToken || req.pay_token ? `<button type="button" onclick="copyPaymentRequestLink('${escapeHtml(req.payToken || req.pay_token)}')" class="px-2 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/35 text-[11px] font-bold">${isHe ? 'העתק קישור' : 'Copy Pay Link'}</button>` : ''}
-                            <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold">${isHe ? 'סמן שולם' : 'Mark Paid'}</button>
-                          `}
-                        </div>
-                      </div>
-                    `;
-                  }).join('')}
-                </div>
-              ` : ''}
             </div>
           </div>
         `;
@@ -31137,6 +31171,14 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       const student = APP_STATE.students.find(s => s.id === studentId);
       if (!student) return;
       student[field] = value;
+      if (field === 'hourlyRate') {
+        const cents = parseDollarsInputToCents(value);
+        student.lessonRateCents = cents;
+        if (student.ledger) {
+          student.ledger.lessonRateCents = cents;
+          student.ledger.effectiveRateCents = cents;
+        }
+      }
       saveStudentsToStorage(true);
       pushStudentToCloud(student);
       renderStudents();
@@ -40178,8 +40220,10 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
         const recentPayments = Array.isArray(student.recentPayments)
           ? student.recentPayments
           : (Array.isArray(student.payments) ? student.payments : (Array.isArray(student.ledger.recentPayments) ? student.ledger.recentPayments : []));
+        const ledgerEffective = Number(student.ledger.effectiveRateCents ?? student.ledger.lessonRateCents ?? 0) || 0;
+        const syncedRateCents = ledgerEffective > 0 ? ledgerEffective : parsedRate;
         return {
-          lessonRateCents: Number(student.ledger.effectiveRateCents ?? student.ledger.lessonRateCents ?? parsedRate) || 0,
+          lessonRateCents: syncedRateCents,
           lessonsTaught: Number(student.ledger.lessonsTaught ?? student.lessonsTaught ?? 0) || 0,
           lessonsMissed: Number(student.ledger.lessonsMissed ?? ((Number(student.ledger.canceledSessionsCount || 0)) + (Number(student.ledger.noShowSessionsCount || 0)))) || 0,
           totalBilledCents: Number(student.ledger.totalChargesCents ?? student.ledger.totalBilledCents ?? 0) || 0,
@@ -40346,11 +40390,18 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       if (!guardTutorWriteAllowed()) return;
       const student = (APP_STATE.students || []).find(s => s.id === studentId);
       if (!student || !patch) return;
+      let rateMsg = '';
       if (patch.lessonRateDollars !== undefined) {
         const cents = parseDollarsInputToCents(patch.lessonRateDollars);
         student.lessonRateCents = cents;
-        student.hourlyRate = cents > 0 ? `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}/hr` : '';
-        if (student.ledger) student.ledger.lessonRateCents = cents;
+        student.hourlyRate = cents > 0 ? `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}/lesson` : '';
+        if (student.ledger) {
+          student.ledger.lessonRateCents = cents;
+          student.ledger.effectiveRateCents = cents;
+        }
+        rateMsg = cents > 0
+          ? `Lesson rate saved ($${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}/lesson)`
+          : 'Lesson rate cleared';
       }
       if (patch.learnerType === 'adult_student' || patch.learnerType === 'adult' || patch.learnerType === 'child') {
         student.learnerType = isAdultLearnerType(patch.learnerType) ? 'adult_student' : 'child';
@@ -40358,7 +40409,7 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       saveStudentsToStorage(true);
       await pushStudentToCloud(student);
       if (APP_STATE.activeStudentDrawerId === student.id) renderStudentDrawer(student.id, true);
-      showToast('Student billing settings updated');
+      showToast(rateMsg || 'Student billing settings updated');
     }
 
     function updateTutorReadOnlyBanner() {

@@ -8220,6 +8220,81 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.students = prevStudents82;
   sandbox.APP_STATE.activeStudentDrawerId = prevDrawer82;
 
+  // =========================================================================
+  // GATE 83: Lesson Rate Persistence Fix & Clear Plain-English Billing & Details
+  // =========================================================================
+  console.log('\n[GATE 83] Checking lesson rate persistence fix (effectiveRateCents sync) & clear Billing & Details UI...');
+  const prevStudents83 = sandbox.APP_STATE.students;
+  const prevDrawer83 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevAccess83 = sandbox.APP_STATE.accessMode;
+  const prevPolicy83 = sandbox.APP_STATE.billingPolicy;
+  sandbox.APP_STATE.accessMode = 'active';
+  sandbox.APP_STATE.billingPolicy = { ...(sandbox.APP_STATE.billingPolicy || {}), defaultRateCents: 0 };
+
+  const stu83 = {
+    id: 'stu_rate_83',
+    name: 'Rate Persistence Learner',
+    subject: 'Parsha',
+    portalStatus: 'not_activated',
+    portalUnlocked: false,
+    parentConnectCode: 'PAR-83RATE',
+    lessonRateCents: 0,
+    hourlyRate: '',
+    skills: sandbox.getDefaultStudentSkills(),
+    schedule: [],
+    sharedNotes: [],
+    ledger: {
+      lessonRateCents: 0,
+      effectiveRateCents: 0,
+      lessonsTaught: 0,
+      balanceOwedCents: 0,
+      openRequests: []
+    }
+  };
+  sandbox.APP_STATE.students = [stu83];
+  sandbox.APP_STATE.activeStudentDrawerId = stu83.id;
+  sandbox.drawerBillingExpandedMap[stu83.id] = true;
+
+  // 1. Save $75 lesson rate even when ledger started with effectiveRateCents: 0
+  await sandbox.updateStudentBillingMeta(stu83.id, { lessonRateDollars: '75' });
+  const rateSavedHtml83 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    stu83.lessonRateCents === 7500 &&
+    stu83.ledger.effectiveRateCents === 7500 &&
+    stu83.ledger.lessonRateCents === 7500 &&
+    rateSavedHtml83.includes('id="drawer-student-rate-input"') &&
+    rateSavedHtml83.includes('value="75"'),
+    'updateStudentBillingMeta syncs student.lessonRateCents & ledger.effectiveRateCents so rate value="75" sticks after re-render'
+  );
+
+  // 2. Clearing rate resets cleanly back to 0 without phantom stale values
+  await sandbox.updateStudentBillingMeta(stu83.id, { lessonRateDollars: '' });
+  const clearedHtml83 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    stu83.lessonRateCents === 0 &&
+    stu83.ledger.effectiveRateCents === 0 &&
+    clearedHtml83.includes('value=""'),
+    'Clearing lesson rate resets lessonRateCents and effectiveRateCents back to 0 cleanly'
+  );
+
+  // 3. Plain-English headings, explicit Save button, Log Cash/Zelle Paid, and Not Connected Yet label
+  assert(
+    (clearedHtml83.includes('Lesson Rate &amp; Payments') || clearedHtml83.includes('Lesson Rate & Payments')) &&
+    (clearedHtml83.includes('Parent &amp; Student Portal') || clearedHtml83.includes('Parent & Student Portal')),
+    'Billing & Details separates rate/payment controls from parent/student portal settings cleanly'
+  );
+  assert(
+    clearedHtml83.includes('id="btn-save-student-rate"') &&
+    clearedHtml83.includes('Log Cash / Zelle Paid') &&
+    clearedHtml83.includes('Student Portal: Not Connected Yet'),
+    'Billing & Details provides explicit rate Save button, plain-English payment logging, and clear Not Connected Yet status'
+  );
+
+  sandbox.APP_STATE.students = prevStudents83;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer83;
+  sandbox.APP_STATE.accessMode = prevAccess83;
+  sandbox.APP_STATE.billingPolicy = prevPolicy83;
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);
