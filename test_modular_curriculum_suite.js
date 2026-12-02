@@ -9265,6 +9265,82 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.calendar = prevCal89;
   sandbox.applyLanguageDirection();
 
+  // --- GATE 90: Milestone M158 Tutor -> Enrolled Courses Cleanup ---
+  console.log('\n--- Running Gate 90: Clean Tutor Enrolled Courses Rows (Name + %, Remove Teach Next & Plan) ---');
+  const prevStudents90 = sandbox.APP_STATE.students;
+  const prevCourses90 = sandbox.APP_STATE.customCourses;
+  const prevDrawer90 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevLang90 = sandbox.APP_STATE.lang;
+
+  const crs90 = {
+    id: 'crs_90_clean',
+    title_en: 'Trope Foundations',
+    title_he: 'יסודות הטעמים',
+    icon: '📖',
+    lessons: [
+      { id: 'les_90_1', lesson_num: 1, title_en: 'Intro', title_he: 'פתיחה' },
+      { id: 'les_90_2', lesson_num: 2, title_en: 'Etnachta', title_he: 'אתנחתא' },
+      { id: 'les_90_3', lesson_num: 3, title_en: 'Zakef Katon', title_he: 'זקף קטון' },
+      { id: 'les_90_4', lesson_num: 4, title_en: 'Sof Pasuk', title_he: 'סוף פסוק' }
+    ]
+  };
+  const stu90 = {
+    id: 'stu_90_clean',
+    name: 'Noam',
+    nameHe: 'נועם',
+    skills: sandbox.getDefaultStudentSkills(),
+    schedule: [],
+    sharedNotes: [],
+    completedTopics: {
+      'crs_90_clean_les_90_1': true,
+      'crs_90_clean_les_90_2': true
+    }
+  };
+  sandbox.APP_STATE.customCourses = [crs90];
+  sandbox.APP_STATE.students = [stu90];
+  sandbox.APP_STATE.lang = 'he';
+  sandbox.applyLanguageDirection();
+  delete sandbox.drawerCourseExpandedMap[crs90.id];
+
+  sandbox.openStudentDrawer(stu90.id);
+  sandbox.openStudentProfileView(stu90.id, 'tutor');
+  sandbox.switchStudentDrawerProgressSubTab(stu90.id, 'courses');
+
+  const coursesHtml90 = getOrCreateElem('drawer-body-content').innerHTML;
+  const coursesSection90 = coursesHtml90.slice(coursesHtml90.indexOf('id="drawer-progress-section-courses"'));
+  assert(
+    coursesSection90.includes('id="drawer-course-card-crs_90_clean"') &&
+    coursesSection90.includes('id="btn-toggle-drawer-course-crs_90_clean"') &&
+    coursesSection90.includes('יסודות הטעמים') &&
+    coursesSection90.includes('50%') &&
+    coursesSection90.includes('width: 50%') &&
+    !coursesSection90.includes('Teach Next') &&
+    !coursesSection90.includes('פתח שיעור הבא') &&
+    !coursesSection90.includes('חלוקה ליומן') &&
+    !coursesSection90.includes('openBreakdownPlannerModal('),
+    'Collapsed Tutor course row shows only course name, completion percentage, and progress bar without Teach Next or Plan clutter'
+  );
+
+  sandbox.toggleStudentDrawerCourseExpand(crs90.id);
+  const coursesExpanded90 = getOrCreateElem('drawer-body-content').innerHTML;
+  const expandedSection90 = coursesExpanded90.slice(coursesExpanded90.indexOf('id="drawer-progress-section-courses"'));
+  assert(
+    expandedSection90.includes('התקדמות התלמיד בקורס') &&
+    expandedSection90.includes('2 / 4 (50%)') &&
+    expandedSection90.includes('אתנחתא') &&
+    expandedSection90.includes('זקף קטון') &&
+    expandedSection90.includes('>שלח<') &&
+    expandedSection90.includes('data-lucide="chevron-down"'),
+    'Expanded Tutor course reveals clean per-student progress summary, lessons, compact Send action, and chevron-down'
+  );
+
+  sandbox.toggleStudentDrawerCourseExpand(crs90.id);
+  sandbox.APP_STATE.students = prevStudents90;
+  sandbox.APP_STATE.customCourses = prevCourses90;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer90;
+  sandbox.APP_STATE.lang = prevLang90;
+  sandbox.applyLanguageDirection();
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);
