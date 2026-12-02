@@ -8673,6 +8673,134 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.activeCourseId = prevActiveCourse86;
   sandbox.APP_STATE.activeStudentDrawerId = prevDrawer86;
 
+  // Gate 87: Phase 3 Native Israeli Hebrew Landing Page, Auth, Onboarding, Portals, Settings & Billing Modals
+  console.log('\n[Gate 87] Verifying Phase 3 Native Israeli Hebrew Landing, Auth, Onboarding, Portals & Settings...');
+  const prevLang87 = sandbox.APP_STATE.lang;
+  const prevPortalMode87 = sandbox.APP_STATE.studentPortalMode;
+  const prevPortalStu87 = sandbox.APP_STATE.studentPortalStudent;
+  const prevFamily87 = sandbox.APP_STATE.familyPortal;
+  const htmlSrc87 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+
+  sandbox.APP_STATE.lang = 'he';
+  sandbox.applyLanguageDirection();
+
+  // 1. Public Landing Page & Sandbox & Study Planner
+  sandbox.applyLandingLocalization();
+  sandbox.selectLandingNiche('barmitzvah');
+  sandbox.selectLandingView('studio');
+  const landingStudioHe87 = getOrCreateElem('landing-sandbox-body').innerHTML;
+  sandbox.selectLandingView('portal');
+  const landingPortalHe87 = getOrCreateElem('landing-sandbox-body').innerHTML;
+  sandbox.selectLandingView('outreach');
+  const landingOutreachHe87 = getOrCreateElem('landing-sandbox-body').innerHTML;
+  const landingPlannerHe87 = getOrCreateElem('landing-planner-output').innerHTML;
+  assert(
+    htmlSrc87.includes('onclick="toggleLanguage()" class="inline-flex items-center gap-1') &&
+    landingStudioHe87.includes('ברכות העלייה לתורה וקריאה שוטפת בפרשה') &&
+    landingStudioHe87.includes('תצוגת מקור וביאור זה לצד זה') &&
+    landingPortalHe87.includes('תצוגת פורטל תלמיד') &&
+    landingPortalHe87.includes('סמן שיעורי בית כהושלמו') &&
+    landingOutreachHe87.includes('סיכום התקדמות להורים (לחיצה אחת)') &&
+    landingPlannerHe87.includes('שלב 1 · יסודות וקריאה מדויקת') &&
+    landingPlannerHe87.includes('שבועות '),
+    'Public Landing Page sandbox, mobile switcher & study planner render native Israeli Hebrew'
+  );
+
+  // 2. Auth Screen declarative Hebrew + no 770770 leak
+  assert(
+    htmlSrc87.includes('data-i18n-he="מורה"') &&
+    htmlSrc87.includes('data-i18n-he="הורה / בוגר"') &&
+    htmlSrc87.includes('data-i18n-he="תלמיד"') &&
+    htmlSrc87.includes('data-i18n-he="פתח את אזור התלמיד שלי"') &&
+    !htmlSrc87.includes('e.g. 770770') &&
+    !htmlSrc87.includes('לדוגמה: 770770'),
+    'Auth lock screen includes native Hebrew role tabs and labels without exposing join code 770770'
+  );
+
+  // 3. 60s Onboarding Wizard Steps 1, 2, 3 in Hebrew
+  sandbox.goToOnboardingStep(1);
+  const obStep1He87 = getOrCreateElem('onboarding-wizard-body').innerHTML;
+  sandbox.goToOnboardingStep(2);
+  const obStep2He87 = getOrCreateElem('onboarding-wizard-body').innerHTML;
+  sandbox.goToOnboardingStep(3);
+  const obStep3He87 = getOrCreateElem('onboarding-wizard-body').innerHTML;
+  assert(
+    htmlSrc87.includes('data-i18n-he="ברוך הבא ל־TutorPilot · הקמת סטודיו ב־60 שניות"') &&
+    obStep1He87.includes('בר / בת מצווה ולימודי יהדות') &&
+    obStep1He87.includes('המשך לחבילת הפתיחה') &&
+    obStep2He87.includes('בנה לי סטודיו מוכן ←') &&
+    obStep2He87.includes('התחל מדף חלק') &&
+    obStep3He87.includes('כניסה לסטודיו שלי ←'),
+    '60s Onboarding Wizard & starter packs render native Israeli Hebrew across Steps 1-3'
+  );
+
+  // 4. Student Portal & Parent Portal in Hebrew
+  const stu87 = {
+    id: 'stu_he_87',
+    name: 'Noam Malihi',
+    nameHe: 'נועם מליחי',
+    subject: 'טעמי המקרא',
+    portalStatus: 'active',
+    portalUnlocked: true,
+    skills: {
+      ...sandbox.getDefaultStudentSkills(),
+      homework: { task: 'תרגול פתיחה', targetReps: 3, repsDone: 1, timerMinutes: 10, xpPoints: 25, completed: false },
+      assignedTests: [{ id: 't87', title: 'בוחן ברכות', completed: false, questions: [{ q: 'ברכה ראשונה?', options: ['ברכו', 'שהכל'], correct: 0 }] }]
+    },
+    schedule: []
+  };
+  const xpHe87 = sandbox.computeStudentHomeworkXp(stu87);
+  sandbox.APP_STATE.studentPortalMode = true;
+  sandbox.APP_STATE.studentPortalStudent = stu87;
+  sandbox.renderStudentPortalView();
+  const stuPortalHe87 = getOrCreateElem('view-student-portal').innerHTML;
+
+  sandbox.APP_STATE.studentPortalMode = false;
+  sandbox.APP_STATE.familyPortal = {
+    active: true,
+    user: { fullName: 'שרה מליחי', email: 'sarah@example.com' },
+    linkedStudents: [stu87]
+  };
+  sandbox.renderParentPortalView();
+  const parentPortalHe87 = getOrCreateElem('view-parent-portal').innerHTML;
+  assert(
+    xpHe87.levelTitle === 'כוכב עולה' &&
+    stuPortalHe87.includes('רמה 1: כוכב עולה') &&
+    stuPortalHe87.includes('⭐ תרגלתי! (+1 כוכב)') &&
+    stuPortalHe87.includes('התחל טיימר') &&
+    stuPortalHe87.includes('שלח מבדק') &&
+    parentPortalHe87.includes('לוח בקרה להורים') &&
+    parentPortalHe87.includes('id="btn-parent-lang-toggle"') &&
+    parentPortalHe87.includes('נועם מליחי') &&
+    parentPortalHe87.includes('שיעורים שהתקיימו') &&
+    parentPortalHe87.includes('יתרה לתשלום'),
+    'Student Portal and Parent Portal render native Israeli Hebrew controls, XP badges, and Hebrew student name'
+  );
+
+  // 5. Billing Settings tabs + Settings / Student / Recap / Schedule modals Hebrew coverage
+  sandbox.switchBillingSettingsTab('plan');
+  const billPlanHe87 = getOrCreateElem('modal-billing-settings-body').innerHTML;
+  sandbox.switchBillingSettingsTab('rules');
+  const billRulesHe87 = getOrCreateElem('modal-billing-settings-body').innerHTML;
+  sandbox.switchBillingSettingsTab('payouts');
+  const billPayoutsHe87 = getOrCreateElem('modal-billing-settings-body').innerHTML;
+  assert(
+    billPlanHe87.includes('מנוי ושיתוף $1') &&
+    billRulesHe87.includes('שמור תעריפים וכללים') &&
+    billPayoutsHe87.includes('שמור פרטי תשלום') &&
+    htmlSrc87.includes('data-i18n-he="הגדרות מורה"') &&
+    htmlSrc87.includes('data-i18n-he="הוספת תלמיד חדש"') &&
+    htmlSrc87.includes('data-i18n-he="סיכום שיעור ועדכון הורים"') &&
+    htmlSrc87.includes('data-i18n-he="שמור שיעור ביומן"'),
+    'Settings, Billing Settings tabs, Add Student, Session Recap, and Schedule Lesson modals render native Hebrew'
+  );
+
+  sandbox.APP_STATE.familyPortal = prevFamily87;
+  sandbox.APP_STATE.studentPortalMode = prevPortalMode87;
+  sandbox.APP_STATE.studentPortalStudent = prevPortalStu87;
+  sandbox.APP_STATE.lang = prevLang87;
+  sandbox.applyLanguageDirection();
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);
