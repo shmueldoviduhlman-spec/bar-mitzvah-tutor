@@ -9146,7 +9146,8 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   );
   assert(
     sandbox.studentProfileViewMap[manualStu89.id] === 'home' &&
-    bodyHome89.includes('id="student-profile-view-home" class="space-y-4"') &&
+    bodyHome89.includes('id="student-profile-view-home" class="space-y-2.5"') &&
+    bodyHome89.includes('id="student-profile-tabs-bar" class="space-y-2.5"') &&
     bodyHome89.includes('id="btn-student-profile-tab-progress"') &&
     bodyHome89.includes('id="btn-student-profile-tab-portal"') &&
     bodyHome89.includes('id="btn-student-hub-parent"') &&
@@ -9155,7 +9156,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     bodyHome89.includes('אזור התלמיד') &&
     bodyHome89.includes('הורים ותשלומים') &&
     bodyHome89.includes('פרופיל והגדרות'),
-    'Student Home displays all 4 navigation boxes cleanly'
+    'Student Home displays all 4 navigation rows as a unified vertical list cleanly'
   );
 
   // Drill into each of the 4 dedicated full-screen sub-pages & return via handleStudentDrawerBackAction
@@ -9164,7 +9165,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     sandbox.studentProfileViewMap[manualStu89.id] === 'tutor' &&
     getOrCreateElem('drawer-header-content').classList.contains('hidden') &&
-    tutorBody89.includes('id="student-profile-view-home" class="hidden space-y-4"') &&
+    tutorBody89.includes('id="student-profile-view-home" class="hidden space-y-2.5"') &&
     tutorBody89.includes('id="student-profile-panel-progress" class="space-y-4"') &&
     tutorBody89.includes('id="student-profile-panel-portal" class="hidden space-y-4"') &&
     getOrCreateElem('lbl-drawer-nav-back').textContent === 'אבי',
@@ -9210,7 +9211,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     sandbox.studentProfileViewMap[manualStu89.id] === 'home' &&
     !getOrCreateElem('drawer-header-content').classList.contains('hidden') &&
-    backBody89.includes('id="student-profile-view-home" class="space-y-4"') &&
+    backBody89.includes('id="student-profile-view-home" class="space-y-2.5"') &&
     backBody89.includes('id="student-profile-panel-settings" class="hidden space-y-4"'),
     'handleStudentDrawerBackAction returns cleanly from sub-page back to Student Home Hub'
   );
