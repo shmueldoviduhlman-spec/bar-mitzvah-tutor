@@ -4299,6 +4299,21 @@
         </div>
 
         <div>
+          <label data-i18n-en="Profile &amp; Login Type" data-i18n-he="סוג פרופיל והתחברות" id="lbl-student-learner-type" class="block text-xs font-medium text-slate-300 mb-1.5">Profile &amp; Login Type</label>
+          <input type="hidden" id="new-student-learner-type" value="child">
+          <div id="new-student-learner-type-group" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button type="button" id="btn-new-student-type-child" onclick="selectNewStudentLearnerType('child')" class="p-2.5 rounded-xl border border-indigo-500 bg-indigo-500/15 text-left rtl:text-right transition">
+              <div class="text-xs font-extrabold text-white" data-i18n-en="Parent + Student" data-i18n-he="הורה + תלמיד בנפרד">Parent + Student</div>
+              <div class="text-[11px] text-slate-300 mt-0.5 leading-snug" data-i18n-en="Parent logs in first; student portal unlocks after." data-i18n-he="הורה מתחבר קודם; אזור התלמיד נפתח אחריו.">Parent logs in first; student portal unlocks after.</div>
+            </button>
+            <button type="button" id="btn-new-student-type-adult" onclick="selectNewStudentLearnerType('adult_student')" class="p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-left rtl:text-right hover:border-slate-500 transition">
+              <div class="text-xs font-extrabold text-white" data-i18n-en="Adult Student" data-i18n-he="תלמיד בוגר (עצמאי)">Adult Student</div>
+              <div class="text-[11px] text-slate-400 mt-0.5 leading-snug" data-i18n-en="Self-paying student logs in with one unified profile." data-i18n-he="התלמיד מתחבר ומשלם בפרופיל אחוד אחד.">Self-paying student logs in with one unified profile.</div>
+            </button>
+          </div>
+        </div>
+
+        <div>
           <label data-i18n-en="Primary Course / Subject" data-i18n-he="קורס או תחום ראשי" id="lbl-student-parsha" class="block text-xs font-medium text-slate-300 mb-1">Primary Course / Subject</label>
           <select id="new-student-parsha-select" onchange="handleParshaSelectChange(this.value)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-brand-500">
             <!-- Populated dynamically via JS -->
@@ -10388,18 +10403,29 @@
     function openStudentViewPreviewModal(studentId, focusQuizId) {
       const student = (APP_STATE.students || []).find(s => s.id === (studentId || APP_STATE.activeStudentDrawerId));
       if (!student) return;
-      if (typeof isStudentPortalTabUnlocked === 'function' && !isStudentPortalTabUnlocked(student)) {
-        showToast('Student View unlocks after Parent connects & activates (or Super Admin grants access).', true);
+      const isSuperAdmin = typeof isSuperAdminUser === 'function' && isSuperAdminUser();
+      if (!isSuperAdmin && typeof isStudentPortalTabUnlocked === 'function' && !isStudentPortalTabUnlocked(student)) {
+        const isAdult = typeof isAdultLearnerType === 'function' ? isAdultLearnerType(student.learnerType) : (student.learnerType === 'adult_student' || student.learnerType === 'adult');
+        showToast(isAdult ? 'Student & Billing View unlocks after the Adult Student logs in and activates.' : 'Student View unlocks after Parent connects & activates (or Super Admin grants access).', true);
         if (typeof openPortalActivationModal === 'function') openPortalActivationModal(student.id);
         return;
       }
       ensureStudentSkills(student);
-      APP_STATE.previewPortalStudent = JSON.parse(JSON.stringify(student));
+      const previewCopy = JSON.parse(JSON.stringify(student));
+      if (typeof getStudentLedgerSnapshot === 'function') {
+        previewCopy.ledger = getStudentLedgerSnapshot(student);
+      }
+      APP_STATE.previewPortalStudent = previewCopy;
       if (focusQuizId && focusQuizId !== 'test') portalActiveQuizId = focusQuizId;
       else if (focusQuizId === 'test' && student.skills?.assignedTest?.id) portalActiveQuizId = student.skills.assignedTest.id;
       const modal = document.getElementById('modal-student-view-preview');
       const titleEl = document.getElementById('student-preview-modal-title');
-      if (titleEl) titleEl.textContent = `Student View Preview · ${student.name || 'Student'}`;
+      const isAdultPreview = typeof isAdultLearnerType === 'function' ? isAdultLearnerType(student.learnerType) : (student.learnerType === 'adult_student' || student.learnerType === 'adult');
+      if (titleEl) {
+        titleEl.textContent = isAdultPreview
+          ? `Adult Student & Billing Preview · ${student.name || 'Student'}`
+          : `Student View Preview · ${student.name || 'Student'}`;
+      }
       renderStudentPortalView();
       if (modal) modal.classList.remove('hidden');
       if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
@@ -12337,9 +12363,15 @@
           </div>
 
           <div class="p-4 rounded-2xl bg-slate-950/75 border border-emerald-500/30 space-y-3">
-            <div class="text-sm font-extrabold text-white flex items-center gap-2">
-              <i data-lucide="users" class="w-4 h-4 text-emerald-400"></i>
-              <span>${isHe ? 'תצוגת פורטל ההורה (Admin)' : 'Parent Portal Preview (Super Admin)'}</span>
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="text-sm font-extrabold text-white flex items-center gap-2">
+                <i data-lucide="users" class="w-4 h-4 text-emerald-400"></i>
+                <span>${isHe ? 'תצוגת פורטל ההורה (Admin)' : 'Parent Portal Preview (Super Admin)'}</span>
+              </div>
+              <button type="button" id="btn-admin-toggle-inline-parent-preview" onclick="toggleAdminInlineParentPreview()" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition flex items-center gap-1.5 ${isAdminInlineParentPreviewEnabled() ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-white'}">
+                <i data-lucide="${isAdminInlineParentPreviewEnabled() ? 'check-circle-2' : 'circle'}" class="w-3.5 h-3.5"></i>
+                <span>${isAdminInlineParentPreviewEnabled() ? (isHe ? 'כפתור צפייה בהורה פעיל בפרופילים' : 'View Parent in Profiles: ON') : (isHe ? 'הפעל כפתור צפייה בהורה בפרופילים' : 'Enable View Parent in Profiles')}</span>
+              </button>
             </div>
             <p class="text-slate-400 leading-relaxed">${isHe ? 'בדיקה חיה של לוח ההורה (הודעות, יתרה, טופס פרטים) בלי להתנתק מהמערכת.' : 'Inspect the live Family & Parent Dashboard for a student or all active students without logging out.'}</p>
             <div class="flex items-center gap-2">
@@ -12390,6 +12422,33 @@
       if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
     }
 
+    function isAdminInlineParentPreviewEnabled() {
+      if (!isSuperAdminUser()) return false;
+      try {
+        return localStorage.getItem('tp_admin_inline_parent_preview_enabled') === '1';
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function toggleAdminInlineParentPreview() {
+      if (!isSuperAdminUser()) return;
+      const next = !isAdminInlineParentPreviewEnabled();
+      try {
+        localStorage.setItem('tp_admin_inline_parent_preview_enabled', next ? '1' : '0');
+      } catch (_) {}
+      if (typeof renderAdminPreviewsTab === 'function') renderAdminPreviewsTab();
+      if (APP_STATE.activeStudentDrawerId && typeof renderStudentDrawer === 'function') {
+        renderStudentDrawer(APP_STATE.activeStudentDrawerId, true);
+      }
+      if (typeof showToast === 'function') {
+        const isHe = APP_STATE.lang === 'he';
+        showToast(next
+          ? (isHe ? 'כפתור "צפה כהורה" הופעל בתוך פרופילי התלמידים' : 'View Parent button enabled inside Student Profiles')
+          : (isHe ? 'כפתור "צפה כהורה" הוסתר מפרופילי התלמידים' : 'View Parent button hidden from Student Profiles'));
+      }
+    }
+
     function openAdminPreviewParentPortal(studentId) {
       if (!isSuperAdminUser()) return;
       const selEl = document.getElementById('admin-preview-parent-select');
@@ -12433,6 +12492,8 @@
 
     if (typeof window !== 'undefined') {
       window.renderAdminPreviewsTab = renderAdminPreviewsTab;
+      window.isAdminInlineParentPreviewEnabled = isAdminInlineParentPreviewEnabled;
+      window.toggleAdminInlineParentPreview = toggleAdminInlineParentPreview;
       window.openAdminPreviewStudentPortal = openAdminPreviewStudentPortal;
       window.openAdminPreviewParentPortal = openAdminPreviewParentPortal;
       window.exitAdminParentPortalPreview = exitAdminParentPortalPreview;
@@ -31764,7 +31825,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       if (subpageTitleEl) {
         const viewLabels = {
           tutor: isHe ? 'אזור המורה' : 'Tutor',
-          portal: isHe ? 'אזור התלמיד' : 'Student',
+          portal: isIndependentPre ? (isHe ? 'תלמיד ותשלומים' : 'Student & Billing') : (isHe ? 'אזור התלמיד' : 'Student'),
           parent: isHe ? 'הורים ותשלומים' : 'Parent & Billing',
           settings: isHe ? 'פרופיל והגדרות' : 'Profile & Settings'
         };
@@ -32796,23 +32857,29 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                 </div>
               </div>
 
-              <div class="space-y-1">
-                <label class="text-[11px] text-slate-300 font-semibold block">${isHe ? 'מי משלם עבור השיעורים?' : 'Who manages payments?'}</label>
-                <select id="drawer-student-learner-type" onchange="updateStudentBillingMeta('${student.id}', { learnerType: this.value })" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-400">
-                  <option value="child" ${learnerTypeVal === 'child' ? 'selected' : ''}>${isHe ? 'הורה משלם (תלמיד צעיר)' : 'Parent pays (Child student)'}</option>
-                  <option value="adult_student" ${learnerTypeVal === 'adult_student' ? 'selected' : ''}>${isHe ? 'התלמיד עצמאי ומשלם בעצמו' : 'Independent student (Pays themselves)'}</option>
-                </select>
+              <div class="space-y-1.5">
+                <label class="text-[11px] text-slate-300 font-semibold block">${isHe ? 'סוג פרופיל והתחברות' : 'Profile &amp; Login Type'}</label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button type="button" id="btn-settings-type-child" onclick="updateStudentBillingMeta('${student.id}', { learnerType: 'child' })" class="p-2.5 rounded-xl border text-left rtl:text-right transition ${learnerTypeVal === 'child' ? 'border-indigo-500 bg-indigo-500/15 text-white' : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500'}">
+                    <div class="text-xs font-extrabold">${isHe ? 'הורה + תלמיד בנפרד' : 'Separate Parent + Student'}</div>
+                    <div class="text-[10px] opacity-80 mt-0.5">${isHe ? 'הורה מתחבר קודם; קוד תלמיד נפתח אחריו.' : 'Parent logs in first; student code unlocks after.'}</div>
+                  </button>
+                  <button type="button" id="btn-settings-type-adult" onclick="updateStudentBillingMeta('${student.id}', { learnerType: 'adult_student' })" class="p-2.5 rounded-xl border text-left rtl:text-right transition ${learnerTypeVal === 'adult_student' ? 'border-teal-500 bg-teal-500/15 text-white' : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-slate-500'}">
+                    <div class="text-xs font-extrabold">${isHe ? 'תלמיד בוגר (משלם בעצמו)' : 'Adult Student (Self-Paying)'}</div>
+                    <div class="text-[10px] opacity-80 mt-0.5">${isHe ? 'התלמיד מתחבר בפרופיל אחוד (למידה + תשלומים).' : 'Student logs in to one unified Learning + Billing portal.'}</div>
+                  </button>
+                </div>
               </div>
 
               <div class="pt-2.5 border-t border-slate-800/75 space-y-2">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <span class="text-[11px] font-bold text-slate-300">${isHe ? 'חיבור הורה ואזור תלמיד' : 'Parent & Student Portal'}</span>
+                  <span class="text-[11px] font-bold text-slate-300">${isIndependentStudent ? (isHe ? 'קוד התחברות לתלמיד בוגר' : 'Adult Student Portal') : (isHe ? 'חיבור הורה ואזור תלמיד' : 'Parent &amp; Student Portal')}</span>
                   <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${portalBadgeCls}">${escapeHtml(portalBadgeLabel)}</span>
                 </div>
                 ${parentConnectCode ? `
                   <div class="flex items-center justify-between gap-2 flex-wrap">
                     <div class="flex items-center gap-2 flex-wrap">
-                      <span class="text-slate-400 font-semibold">${isHe ? 'קוד חיבור להורה:' : 'Parent Connect Code:'}</span>
+                      <span class="text-slate-400 font-semibold">${isIndependentStudent ? (isHe ? 'קוד חיבור לתלמיד בוגר:' : 'Adult Connect Code:') : (isHe ? 'קוד חיבור להורה:' : 'Parent Connect Code:')}</span>
                       <code id="drawer-parent-connect-code" class="px-2 py-0.5 rounded-md bg-slate-900 border border-sky-400/35 text-sky-300 font-mono font-bold tracking-wider">${escapeHtml(parentConnectCode)}</code>
                     </div>
                     <div class="flex items-center gap-1.5">
@@ -32852,7 +32919,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                 <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
               </span>
               <div class="text-xs text-slate-300 flex items-center gap-1.5 flex-wrap min-w-0">
-                <span class="font-bold text-sky-200">${isHe ? 'קוד הורה לחיבור:' : 'Parent Connect Code:'}</span>
+                <span class="font-bold text-sky-200">${isIndependentStudent ? (isHe ? 'קוד חיבור לתלמיד בוגר:' : 'Adult Connect Code:') : (isHe ? 'קוד הורה לחיבור:' : 'Parent Connect Code:')}</span>
                 <code id="drawer-parent-connect-code" class="px-2 py-0.5 rounded-md bg-slate-950 border border-sky-400/40 text-sky-300 font-mono font-bold tracking-wider">${escapeHtml(parentConnectCode)}</code>
               </div>
             </div>
@@ -32995,7 +33062,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                       <i data-lucide="share-2" class="w-5 h-5"></i>
                     </span>
                     <div class="min-w-0 space-y-0.5">
-                      <div class="text-sm sm:text-base font-extrabold text-white">${isHe ? 'אזור התלמיד' : 'Student'}</div>
+                      <div class="text-sm sm:text-base font-extrabold text-white">${isIndependentStudent ? (isHe ? 'תלמיד ותשלומים' : 'Student & Billing') : (isHe ? 'אזור התלמיד' : 'Student')}</div>
                       <div class="text-xs text-slate-400 truncate">${isIndependentStudent ? (isHe ? 'שיעורי בית • יעדים • משותף • תשלומים' : 'Homework • Goals • Shared • Billing') : (isHe ? 'שיעורי בית • יעדים • משותף' : 'Homework • Goals • Shared')}</div>
                     </div>
                   </div>
@@ -33016,8 +33083,8 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                       <i data-lucide="lock" class="w-4 h-4"></i>
                     </span>
                     <div class="min-w-0 space-y-0.5">
-                      <div class="text-sm sm:text-base font-extrabold text-white">${isHe ? 'אזור התלמיד' : 'Student'}</div>
-                      <div class="text-xs text-slate-400 truncate">${isHe ? 'חבר הורה לפתיחת אזור התלמיד' : 'Connect parent to unlock Student Portal'}</div>
+                      <div class="text-sm sm:text-base font-extrabold text-white">${isIndependentStudent ? (isHe ? 'תלמיד ותשלומים' : 'Student & Billing') : (isHe ? 'אזור התלמיד' : 'Student')}</div>
+                      <div class="text-xs text-slate-400 truncate">${isIndependentStudent ? (isHe ? 'התלמיד הבוגר צריך להתחבר כדי לפתוח' : 'Adult student must log in to unlock') : (isHe ? 'חבר הורה לפתיחת אזור התלמיד' : 'Connect parent to unlock Student Portal')}</div>
                     </div>
                   </div>
                   <i data-lucide="chevron-right" class="w-5 h-5 text-slate-500 shrink-0 rtl:rotate-180"></i>
@@ -33197,6 +33264,18 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           <!-- SUB-PAGE 3: PARENT & BILLING (Pure Tutor-Parent Interaction, Zero Settings!) -->
           ${!isIndependentStudent ? `
             <div id="student-profile-panel-parent" class="${activeView === 'parent' ? 'space-y-4' : 'hidden space-y-4'}">
+              ${(typeof isAdminInlineParentPreviewEnabled === 'function' && isAdminInlineParentPreviewEnabled()) ? `
+                <div id="drawer-admin-view-parent-bar" class="px-4 py-2.5 rounded-2xl bg-emerald-950/35 border border-emerald-500/35 flex items-center justify-between gap-2 flex-wrap">
+                  <div class="text-xs font-bold text-emerald-200 flex items-center gap-2">
+                    <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+                    <span>${isHe ? 'תצוגת מנהל ראשי של פורטל ההורה' : 'Super Admin Parent Portal Inspector'}</span>
+                  </div>
+                  <button type="button" id="btn-drawer-view-parent" onclick="openAdminPreviewParentPortal('${student.id}')" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white keep-white font-bold text-xs transition active:scale-95 flex items-center gap-1.5 shadow-sm">
+                    <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                    <span>${isHe ? 'צפה כהורה' : 'View Parent'}</span>
+                  </button>
+                </div>
+              ` : ''}
               ${billingLedgerCardHtml}
 
               <!-- Quick 1-Tap Progress Update & Reminder Actions -->
@@ -33857,6 +33936,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       if (guardianEmailInput) guardianEmailInput.value = '';
       const hourlyRateInput = document.getElementById('new-student-hourly-rate');
       if (hourlyRateInput) hourlyRateInput.value = '';
+      if (typeof selectNewStudentLearnerType === 'function') selectNewStudentLearnerType('child');
 
       const cancelBtn = document.getElementById('btn-cancel-add-student');
       if (cancelBtn) cancelBtn.textContent = t.cancel;
@@ -33905,6 +33985,25 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       if (hourlyRateInput) { hourlyRateInput.value = ''; hourlyRateInput.removeAttribute('value'); }
     }
 
+    function selectNewStudentLearnerType(type) {
+      const val = (type === 'adult_student' || type === 'adult') ? 'adult_student' : 'child';
+      const hidden = document.getElementById('new-student-learner-type');
+      if (hidden) hidden.value = val;
+      const childBtn = document.getElementById('btn-new-student-type-child');
+      const adultBtn = document.getElementById('btn-new-student-type-adult');
+      if (childBtn) {
+        childBtn.className = val === 'child'
+          ? 'p-2.5 rounded-xl border border-indigo-500 bg-indigo-500/15 text-left rtl:text-right transition'
+          : 'p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-left rtl:text-right hover:border-slate-500 transition';
+      }
+      if (adultBtn) {
+        adultBtn.className = val === 'adult_student'
+          ? 'p-2.5 rounded-xl border border-teal-500 bg-teal-500/15 text-left rtl:text-right transition'
+          : 'p-2.5 rounded-xl border border-slate-700 bg-slate-950 text-left rtl:text-right hover:border-slate-500 transition';
+      }
+    }
+    if (typeof window !== 'undefined') window.selectNewStudentLearnerType = selectNewStudentLearnerType;
+
     function handleCreateStudent(e) {
       e.preventDefault();
       const t = I18N[APP_STATE.lang];
@@ -33922,6 +34021,8 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       const guardianPhone = (document.getElementById('new-student-guardian-phone') && document.getElementById('new-student-guardian-phone').value.trim()) || '';
       const guardianEmail = (document.getElementById('new-student-guardian-email') && document.getElementById('new-student-guardian-email').value.trim()) || '';
       const hourlyRate = (document.getElementById('new-student-hourly-rate') && document.getElementById('new-student-hourly-rate').value.trim()) || '';
+      const rawLearnerType = document.getElementById('new-student-learner-type') ? document.getElementById('new-student-learner-type').value : 'child';
+      const learnerType = (rawLearnerType === 'adult_student' || rawLearnerType === 'adult') ? 'adult_student' : 'child';
 
       if (!name) {
         showToast(t.toastNameRequired);
@@ -33936,6 +34037,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       const newStudent = {
         id: "stu_" + Date.now(),
         name: name,
+        learnerType: learnerType,
         subject: selectedParsha,
         gradeOrDate: dateVal,
         parsha: selectedParsha,

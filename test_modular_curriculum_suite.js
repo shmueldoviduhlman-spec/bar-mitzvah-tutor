@@ -9402,7 +9402,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     parentPanel91.includes('id="input-drawer-parent-message"') &&
     parentPanel91.includes('id="btn-post-parent-message"') &&
     !parentPanel91.includes('id="drawer-student-rate-input"') &&
-    !parentPanel91.includes('id="drawer-student-learner-type"'),
+    !parentPanel91.includes('id="btn-settings-type-child"'),
     'Parent & Billing page contains Balance/Actions, Progress/Reminder buttons, and Direct Messaging with zero Settings inputs'
   );
 
@@ -9413,7 +9413,8 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     settingsPanel91.includes('id="drawer-billing-settings-card"') &&
     settingsPanel91.includes('id="drawer-student-rate-input"') &&
-    settingsPanel91.includes('id="drawer-student-learner-type"'),
+    settingsPanel91.includes('id="btn-settings-type-child"') &&
+    settingsPanel91.includes('id="btn-settings-type-adult"'),
     'Profile & Settings page houses lesson rate and payer settings cleanly'
   );
 
@@ -10267,6 +10268,117 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.students = prevStudents99;
   sandbox.APP_STATE.activeStudentDrawerId = prevDrawer99;
   sandbox.APP_STATE.language = prevLang99;
+
+  // Gate 100: Super Admin View Parent toggle + inline button, Add Student Profile Type selector, Adult 3-section locked-until-login Hub & Unified Preview
+  console.log('\n[Gate 100] Super Admin View Parent Toggle, Profile Type Selector & Adult Unified Preview...');
+  const prevStudents100 = sandbox.APP_STATE.students;
+  const prevUser100 = sandbox.APP_STATE.currentUser;
+  const prevDrawer100 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevLang100 = sandbox.APP_STATE.language;
+  const prevFamily100 = sandbox.APP_STATE.familyPortal;
+
+  // 1. Standard Tutor cannot enable View Parent toggle or see View Parent button
+  sandbox.APP_STATE.currentUser = { id: 'usr_std_100', email: 'tutor100@example.com', role: 'user', freeStudentPortals: false };
+  sandbox.APP_STATE.language = 'en';
+  const childStu100 = {
+    id: 'stu_child_100',
+    name: 'Yonatan Child',
+    learnerType: 'child',
+    portalStatus: 'not_activated',
+    portalUnlocked: false,
+    parentConnectCode: 'P100CHILD',
+    enrolledCourses: [],
+    completedTopics: {},
+    customGoals: [],
+    sharedNotes: [],
+    parentMessages: [],
+    ledger: { lessonsTaught: 0, balanceOwedCents: 0, openRequests: [] }
+  };
+  sandbox.APP_STATE.students = [childStu100];
+  sandbox.openStudentDrawer(childStu100.id);
+  sandbox.openStudentProfileView(childStu100.id, 'parent');
+  assert(
+    !getOrCreateElem('drawer-body-content').innerHTML.includes('id="btn-drawer-view-parent"') &&
+    !sandbox.isAdminInlineParentPreviewEnabled(),
+    'Standard tutor never sees Super Admin View Parent button'
+  );
+
+  // 2. Super Admin enables View Parent toggle in Previews & Tools -> View Parent button appears in Parent & Billing & opens that student's Parent Portal
+  sandbox.APP_STATE.currentUser = { id: 'usr_super_100', email: 'shmueldoviduhlman@gmail.com', role: 'super_admin', freeStudentPortals: false };
+  sandbox.renderAdminPreviewsTab();
+  assert(
+    getOrCreateElem('admin-previews-container').innerHTML.includes('id="btn-admin-toggle-inline-parent-preview"'),
+    'Super Admin Previews & Tools renders View Parent in Profiles toggle'
+  );
+  sandbox.toggleAdminInlineParentPreview();
+  assert(sandbox.isAdminInlineParentPreviewEnabled() === true, 'toggleAdminInlineParentPreview enables inline View Parent');
+  sandbox.openStudentProfileView(childStu100.id, 'parent');
+  assert(
+    getOrCreateElem('drawer-body-content').innerHTML.includes('id="btn-drawer-view-parent"') &&
+    getOrCreateElem('drawer-body-content').innerHTML.includes('View Parent'),
+    'Super Admin sees View Parent button inside child student Parent & Billing sub-page'
+  );
+  sandbox.openAdminPreviewParentPortal(childStu100.id);
+  assert(
+    sandbox.APP_STATE.familyPortal &&
+    sandbox.APP_STATE.familyPortal.isAdminPreview === true &&
+    sandbox.APP_STATE.familyPortal.linkedStudents.length === 1 &&
+    sandbox.APP_STATE.familyPortal.linkedStudents[0].id === childStu100.id,
+    'Clicking View Parent opens live Parent Portal scoped to that exact student'
+  );
+  sandbox.exitAdminParentPortalPreview();
+
+  // 3. Add Student modal has two-option Profile Type selector and creates locked Adult Student when selected
+  assert(
+    indexHtml.includes('id="new-student-learner-type-group"') &&
+    indexHtml.includes('id="btn-new-student-type-child"') &&
+    indexHtml.includes('id="btn-new-student-type-adult"'),
+    'Add New Student modal renders two-option Profile & Login Type selector'
+  );
+  sandbox.openAddStudentModal();
+  sandbox.selectNewStudentLearnerType('adult_student');
+  getOrCreateElem('new-student-name').value = 'Daniel Adult';
+  getOrCreateElem('new-student-parsha-select').value = 'custom';
+  getOrCreateElem('new-student-parsha-custom').value = 'Gemara';
+  getOrCreateElem('new-student-date').value = '';
+  getOrCreateElem('new-student-notes').value = '';
+  sandbox.handleCreateStudent({ preventDefault: () => {} });
+  const createdAdult100 = sandbox.APP_STATE.students.find(s => s.name === 'Daniel Adult');
+  assert(
+    createdAdult100 &&
+    createdAdult100.learnerType === 'adult_student' &&
+    createdAdult100.portalUnlocked === false &&
+    !!createdAdult100.parentConnectCode,
+    'handleCreateStudent creates Adult Student locked until Adult Student logs in with Connect Code'
+  );
+
+  // 4. Adult Student Hub has 3 sections (Tutor | Student & Billing locked | Profile & Settings) and Super Admin can preview 4-tab Adult Unified Portal
+  sandbox.openStudentDrawer(createdAdult100.id);
+  const adultHubHtml100 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    !adultHubHtml100.includes('id="btn-student-hub-parent"') &&
+    adultHubHtml100.includes('Student &amp; Billing') || adultHubHtml100.includes('Student & Billing') &&
+    adultHubHtml100.includes('Adult student must log in to unlock') &&
+    adultHubHtml100.includes('Adult Connect Code:'),
+    'Locked Adult Student Hub hides Parent & Billing, shows Student & Billing lock prompt, and labels Adult Connect Code in Settings'
+  );
+
+  sandbox.openStudentViewPreviewModal(createdAdult100.id);
+  const adultPreviewBody100 = getOrCreateElem('student-preview-modal-body').innerHTML;
+  assert(
+    getOrCreateElem('student-preview-modal-title').textContent.includes('Adult Student & Billing Preview') &&
+    adultPreviewBody100.includes('id="student-portal-tabs-bar"') &&
+    adultPreviewBody100.includes('grid-cols-2 sm:grid-cols-4'),
+    'Super Admin can preview Adult Student Unified 4-tab Portal (including Billing) before activation'
+  );
+
+  // Cleanup toggle & state
+  if (sandbox.isAdminInlineParentPreviewEnabled()) sandbox.toggleAdminInlineParentPreview();
+  sandbox.APP_STATE.students = prevStudents100;
+  sandbox.APP_STATE.currentUser = prevUser100;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer100;
+  sandbox.APP_STATE.language = prevLang100;
+  sandbox.APP_STATE.familyPortal = prevFamily100;
 
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
