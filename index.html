@@ -2236,11 +2236,11 @@
         <!-- Roster Filter Bar -->
         <div id="student-roster-filter-bar" class="flex items-center justify-between gap-3 flex-wrap">
           <div class="flex items-center gap-1.5 p-1 rounded-xl bg-slate-900/80 border border-slate-800 text-xs font-medium">
-            <button type="button" onclick="setStudentRosterFilter('all')" id="filter-btn-all" class="px-2.5 py-1 rounded-lg bg-brand-600 text-white font-semibold transition flex items-center gap-1 shadow-sm">
-              <span id="lbl-filter-all" data-i18n-en="All" data-i18n-he="הכל">All</span> <span id="count-filter-all" class="text-[10px] opacity-75 font-mono"></span>
-            </button>
-            <button type="button" onclick="setStudentRosterFilter('active')" id="filter-btn-active" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 transition flex items-center gap-1">
+            <button type="button" onclick="setStudentRosterFilter('active')" id="filter-btn-active" class="px-2.5 py-1 rounded-lg bg-brand-600 text-white font-semibold transition flex items-center gap-1 shadow-sm">
               <span id="lbl-filter-active" data-i18n-en="Active" data-i18n-he="פעילים">Active</span> <span id="count-filter-active" class="text-[10px] opacity-75 font-mono"></span>
+            </button>
+            <button type="button" onclick="setStudentRosterFilter('all')" id="filter-btn-all" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 transition flex items-center gap-1">
+              <span id="lbl-filter-all" data-i18n-en="All" data-i18n-he="הכל">All</span> <span id="count-filter-all" class="text-[10px] opacity-75 font-mono"></span>
             </button>
             <button type="button" onclick="setStudentRosterFilter('paused')" id="filter-btn-paused" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 transition flex items-center gap-1">
               <span id="lbl-filter-paused" data-i18n-en="Paused" data-i18n-he="מושהה">Paused</span> <span id="count-filter-paused" class="text-[10px] opacity-75 font-mono"></span>
@@ -6624,7 +6624,7 @@
       students: [],
       activeStudentId: null,
       activeStudentDrawerId: null,
-      studentRosterFilter: 'all', // 'all', 'active', 'paused', 'completed'
+      studentRosterFilter: 'active', // 'active', 'all', 'paused', 'completed'
       activeRecapSession: null,
       newStudentPendingAvatar: '',
       authToken: '',
@@ -33937,7 +33937,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
     }
 
     function setStudentRosterFilter(filter) {
-      APP_STATE.studentRosterFilter = filter || 'all';
+      APP_STATE.studentRosterFilter = filter || 'active';
       renderStudents();
     }
 
@@ -33982,7 +33982,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       if (lblPaused) lblPaused.textContent = t.rosterFilterPaused || 'Paused';
       if (lblCompleted) lblCompleted.textContent = t.rosterFilterCompleted || 'Completed';
 
-      const currentFilter = APP_STATE.studentRosterFilter || 'all';
+      const currentFilter = APP_STATE.studentRosterFilter || 'active';
       ['all', 'active', 'paused', 'completed'].forEach(f => {
         const btn = document.getElementById('filter-btn-' + f);
         if (!btn) return;

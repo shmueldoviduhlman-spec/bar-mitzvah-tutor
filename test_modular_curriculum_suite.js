@@ -1694,6 +1694,7 @@ console.log('\n--- Gate 21: Professional Student CRM & Attendance Tracking ---')
 assert(indexHtml.includes('id="student-roster-filter-bar"'), 'HTML contains student-roster-filter-bar');
 assert(indexHtml.includes('id="filter-btn-all"'), 'HTML contains filter-btn-all');
 assert(indexHtml.includes('id="filter-btn-active"'), 'HTML contains filter-btn-active');
+assert(indexHtml.indexOf('id="filter-btn-active"') < indexHtml.indexOf('id="filter-btn-all"'), 'Active filter tab is placed first before All');
 assert(indexHtml.includes('id="filter-btn-paused"'), 'HTML contains filter-btn-paused');
 assert(indexHtml.includes('id="filter-btn-completed"'), 'HTML contains filter-btn-completed');
 assert(indexHtml.includes('id="modal-parent-recap"'), 'HTML contains modal-parent-recap');
@@ -1728,6 +1729,7 @@ assert(liamStudent.parentContact && liamStudent.parentContact.email === 'mei.che
 assert(liamStudent.hourlyRate === '$75/hr', 'Student stores hourlyRate field');
 
 // 3. Roster Status Filtering & Counter Badges
+assert(sandbox.APP_STATE.studentRosterFilter === 'active', 'Students tab defaults to active filter');
 assert(typeof sandbox.setStudentRosterFilter === 'function', 'setStudentRosterFilter is a function');
 
 // Create a paused student and a completed student for filtering verification
