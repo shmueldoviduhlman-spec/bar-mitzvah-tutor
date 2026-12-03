@@ -10323,10 +10323,18 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     sandbox.APP_STATE.familyPortal &&
     sandbox.APP_STATE.familyPortal.isAdminPreview === true &&
     sandbox.APP_STATE.familyPortal.linkedStudents.length === 1 &&
-    sandbox.APP_STATE.familyPortal.linkedStudents[0].id === childStu100.id,
-    'Clicking View Parent opens live Parent Portal scoped to that exact student'
+    sandbox.APP_STATE.familyPortal.linkedStudents[0].id === childStu100.id &&
+    getOrCreateElem('drawer-student-detail').classList.contains('hidden') &&
+    indexHtml.includes('html.parent-portal-active #app-main-canvas > section:not(#view-parent-portal)'),
+    'Clicking View Parent closes student drawer, hides workspace views, and opens live Parent Portal for that exact student'
   );
   sandbox.exitAdminParentPortalPreview();
+  assert(
+    !getOrCreateElem('drawer-student-detail').classList.contains('hidden') &&
+    sandbox.APP_STATE.activeStudentDrawerId === childStu100.id &&
+    sandbox.studentProfileViewMap[childStu100.id] === 'parent',
+    'Returning from View Parent restores the Student Drawer directly to Parent & Billing'
+  );
 
   // 3. Add Student modal has two-option Profile Type selector and creates locked Adult Student when selected
   assert(
@@ -10352,24 +10360,78 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     'handleCreateStudent creates Adult Student locked until Adult Student logs in with Connect Code'
   );
 
-  // 4. Adult Student Hub has 3 sections (Tutor | Student & Billing locked | Profile & Settings) and Super Admin can preview 4-tab Adult Unified Portal
+  // 4. Adult Student Hub has 3 sections, Settings puts Profile Type card at top & hides Parent Contact inputs, and locked Student & Billing opens Billing while locking Homework/Goals/Notes
   sandbox.openStudentDrawer(createdAdult100.id);
   const adultHubHtml100 = getOrCreateElem('drawer-body-content').innerHTML;
   assert(
     !adultHubHtml100.includes('id="btn-student-hub-parent"') &&
-    adultHubHtml100.includes('Student &amp; Billing') || adultHubHtml100.includes('Student & Billing') &&
-    adultHubHtml100.includes('Adult student must log in to unlock') &&
-    adultHubHtml100.includes('Adult Connect Code:'),
-    'Locked Adult Student Hub hides Parent & Billing, shows Student & Billing lock prompt, and labels Adult Connect Code in Settings'
+    adultHubHtml100.includes('id="btn-student-profile-tab-portal"') &&
+    adultHubHtml100.includes('Billing ready · Homework &amp; notes unlock after student logs in') &&
+    adultHubHtml100.includes('id="drawer-settings-profile-type-card"') &&
+    !adultHubHtml100.includes('id="drawer-student-guardian-name-input"') &&
+    !adultHubHtml100.includes('id="drawer-settings-student-access-code"'),
+    'Adult Student Hub hides Parent & Billing, keeps Settings clean (Profile Type card at top, no Parent Contact inputs or child 6-char code)'
   );
 
+  sandbox.openStudentProfileView(createdAdult100.id, 'portal');
+  const adultPortalPanel100 = getOrCreateElem('drawer-body-content').innerHTML;
+  const adultTopNav100 = getOrCreateElem('drawer-top-nav-center').innerHTML;
+  assert(
+    adultTopNav100.includes('Connect Code:') &&
+    adultTopNav100.includes(createdAdult100.parentConnectCode) &&
+    adultTopNav100.includes('Adult Profile Preview') &&
+    adultPortalPanel100.includes('id="drawer-adult-portal-locked-banner"') &&
+    adultPortalPanel100.includes('id="drawer-portal-section-billing"') &&
+    !adultPortalPanel100.includes('id="btn-save-drawer-homework"'),
+    'Locked Adult Student & Billing lets tutor inspect Billing & Adult Connect Code while locking Homework until student logs in'
+  );
+
+  // 5. Super Admin can preview 4-tab Adult Unified Portal (with Adult badge) before activation
   sandbox.openStudentViewPreviewModal(createdAdult100.id);
   const adultPreviewBody100 = getOrCreateElem('student-preview-modal-body').innerHTML;
   assert(
     getOrCreateElem('student-preview-modal-title').textContent.includes('Adult Student & Billing Preview') &&
+    adultPreviewBody100.includes('id="student-portal-adult-badge"') &&
     adultPreviewBody100.includes('id="student-portal-tabs-bar"') &&
     adultPreviewBody100.includes('grid-cols-2 sm:grid-cols-4'),
-    'Super Admin can preview Adult Student Unified 4-tab Portal (including Billing) before activation'
+    'Super Admin can preview Adult Student Unified 4-tab Portal (including Adult badge and Billing) before activation'
+  );
+
+  // 6. Invite modal role copy and backend login guard for adult_student
+  sandbox.openPortalActivationModal(createdAdult100.id);
+  const adultInviteHtml100 = getOrCreateElem('modal-portal-invite-body').innerHTML;
+  assert(
+    adultInviteHtml100.includes('Adult Student Connect Code') &&
+    adultInviteHtml100.includes('Adult Student Email'),
+    'Activation invite modal tailors copy & labels for Adult Student Connect Code'
+  );
+  sandbox.closePortalActivationModal();
+
+  const { onRequestPost: studentPortalLoginPost100 } = await import('./functions/api/student-portal/login.js');
+  const adultLoginGuardRes100 = await studentPortalLoginPost100({
+    request: {
+      method: 'POST',
+      headers: { get: () => '127.0.0.1' },
+      json: async () => ({ name: 'Daniel Adult', accessCode: 'ADULT1' })
+    },
+    env: {
+      STUDENT_TOKEN_SECRET: 'test-secret-100',
+      DB: {
+        prepare: () => ({
+          bind: () => ({
+            all: async () => ({
+              results: [{ id: createdAdult100.id, name: 'Daniel Adult', learner_type: 'adult_student', archived: 0, access_code: 'ADULT1' }]
+            })
+          })
+        })
+      }
+    }
+  });
+  const adultLoginGuardJson100 = await adultLoginGuardRes100.json();
+  assert(
+    adultLoginGuardRes100.status === 403 &&
+    adultLoginGuardJson100.code === 'ADULT_STUDENT_USE_ACCOUNT_LOGIN',
+    'Backend child-code login rejects adult_student profiles and instructs them to use verified Parent / Adult Student login'
   );
 
   // Cleanup toggle & state

@@ -115,6 +115,13 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Exact name and Student Code did not match. Ask your teacher to check your code.' }, 401, request, env);
   }
 
+  if (String(matchRow.learner_type || 'child') === 'adult_student') {
+    return jsonResponse({
+      error: 'This profile is an Adult Student account. Please sign in using the Parent / Adult Student tab with your email and Adult Connect Code.',
+      code: 'ADULT_STUDENT_USE_ACCOUNT_LOGIN'
+    }, 403, request, env);
+  }
+
   await ensureM142Schema(env.DB);
   const [subRow, ownerRow] = await Promise.all([
     env.DB.prepare('SELECT * FROM student_subscriptions WHERE student_id = ?').bind(matchRow.id).first().catch(() => null),
