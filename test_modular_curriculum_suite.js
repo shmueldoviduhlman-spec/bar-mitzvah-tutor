@@ -9829,6 +9829,94 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.lang = prevLang93;
   sandbox.applyLanguageDirection();
 
+  // ============================================================================
+  // GATE 94: M162 Clean Expandable Profile & Settings Accordion (Zero Examples, Zero Duplicates)
+  // ============================================================================
+  console.log('\n[Gate 94] M162 Clean Expandable Profile & Settings Accordion (Zero Examples, Zero Duplicates)...');
+
+  const prevStudents94 = [...(sandbox.APP_STATE.students || [])];
+  const prevDrawer94 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevLang94 = sandbox.APP_STATE.lang;
+
+  const stu94 = {
+    id: 'stu_settings_94',
+    name: 'Noam Adler',
+    nameHe: 'נעם אדלר',
+    shortNote: 'פרשת יתרו',
+    status: 'active',
+    learnerType: 'child',
+    lessonRateCents: 7000,
+    parentContact: { name: 'Sarah', phone: '+15550001111', email: 's@example.com' },
+    completedTopics: {},
+    customGoals: [],
+    parentMessages: [],
+    ledger: { lessonsTaught: 0, balanceOwedCents: 0, openRequests: [] }
+  };
+  sandbox.APP_STATE.students = [stu94];
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.applyLanguageDirection();
+  sandbox.openStudentDrawer(stu94.id);
+  sandbox.openStudentProfileView(stu94.id, 'settings');
+
+  const body94 = getOrCreateElem('drawer-body-content').innerHTML;
+  const settingsSlice94 = body94.slice(body94.indexOf('id="student-profile-panel-settings"'));
+  assert(
+    settingsSlice94.includes('id="btn-settings-acc-profile"') &&
+    settingsSlice94.includes('id="btn-settings-acc-plan"') &&
+    settingsSlice94.includes('id="btn-settings-acc-contacts"') &&
+    settingsSlice94.includes('id="btn-settings-acc-billing"') &&
+    settingsSlice94.includes('id="btn-settings-acc-danger"') &&
+    settingsSlice94.includes('id="drawer-settings-body-profile" class="hidden p-4 space-y-3"') &&
+    settingsSlice94.includes('id="drawer-settings-body-billing" class="hidden p-4 space-y-3"'),
+    'Profile & Settings renders all 5 expandable accordion sections collapsed by default'
+  );
+
+  assert(
+    !settingsSlice94.includes('e.g.') &&
+    !settingsSlice94.includes('לדוגמה') &&
+    !settingsSlice94.includes('למשל') &&
+    !settingsSlice94.includes('id="drawer-student-hourly-rate-input"'),
+    'Profile & Settings removes all example placeholders and duplicate hourly rate input'
+  );
+
+  sandbox.toggleStudentSettingsSection(stu94.id, 'profile');
+  sandbox.toggleStudentSettingsSection(stu94.id, 'billing');
+  const expandedHtml94 = getOrCreateElem('drawer-body-content').innerHTML;
+  const expandedSettings94 = expandedHtml94.slice(expandedHtml94.indexOf('id="student-profile-panel-settings"'));
+  assert(
+    expandedSettings94.includes('id="drawer-settings-body-profile" class="p-4 space-y-3"') &&
+    expandedSettings94.includes('id="drawer-settings-body-billing" class="p-4 space-y-3"') &&
+    expandedSettings94.includes('id="drawer-settings-body-contacts" class="hidden p-4 space-y-3"'),
+    'toggleStudentSettingsSection expands only toggled sections while keeping untouched sections collapsed'
+  );
+
+  sandbox.toggleStudentSettingsSection(stu94.id, 'profile');
+  const recollapsedHtml94 = getOrCreateElem('drawer-body-content').innerHTML;
+  const recollapsedSettings94 = recollapsedHtml94.slice(recollapsedHtml94.indexOf('id="student-profile-panel-settings"'));
+  assert(
+    recollapsedSettings94.includes('id="drawer-settings-body-profile" class="hidden p-4 space-y-3"'),
+    'Toggling an open Settings section again collapses it cleanly'
+  );
+
+  // Also check Hebrew mode zero examples inside Profile & Settings
+  sandbox.APP_STATE.lang = 'he';
+  sandbox.applyLanguageDirection();
+  sandbox.openStudentProfileView(stu94.id, 'settings');
+  const heSettingsHtml94 = getOrCreateElem('drawer-body-content').innerHTML;
+  const heSettingsSlice94 = heSettingsHtml94.slice(heSettingsHtml94.indexOf('id="student-profile-panel-settings"'));
+  assert(
+    !heSettingsSlice94.includes('לדוגמה') &&
+    !heSettingsSlice94.includes('למשל') &&
+    !heSettingsSlice94.includes('e.g.'),
+    'Hebrew Profile & Settings contains zero example placeholders'
+  );
+
+  // Restore Gate 94 state cleanly
+  sandbox.APP_STATE.students = prevStudents94;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer94;
+  sandbox.APP_STATE.lang = prevLang94;
+  sandbox.applyLanguageDirection();
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);
