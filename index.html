@@ -7911,6 +7911,16 @@
         }
         return null;
       }
+      // Embedded English Month Day, Year strings such as "Ki Tisa (The Golden Calf...) (Friday, February 26, 2027 - Adar I 19, 5787)"
+      const monthMatch = trimmed.match(/\b(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s+(\d{1,2}),?\s+(\d{4})\b/i);
+      if (monthMatch) {
+        const embeddedParsed = new Date(`${monthMatch[1].replace(/\.$/, '')} ${monthMatch[2]}, ${monthMatch[3]}`);
+        if (!Number.isNaN(embeddedParsed.getTime()) && embeddedParsed.getFullYear() >= 1970 && embeddedParsed.getFullYear() <= 2150) {
+          const localNoon = new Date(embeddedParsed.getFullYear(), embeddedParsed.getMonth(), embeddedParsed.getDate(), 12, 0, 0);
+          const iso = `${localNoon.getFullYear()}-${String(localNoon.getMonth() + 1).padStart(2, '0')}-${String(localNoon.getDate()).padStart(2, '0')}`;
+          return { iso, dateObj: localNoon };
+        }
+      }
       // Legacy strings such as "Friday, February 26, 2027 - Adar I 19, 5787)"
       const beforeDash = trimmed.split(/\s+-\s+/)[0].replace(/\)+$/, '').trim();
       const candidate = beforeDash.replace(/^(?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday),?\s+/i, '').trim();
@@ -31902,9 +31912,10 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
         const statusDisplayLabel = currentStatus === 'paused'
           ? (t.statusPaused || 'Paused')
           : (currentStatus === 'completed' ? (t.statusCompleted || 'Completed') : (t.statusActive || 'Active'));
-        const planSummaryLabel = lessonPlan.hasPlan
-          ? `${lessonPlan.lessonsTaken}/${lessonPlan.totalPlanned}`
-          : (endDateInfo.gregorian || '');
+        const profileSummaryParts = [displayStudentName, statusDisplayLabel];
+        if (lessonPlan.hasPlan) profileSummaryParts.push(`${lessonPlan.lessonsTaken}/${lessonPlan.totalPlanned}`);
+        else if (endDateInfo.gregorian && endDateInfo.iso) profileSummaryParts.push(endDateInfo.gregorian);
+        const profileSummaryLabel = profileSummaryParts.filter(Boolean).join(' · ');
         const contactsSummaryLabel = [guardian.name, guardian.phone].filter(Boolean).join(' · ');
 
         const showSettingsCard = (activeView === 'settings') || isCrmEditOpen;
@@ -31915,8 +31926,8 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
               'user-cog',
               'text-amber-400',
               'border-slate-800',
-              isHe ? 'פרופיל' : 'Profile',
-              `${displayStudentName} · ${statusDisplayLabel}`,
+              isHe ? 'פרופיל תלמיד' : 'Student Profile',
+              profileSummaryLabel,
               `
                 <div class="flex justify-end">
                   <button type="button" onclick="openStudentPhotoModal('${student.id}', event)" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition">
@@ -31952,51 +31963,42 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                     <input type="text" id="drawer-student-grade-input" value="${escapeHtml(currentGradeLevel)}" onchange="updateStudentDrawerField('${student.id}', 'gradeLevel', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
                   </div>
                 </div>
-              `
-            )}
 
-            ${renderSettingsAccRow(
-              'plan',
-              'calendar-range',
-              'text-indigo-400',
-              'border-indigo-500/25',
-              isHe ? 'לו״ז ומחשבון שיעורים' : 'Timeline & Lesson Plan',
-              planSummaryLabel,
-              `
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  <div>
-                    <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'תאריך התחלה' : 'Start Date'}</label>
-                    <input type="date" id="drawer-student-start-date-input" value="${escapeHtml(lessonPlan.startIso || '')}" onchange="updateStudentDrawerField('${student.id}', 'startDate', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-400" />
-                  </div>
-                  <div>
-                    <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'תאריך סיום / יעד' : 'End / Target Date'}</label>
-                    <input type="date" id="drawer-student-end-date-input" value="${escapeHtml(lessonPlan.endIso || '')}" onchange="updateStudentDrawerField('${student.id}', 'targetEndDate', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-400" />
-                    ${endDateInfo.combined ? `<div class="text-[11px] text-indigo-300 mt-1" dir="auto">${escapeHtml(endDateInfo.combined)}</div>` : ''}
-                  </div>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  <div>
-                    <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'קצב שיעורים' : 'Lessons Cadence'}</label>
-                    <div class="flex items-center gap-2">
-                      <input type="number" min="0" max="30" step="1" id="drawer-student-cadence-count" value="${lessonPlan.cadenceCount > 0 ? lessonPlan.cadenceCount : ''}" onchange="updateStudentDrawerField('${student.id}', 'lessonsCadenceCount', this.value)" placeholder="0" class="w-20 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-400" />
-                      <select id="drawer-student-cadence-unit" onchange="updateStudentDrawerField('${student.id}', 'lessonsCadenceUnit', this.value)" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-400">
-                        <option value="week" ${lessonPlan.cadenceUnit !== 'month' ? 'selected' : ''}>${isHe ? 'שיעורים בשבוע' : 'lessons per week'}</option>
-                        <option value="month" ${lessonPlan.cadenceUnit === 'month' ? 'selected' : ''}>${isHe ? 'שיעורים בחודש' : 'lessons per month'}</option>
-                      </select>
+                <div id="drawer-lesson-plan-card" class="pt-3 border-t border-slate-800/80 space-y-2.5">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div>
+                      <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'תאריך התחלה' : 'Start Date'}</label>
+                      <input type="date" id="drawer-student-start-date-input" value="${escapeHtml(lessonPlan.startIso || '')}" onchange="updateStudentDrawerField('${student.id}', 'startDate', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-400" />
+                    </div>
+                    <div>
+                      <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'תאריך סיום / יעד' : 'End / Target Date'}</label>
+                      <input type="date" id="drawer-student-end-date-input" value="${escapeHtml(lessonPlan.endIso || '')}" onchange="updateStudentDrawerField('${student.id}', 'targetEndDate', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-400" />
+                      ${(endDateInfo.iso && endDateInfo.combined) ? `<div class="text-[11px] text-indigo-300 mt-1" dir="auto">${escapeHtml(endDateInfo.combined)}</div>` : ''}
                     </div>
                   </div>
-                  <div>
-                    <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'יעד שיעורים ידני' : 'Total Enrolled Classes'}</label>
-                    <input type="number" min="0" step="1" id="drawer-student-enrolled-classes-input" value="${lessonPlan.manualTarget > 0 ? lessonPlan.manualTarget : ''}" onchange="updateStudentDrawerField('${student.id}', 'enrolledClassesTarget', this.value)" placeholder="${lessonPlan.calculatedTotal > 0 ? String(lessonPlan.calculatedTotal) : ''}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-400" />
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div>
+                      <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'קצב שיעורים' : 'Lessons Cadence'}</label>
+                      <div class="flex items-center gap-2">
+                        <input type="number" min="0" max="30" step="1" id="drawer-student-cadence-count" value="${lessonPlan.cadenceCount > 0 ? lessonPlan.cadenceCount : ''}" onchange="updateStudentDrawerField('${student.id}', 'lessonsCadenceCount', this.value)" placeholder="0" class="w-20 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-400" />
+                        <select id="drawer-student-cadence-unit" onchange="updateStudentDrawerField('${student.id}', 'lessonsCadenceUnit', this.value)" class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-400">
+                          <option value="week" ${lessonPlan.cadenceUnit !== 'month' ? 'selected' : ''}>${isHe ? 'שיעורים בשבוע' : 'lessons per week'}</option>
+                          <option value="month" ${lessonPlan.cadenceUnit === 'month' ? 'selected' : ''}>${isHe ? 'שיעורים בחודש' : 'lessons per month'}</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label class="text-[10px] uppercase font-bold text-slate-400 block mb-1">${isHe ? 'יעד שיעורים ידני' : 'Total Enrolled Classes'}</label>
+                      <input type="number" min="0" step="1" id="drawer-student-enrolled-classes-input" value="${lessonPlan.manualTarget > 0 ? lessonPlan.manualTarget : ''}" onchange="updateStudentDrawerField('${student.id}', 'enrolledClassesTarget', this.value)" placeholder="${lessonPlan.calculatedTotal > 0 ? String(lessonPlan.calculatedTotal) : ''}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-400" />
+                    </div>
                   </div>
+                  ${lessonPlan.hasPlan ? `
+                    <div class="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-between gap-2 flex-wrap text-xs text-indigo-100">
+                      <span class="font-bold">${isHe ? `סה״כ: ${lessonPlan.totalPlanned} · התקיימו: ${lessonPlan.lessonsTaken} · נותרו: ${lessonPlan.lessonsRemaining}` : `Planned: ${lessonPlan.totalPlanned} · Taken: ${lessonPlan.lessonsTaken} · Left: ${lessonPlan.lessonsRemaining}`}</span>
+                    </div>
+                  ` : ''}
                 </div>
-                ${lessonPlan.hasPlan ? `
-                  <div class="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-between gap-2 flex-wrap text-xs text-indigo-100">
-                    <span class="font-bold">${isHe ? `סה״כ: ${lessonPlan.totalPlanned} · התקיימו: ${lessonPlan.lessonsTaken} · נותרו: ${lessonPlan.lessonsRemaining}` : `Planned: ${lessonPlan.totalPlanned} · Taken: ${lessonPlan.lessonsTaken} · Left: ${lessonPlan.lessonsRemaining}`}</span>
-                  </div>
-                ` : ''}
-              `,
-              'drawer-lesson-plan-card'
+              `
             )}
 
             ${renderSettingsAccRow(

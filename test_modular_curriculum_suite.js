@@ -9862,13 +9862,13 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   const settingsSlice94 = body94.slice(body94.indexOf('id="student-profile-panel-settings"'));
   assert(
     settingsSlice94.includes('id="btn-settings-acc-profile"') &&
-    settingsSlice94.includes('id="btn-settings-acc-plan"') &&
+    !settingsSlice94.includes('id="btn-settings-acc-plan"') &&
     settingsSlice94.includes('id="btn-settings-acc-contacts"') &&
     settingsSlice94.includes('id="btn-settings-acc-billing"') &&
     settingsSlice94.includes('id="btn-settings-acc-danger"') &&
     settingsSlice94.includes('id="drawer-settings-body-profile" class="hidden p-4 space-y-3"') &&
     settingsSlice94.includes('id="drawer-settings-body-billing" class="hidden p-4 space-y-3"'),
-    'Profile & Settings renders all 5 expandable accordion sections collapsed by default'
+    'Profile & Settings renders 4 unified expandable accordion sections collapsed by default'
   );
 
   assert(
@@ -10073,6 +10073,61 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.students = prevStudents96;
   sandbox.APP_STATE.familyPortal = prevFamily96;
   sandbox.APP_STATE.previewPortalStudent = prevPreviewStu96;
+
+  // ============================================================================
+  // GATE 97: M165 Unified Student Profile Accordion & Legacy Parsha/Date Parsing
+  // ============================================================================
+  console.log('\n[Gate 97] M165 Unified Student Profile Accordion & Legacy Parsha/Date Parsing...');
+
+  const legacyStr97 = 'Ki Tisa (The Golden Calf & The 13 Attributes) (Friday, February 26, 2027 - Adar I 19, 5787)';
+  const parsed97 = sandbox.parseStudentIsoDate(legacyStr97);
+  const formatted97 = sandbox.formatStudentDualDate(legacyStr97, 'en');
+  assert(
+    parsed97 && parsed97.iso === '2027-02-26' &&
+    formatted97.iso === '2027-02-26' &&
+    !formatted97.combined.includes('Golden Calf') &&
+    formatted97.combined.includes('2027'),
+    'parseStudentIsoDate & formatStudentDualDate extract embedded date from legacy Parsha string without leaking Parsha prose'
+  );
+
+  const prevStudents97 = [...(sandbox.APP_STATE.students || [])];
+  const prevDrawer97 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevLang97 = sandbox.APP_STATE.lang;
+
+  const stu97 = {
+    id: 'stu_m165_97',
+    name: 'Avi',
+    shortNote: 'פרשת תשא',
+    parshaOrDate: legacyStr97,
+    learnerType: 'child',
+    completedTopics: {},
+    customGoals: [],
+    parentMessages: [],
+    ledger: { lessonsTaught: 0, balanceOwedCents: 0, openRequests: [] }
+  };
+  sandbox.APP_STATE.students = [stu97];
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.applyLanguageDirection();
+  sandbox.openStudentDrawer(stu97.id);
+  sandbox.openStudentProfileView(stu97.id, 'settings');
+  sandbox.toggleStudentSettingsSection(stu97.id, 'profile');
+  const html97 = getOrCreateElem('drawer-body-content').innerHTML;
+  const profileBody97 = html97.slice(html97.indexOf('id="drawer-settings-body-profile"'), html97.indexOf('id="btn-settings-acc-contacts"'));
+  assert(
+    profileBody97.includes('id="drawer-student-name-input"') &&
+    profileBody97.includes('id="drawer-student-short-note-input"') &&
+    profileBody97.includes('id="drawer-lesson-plan-card"') &&
+    profileBody97.includes('id="drawer-student-start-date-input"') &&
+    profileBody97.includes('id="drawer-student-end-date-input"') &&
+    profileBody97.includes('value="2027-02-26"') &&
+    !profileBody97.includes('Golden Calf'),
+    'Unified Student Profile accordion houses name, short note, start date, and clean parsed end date without legacy text'
+  );
+
+  sandbox.APP_STATE.students = prevStudents97;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer97;
+  sandbox.APP_STATE.lang = prevLang97;
+  sandbox.applyLanguageDirection();
 
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
