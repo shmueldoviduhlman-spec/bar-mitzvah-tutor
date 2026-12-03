@@ -10129,6 +10129,55 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.lang = prevLang97;
   sandbox.applyLanguageDirection();
 
+  // ============================================================================
+  // GATE 98: M168 Neat, Clearly Labeled Student Header Pills
+  // ============================================================================
+  console.log('\n[Gate 98] M168 Neat, Clearly Labeled Student Header Pills...');
+
+  const prevStudents98 = [...(sandbox.APP_STATE.students || [])];
+  const prevDrawer98 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevLang98 = sandbox.APP_STATE.lang;
+
+  const stu98 = {
+    id: 'stu_m168_98',
+    name: 'אבי',
+    shortNote: 'פרשת תשא',
+    startDate: '2026-09-15',
+    targetEndDate: '2027-02-26',
+    lessonsCadenceCount: 1,
+    lessonsCadenceUnit: 'week',
+    enrolledClassesTarget: 23,
+    lessonsTaught: 2,
+    completedTopics: {},
+    customGoals: [],
+    parentMessages: [],
+    ledger: { lessonsTaught: 2, balanceOwedCents: 0, openRequests: [] }
+  };
+  sandbox.APP_STATE.students = [stu98];
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.applyLanguageDirection();
+  sandbox.openStudentDrawer(stu98.id);
+
+  const headerHtml98 = getOrCreateElem('drawer-header-content').innerHTML;
+  assert(
+    headerHtml98.includes('id="drawer-header-courses-badge"') &&
+    headerHtml98.includes('done') &&
+    headerHtml98.includes('id="drawer-header-lesson-plan-badge"') &&
+    headerHtml98.includes('2/23 classes') &&
+    headerHtml98.includes('21 left') &&
+    headerHtml98.includes('id="drawer-header-start-date-badge"') &&
+    headerHtml98.includes('Start:') &&
+    headerHtml98.includes('id="drawer-header-end-date-badge"') &&
+    headerHtml98.includes('End:') &&
+    !headerHtml98.includes('text-slate-600">|</span>'),
+    'Student header displays neat, clearly labeled pills for courses, classes, start date, and end date'
+  );
+
+  sandbox.APP_STATE.students = prevStudents98;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer98;
+  sandbox.APP_STATE.lang = prevLang98;
+  sandbox.applyLanguageDirection();
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);
