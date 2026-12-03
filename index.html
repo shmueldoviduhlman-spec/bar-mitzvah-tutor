@@ -2,7 +2,7 @@
 <html lang="en" dir="ltr" class="theme-daylight overflow-x-hidden">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -785,6 +785,28 @@
       display: none !important;
     }
 
+    /* High-Contrast Toast & Clean Hebrew RTL Placeholder Typography */
+    #toast,
+    html.theme-daylight #toast {
+      background-color: #0f172a !important;
+      border-color: #334155 !important;
+      color: #ffffff !important;
+    }
+    #toast #toast-text,
+    html.theme-daylight #toast #toast-text {
+      color: #ffffff !important;
+    }
+    html[dir="rtl"] .tracking-wide,
+    html[dir="rtl"] .tracking-wider,
+    html[dir="rtl"] .tracking-widest {
+      letter-spacing: normal !important;
+    }
+    input::placeholder,
+    textarea::placeholder {
+      letter-spacing: normal !important;
+      text-transform: none !important;
+    }
+
     /* Print Stylesheet for Universal Lesson Plans & Worksheets */
     @media print {
       body * {
@@ -840,10 +862,10 @@
 
       <!-- Sticky Landing Navigation -->
       <header class="glass-nav border-b border-slate-800/80">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-        <a href="#top" onclick="event.preventDefault(); document.getElementById('public-marketing-landing')?.scrollTo({ top: 0, behavior: 'smooth' });" class="flex items-center gap-2.5 shrink-0">
-          <img src="/icons/favicon.svg" alt="TutorPilot Logo" class="w-9 h-9 rounded-xl shadow-md" />
-          <span class="text-lg font-extrabold tracking-tight text-white">TutorPilot</span>
+      <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+        <a href="#top" onclick="event.preventDefault(); document.getElementById('public-marketing-landing')?.scrollTo({ top: 0, behavior: 'smooth' });" class="flex items-center gap-2 shrink-0 min-w-0">
+          <img src="/icons/favicon.svg" alt="TutorPilot Logo" class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl shadow-md shrink-0" />
+          <span class="text-base sm:text-lg font-extrabold tracking-tight text-white truncate">TutorPilot</span>
         </a>
 
         <nav class="hidden md:flex items-center gap-6 text-xs font-bold text-slate-300">
@@ -853,22 +875,22 @@
           <a href="#landing-how-it-works" onclick="event.preventDefault(); scrollLandingSection('landing-how-it-works');" class="hover:text-brand-400 transition" data-i18n-en="60s Setup" data-i18n-he="הקמה ב־60 שניות" id="nav-landing-how">60s Setup</a>
         </nav>
 
-        <div class="flex items-center gap-2 shrink-0">
-          <button type="button" onclick="toggleLanguage()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition">
-            <i data-lucide="languages" class="w-3.5 h-3.5 text-brand-400"></i>
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button type="button" onclick="toggleLanguage()" class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition whitespace-nowrap">
+            <i data-lucide="languages" class="w-3.5 h-3.5 text-brand-400 shrink-0"></i>
             <span id="landing-lang-indicator">עברית</span>
           </button>
-          <button type="button" onclick="toggleThemeMode()" class="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 transition" data-i18n-title-en="Toggle Daylight / Dark Mode" data-i18n-title-he="החלף בין מצב יום למצב לילה" title="Toggle Daylight / Dark Mode">
+          <button type="button" onclick="toggleThemeMode()" class="p-1.5 sm:p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 transition shrink-0" data-i18n-title-en="Toggle Daylight / Dark Mode" data-i18n-title-he="החלף בין מצב יום למצב לילה" title="Toggle Daylight / Dark Mode">
             <i data-lucide="sun-moon" class="w-4 h-4 text-amber-400"></i>
           </button>
-          <button type="button" id="btn-landing-student-login" onclick="openAuthFromLanding('student')" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-bold transition">
+          <button type="button" id="btn-landing-student-login" onclick="openAuthFromLanding('student')" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-bold transition whitespace-nowrap">
             <i data-lucide="user-check" class="w-3.5 h-3.5 text-emerald-400"></i>
             <span id="lbl-landing-student-btn">Student Portal</span>
           </button>
-          <button type="button" id="btn-landing-signin" onclick="openAuthFromLanding('signin')" class="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-200 hover:bg-slate-800 transition">
+          <button type="button" id="btn-landing-signin" onclick="openAuthFromLanding('signin')" class="px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold text-slate-200 hover:bg-slate-800 transition whitespace-nowrap">
             <span id="lbl-landing-signin-btn">Log In</span>
           </button>
-          <button type="button" id="btn-landing-get-started" onclick="openAuthFromLanding('signup')" class="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs sm:text-sm font-extrabold shadow-lg shadow-indigo-500/25 transition active:scale-95 keep-white">
+          <button type="button" id="btn-landing-get-started" onclick="openAuthFromLanding('signup')" class="px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-[11px] sm:text-sm font-extrabold shadow-lg shadow-indigo-500/25 transition active:scale-95 keep-white whitespace-nowrap">
             <span id="lbl-landing-cta-btn">Start Studio</span>
           </button>
         </div>
@@ -1131,14 +1153,12 @@
     <div class="max-w-[420px] w-full my-auto bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-7 shadow-xl relative space-y-4">
 
       <!-- Overview & Language Controls in Auth Screen -->
-      <div class="absolute top-4 left-4 rtl:left-auto rtl:right-4">
+      <div id="lock-screen-top-bar" class="flex items-center justify-between gap-2">
         <button type="button" id="btn-lock-view-landing" onclick="showMarketingLanding()" class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold transition active:scale-95">
           <i data-lucide="arrow-left" class="w-3.5 h-3.5 text-brand-400 rtl:rotate-180"></i>
           <span id="lbl-lock-overview">Overview</span>
         </button>
-      </div>
-      <div class="absolute top-4 right-4 rtl:right-auto rtl:left-4">
-        <button onclick="toggleLanguage()" class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold transition active:scale-95">
+        <button type="button" onclick="toggleLanguage()" class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold transition active:scale-95">
           <i data-lucide="languages" class="w-3.5 h-3.5 text-brand-400"></i>
           <span id="auth-lang-indicator">עברית</span>
         </button>
@@ -1258,8 +1278,8 @@
         <span data-i18n-en="Authentication error. Please try again." data-i18n-he="שגיאת התחברות. אנא נסה שוב." id="signin-error-text">Authentication error. Please try again.</span>
       </div>
 
-      <p class="text-[11px] text-slate-400 text-center" data-i18n-en="35-day full access • No credit card required" data-i18n-he="35 ימי גישה מלאה • ללא צורך בכרטיס אשראי" id="lbl-signup-subtext">
-        35-day full access • No credit card required
+      <p dir="auto" class="text-[11px] text-slate-400 text-center" data-i18n-en="35-day full access • Free when 5+ active paying students ($1/student share)" data-i18n-he="35 ימי גישה מלאה • חינם החל מ־5 תלמידים משלמים ($1 שיתוף לתלמיד)" id="lbl-signup-subtext">
+        35-day full access • Free when 5+ active paying students ($1/student share)
       </p>
       </div> <!-- End #auth-teacher-container -->
 
@@ -9900,6 +9920,17 @@
       return Boolean(APP_STATE.studentPortalSession && APP_STATE.studentPortalSession.studentId);
     }
 
+    function getLocalizedAuthSignupSubtext(isParent, isHe) {
+      if (isParent) {
+        return isHe
+          ? '7 ימי ניסיון בחינם ($5 לחודש לתלמיד פעיל) • 0% עמלת פלטפורמה על תשלומי שיעורים'
+          : '7-day free trial ($5/mo per active student) • Direct 0%-cut lesson payments';
+      }
+      return isHe
+        ? '35 ימי גישה מלאה • חינם החל מ־5 תלמידים משלמים ($1 שיתוף לתלמיד)'
+        : '35-day full access • Free when 5+ active paying students ($1/student share)';
+    }
+
     function handleAuthRoleSwitch(role) {
       const btnTeacher = document.getElementById('tab-lock-role-teacher');
       const btnParent = document.getElementById('tab-lock-role-parent');
@@ -9934,9 +9965,8 @@
       if (parentHint) parentHint.classList.toggle('hidden', !isParent);
       if (schoolDisclosure) schoolDisclosure.classList.toggle('hidden', isParent);
       if (signupSub) {
-        signupSub.textContent = isParent
-          ? '7-day free trial ($5/mo per active student) • Direct 0%-cut lesson payments'
-          : '35-day full access • Free when 5+ active paying students ($1/student share)';
+        const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+        signupSub.textContent = getLocalizedAuthSignupSubtext(isParent, isHe);
       }
 
       if (isStudent) {
@@ -9946,7 +9976,8 @@
         if (nameInp && !nameInp.value) setTimeout(() => nameInp.focus(), 80);
         else if (codeInp && !codeInp.value) setTimeout(() => codeInp.focus(), 80);
       } else {
-        handleAuthTabSwitch(isParent && sessionStorage.getItem('tp_pending_activate_token') ? 'signup' : 'signin');
+        const hasPendingAct = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('tp_pending_activate_token'));
+        handleAuthTabSwitch((isParent && hasPendingAct) ? 'signup' : 'signin');
       }
       if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
     }
@@ -11385,7 +11416,10 @@
         mountEl.appendChild(host);
 
         const appearance = getClerkMountAppearance();
-        const fallbackRedirectUrl = ((typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '') + '/';
+        const roleRedirectSuffix = (typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.pendingClerkAccountType === 'parent')
+          ? '/?role=parent'
+          : '/';
+        const fallbackRedirectUrl = ((typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '') + roleRedirectSuffix;
         if (targetMode === 'signup' && typeof window.Clerk.mountSignUp === 'function') {
           window.Clerk.mountSignUp(host, { appearance, routing: 'hash', fallbackRedirectUrl });
           _clerkActiveMount = { mode: 'signup', node: host };
@@ -11428,13 +11462,20 @@
       };
     }
 
+    var _clerkSignInInFlight = false;
+
     async function completeClerkSignInFlow(cu) {
-      if (!cu || !window.Clerk || !window.Clerk.session) return false;
-      await getClerkAuthToken(true);
-      const userRecord = buildUserRecordFromClerkUser(cu);
-      grantAuthSession(userRecord, true);
-      await initCloudflareSync();
-      return true;
+      if (!cu || !window.Clerk || !window.Clerk.session || _clerkSignInInFlight) return false;
+      _clerkSignInInFlight = true;
+      try {
+        await getClerkAuthToken(true);
+        const userRecord = buildUserRecordFromClerkUser(cu);
+        grantAuthSession(userRecord, true);
+        await initCloudflareSync();
+        return true;
+      } finally {
+        _clerkSignInInFlight = false;
+      }
     }
 
     async function initClerkAuth() {
@@ -11488,13 +11529,21 @@
         return true;
       }
 
+      if (typeof localStorage !== 'undefined') {
+        try { localStorage.removeItem('tutor_auth_unlocked'); } catch (_) {}
+      }
+
       const landingScreen = document.getElementById('public-marketing-landing');
       const landingVisible = landingScreen && !landingScreen.classList.contains('hidden');
       if (lockScreen && !landingVisible) {
         lockScreen.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
         const studentBox = document.getElementById('auth-student-container');
         const studentAlreadyActive = studentBox && !studentBox.classList.contains('hidden');
-        if (!studentAlreadyActive && typeof handleAuthRoleSwitch === 'function') handleAuthRoleSwitch('teacher');
+        const urlWantsParent = typeof window !== 'undefined' && window.location && /role=parent/i.test(String(window.location.search || ''));
+        const preserveParent = urlWantsParent || (APP_STATE && APP_STATE.pendingClerkAccountType === 'parent');
+        if (!studentAlreadyActive && typeof handleAuthRoleSwitch === 'function') {
+          handleAuthRoleSwitch(preserveParent ? 'parent' : 'teacher');
+        }
         const savedJoinCode = (typeof localStorage !== 'undefined' ? (localStorage.getItem('tutor_pending_join_code') || '') : '').trim().toUpperCase();
         if (savedJoinCode) {
           const codeInput = document.getElementById('signup-school-code');
@@ -12894,7 +12943,7 @@
           initClerkAuth().catch(() => {});
           return false;
         }
-        if (activateMatch && activateMatch[1] && lockScreen) {
+        if ((activateMatch && activateMatch[1] || /role=parent/i.test(searchStr)) && lockScreen) {
           if (typeof hideMarketingLanding === 'function') hideMarketingLanding();
           lockScreen.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
           if (typeof handleAuthRoleSwitch === 'function') handleAuthRoleSwitch('parent');
@@ -13527,7 +13576,12 @@
       if (btnSignupText) btnSignupText.textContent = isHe ? "צור חשבון והתחל 35 ימי ניסיון" : "Create Account & Start Trial";
 
       const lblSignupSubtext = document.getElementById('lbl-signup-subtext');
-      if (lblSignupSubtext) lblSignupSubtext.textContent = isHe ? "35 יום גישה מלאה • ללא צורך בכרטיס אשראי" : "35-day full access • No credit card required";
+      if (lblSignupSubtext) {
+        const isParentSub = Boolean(APP_STATE && APP_STATE.pendingClerkAccountType === 'parent');
+        lblSignupSubtext.textContent = typeof getLocalizedAuthSignupSubtext === 'function'
+          ? getLocalizedAuthSignupSubtext(isParentSub, isHe)
+          : (isHe ? '35 ימי גישה מלאה • חינם החל מ־5 תלמידים משלמים ($1 שיתוף לתלמיד)' : '35-day full access • Free when 5+ active paying students ($1/student share)');
+      }
 
       const lblSigninSwitchPrompt = document.getElementById('lbl-signin-switch-prompt');
       if (lblSigninSwitchPrompt) lblSigninSwitchPrompt.textContent = isHe ? "פעם ראשונה כאן?" : "First time here?";
@@ -40835,9 +40889,11 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       const track = (trackEl && trackEl.value) || 'barmitzvah';
       const targetStr = (dateEl && dateEl.value) || '';
       let weeksLeft = 14;
+      let isPastDate = false;
       if (targetStr) {
         const diffMs = new Date(targetStr + 'T12:00:00').getTime() - Date.now();
-        weeksLeft = Math.max(2, Math.min(104, Math.ceil(diffMs / (7 * 24 * 60 * 60 * 1000))));
+        if (diffMs < 0) isPastDate = true;
+        weeksLeft = Math.max(4, Math.min(104, Math.ceil(diffMs / (7 * 24 * 60 * 60 * 1000))));
       }
 
       const phaseMap = {
@@ -40895,10 +40951,17 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
 
       const phases = (isHe ? phaseMapHe[track] : phaseMap[track]) || (isHe ? phaseMapHe.barmitzvah : phaseMap.barmitzvah);
       const wPerPhase = Math.max(1, Math.round(weeksLeft / 4));
-      outEl.innerHTML = phases.map((ph, idx) => `
+      const pastWarningHtml = isPastDate ? `
+        <div id="landing-planner-past-warning" class="col-span-full p-3 rounded-2xl bg-amber-500/15 border border-amber-500/35 text-xs text-amber-200 font-semibold">
+          ${isHe
+            ? 'נבחר תאריך שכבר חלף — מוצג מסלול מואץ בן 4 שבועות כדוגמה. בחר תאריך עתידי לתכנון מותאם אישית.'
+            : 'Past target date selected — showing an accelerated 4-week sprint preview. Pick a future date for a custom schedule.'}
+        </div>
+      ` : '';
+      outEl.innerHTML = pastWarningHtml + phases.map((ph, idx) => `
         <div class="p-4 rounded-2xl bg-slate-950/75 border border-slate-800 space-y-2">
           <div class="flex items-center justify-between text-[11px] font-mono">
-            <span class="font-bold text-teal-400">${isHe ? `שבועות ${(idx * wPerPhase) + 1}–${(idx + 1) * wPerPhase}` : `Weeks ${(idx * wPerPhase) + 1}–${(idx + 1) * wPerPhase}`}</span>
+            <span class="font-bold text-teal-400">${isHe ? `שבועות <bdi dir="ltr">${(idx * wPerPhase) + 1}–${(idx + 1) * wPerPhase}</bdi>` : `Weeks ${(idx * wPerPhase) + 1}–${(idx + 1) * wPerPhase}`}</span>
             <span class="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 font-bold">${ph.pct}</span>
           </div>
           <div class="text-xs sm:text-sm font-extrabold text-white">${escapeHtml(ph.title)}</div>

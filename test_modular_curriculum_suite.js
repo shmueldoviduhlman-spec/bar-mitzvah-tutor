@@ -9917,6 +9917,64 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.lang = prevLang94;
   sandbox.applyLanguageDirection();
 
+  // ============================================================================
+  // GATE 95: M163 Full-Site Bug Fixes (Toast Contrast, SEO, Viewport, Planner RTL, Auth Subtext & Lock)
+  // ============================================================================
+  console.log('\n[Gate 95] M163 Full-Site Bug Fixes (Toast Contrast, SEO, Viewport, Planner RTL, Auth Subtext & Lock)...');
+
+  const html95 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const robots95 = fs.readFileSync(path.join(__dirname, 'robots.txt'), 'utf8');
+  const sitemap95 = fs.readFileSync(path.join(__dirname, 'sitemap.xml'), 'utf8');
+
+  assert(
+    robots95.includes('Sitemap: https://tutorpilot.us/sitemap.xml') &&
+    robots95.includes('Disallow: /api/') &&
+    sitemap95.includes('<loc>https://tutorpilot.us/</loc>') &&
+    sitemap95.includes('<loc>https://tutorpilot.us/?lang=he</loc>'),
+    'robots.txt and sitemap.xml exist with valid TutorPilot URLs and /api/ disallow rule'
+  );
+
+  assert(
+    !html95.includes('user-scalable=no') &&
+    !html95.includes('maximum-scale=1.0') &&
+    html95.includes('html.theme-daylight #toast') &&
+    html95.includes('html[dir="rtl"] .tracking-wider') &&
+    html95.includes('id="lock-screen-top-bar" class="flex items-center justify-between gap-2"') &&
+    html95.includes('_clerkSignInInFlight'),
+    'index.html restores pinch-zoom viewport, fixes Daylight #toast contrast, resets RTL tracking, aligns lock-screen top bar, and guards Clerk sign-in race'
+  );
+
+  const prevLang95 = sandbox.APP_STATE.lang;
+  const prevPendingRole95 = sandbox.APP_STATE.pendingClerkAccountType;
+  sandbox.APP_STATE.lang = 'he';
+  sandbox.applyLanguageDirection();
+
+  getOrCreateElem('landing-planner-track').value = 'barmitzvah';
+  getOrCreateElem('landing-planner-date').value = '2024-01-01';
+  sandbox.renderLandingStudyPlanner();
+  const plannerHePast95 = getOrCreateElem('landing-planner-output').innerHTML;
+  assert(
+    plannerHePast95.includes('id="landing-planner-past-warning"') &&
+    plannerHePast95.includes('<bdi dir="ltr">'),
+    'renderLandingStudyPlanner surfaces past-date warning and isolates Hebrew week ranges in <bdi dir="ltr">'
+  );
+
+  sandbox.handleAuthRoleSwitch('parent');
+  const parentSubHe95 = getOrCreateElem('lbl-signup-subtext').textContent;
+  sandbox.handleAuthRoleSwitch('teacher');
+  const teacherSubHe95 = getOrCreateElem('lbl-signup-subtext').textContent;
+  assert(
+    parentSubHe95.includes('7 ימי ניסיון') &&
+    parentSubHe95.includes('0% עמלת פלטפורמה') &&
+    teacherSubHe95.includes('35 ימי גישה מלאה') &&
+    !teacherSubHe95.includes('day full access'),
+    'handleAuthRoleSwitch renders clean Hebrew pricing subtext for both Parent/Adult and Teacher modes'
+  );
+
+  sandbox.APP_STATE.lang = prevLang95;
+  sandbox.APP_STATE.pendingClerkAccountType = prevPendingRole95;
+  sandbox.applyLanguageDirection();
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);
