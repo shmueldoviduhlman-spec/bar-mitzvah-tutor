@@ -207,6 +207,32 @@ export async function onRequestPost(context) {
       nowIso
     ).run();
 
+    // Auto-sync parent / adult contact fields into students.profile_json so tutor never enters them manually
+    const curProfile = safeJsonParse(stuRow.profile_json, {});
+    const existingPc = (curProfile.parentContact && typeof curProfile.parentContact === 'object')
+      ? curProfile.parentContact
+      : { name: '', phone: '', email: '' };
+    const existingSc = (curProfile.studentContact && typeof curProfile.studentContact === 'object')
+      ? curProfile.studentContact
+      : { phone: '', email: '' };
+    const syncedEmail = String((body && body.guardianEmail) || user.email || existingPc.email || '').trim().toLowerCase();
+    const syncedName = String((body && body.guardianName) || user.full_name || existingPc.name || '').trim();
+    const syncedPhone = String((body && body.guardianPhone) || existingPc.phone || '').trim();
+    const nextProfile = {
+      ...curProfile,
+      parentContact: {
+        name: existingPc.name || syncedName,
+        phone: existingPc.phone || syncedPhone,
+        email: existingPc.email || syncedEmail
+      },
+      studentContact: isAdult ? {
+        phone: existingSc.phone || syncedPhone,
+        email: existingSc.email || syncedEmail
+      } : existingSc
+    };
+    await env.DB.prepare('UPDATE students SET profile_json = ?, updated_at = ? WHERE id = ?')
+      .bind(JSON.stringify(nextProfile), nowIso, stuRow.id).run();
+
     let subRow = await env.DB.prepare('SELECT * FROM student_subscriptions WHERE student_id = ?').bind(stuRow.id).first();
     const curStatus = String((subRow && subRow.status) || 'not_activated');
 

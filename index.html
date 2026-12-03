@@ -32479,6 +32479,20 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           </div>
         `;
 
+        const parentIntakeNotesVal = String(student.parentIntakeNotes || '').trim();
+        const parentIntakeNotesCardHtml = parentIntakeNotesVal ? `
+          <div id="drawer-parent-intake-notes-card" class="p-4 rounded-2xl bg-slate-950/75 border border-emerald-500/30 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                <i data-lucide="file-check" class="w-3.5 h-3.5"></i>
+                <span>${isHe ? 'מידע שנשלח ע״י ההורה' : 'Notes Shared by Parent'}</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-300">${isHe ? 'סונכרן אוטומטית' : 'Auto-synced'}</span>
+            </div>
+            <div dir="auto" class="text-xs sm:text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">${escapeHtml(parentIntakeNotesVal)}</div>
+          </div>
+        ` : '';
+
         // Billing & Payer Configuration Settings Card (Lives strictly inside Profile & Settings!)
         const billingSettingsCardHtml = `
           <div id="drawer-billing-settings-card" class="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
@@ -32985,6 +32999,8 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                 ` : `<p class="text-[11px] text-slate-500 italic">${isHe ? 'עדיין לא נשלחו הודעות מהאתר להורה.' : 'No messages posted to parent yet.'}</p>`}
               </div>
 
+              ${parentIntakeNotesCardHtml}
+
               ${parentConnectCardHtml}
             </div>
           ` : ''}
@@ -32993,6 +33009,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           <div id="student-profile-panel-settings" class="${activeView === 'settings' ? 'space-y-4' : 'hidden space-y-4'}">
             ${cardCrmGuardianHtml}
             ${billingSettingsCardHtml}
+            ${parentIntakeNotesCardHtml}
           </div>
         `;
       }
@@ -43987,6 +44004,82 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       `;
     }
 
+    var parentPortalIntakeOpenMap = {};
+
+    function toggleParentIntakeForm(studentId) {
+      if (!studentId) return;
+      parentPortalIntakeOpenMap[studentId] = !parentPortalIntakeOpenMap[studentId];
+      renderParentPortalView();
+    }
+
+    async function saveParentProfileInfo(e, studentId) {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      if (!studentId) return;
+      const isHe = APP_STATE && APP_STATE.lang === 'he';
+      const val = (suffix) => {
+        const el = document.getElementById(`parent-intake-${suffix}-${studentId}`);
+        return el ? String(el.value || '').trim() : '';
+      };
+      const payload = {
+        studentId,
+        parentName: val('name'),
+        parentPhone: val('phone'),
+        parentEmail: val('email'),
+        studentNameHe: val('student-name-he'),
+        targetEndDate: val('target-date'),
+        shortNote: val('short-note'),
+        studentPhone: val('student-phone'),
+        studentEmail: val('student-email'),
+        parentIntakeNotes: val('notes')
+      };
+
+      let saved = payload;
+      if (typeof isHttpRuntime === 'function' && isHttpRuntime()) {
+        try {
+          const res = await apiFetch('/api/family-portal/profile', {
+            method: 'PUT',
+            body: JSON.stringify(payload)
+          });
+          if (res && res.ok) saved = res;
+        } catch (err) {
+          if (typeof showToast === 'function') {
+            showToast((err && err.message) || (isHe ? 'לא ניתן היה לשמור את הפרטים כעת.' : 'Could not sync details right now.'), true);
+          }
+          return;
+        }
+      }
+
+      const nowIso = saved.parentProfileUpdatedAt || new Date().toISOString();
+      const applySync = (target) => {
+        if (!target || target.id !== studentId) return;
+        target.parentContact = saved.parentContact || { name: payload.parentName, phone: payload.parentPhone, email: payload.parentEmail };
+        target.studentContact = saved.studentContact || { phone: payload.studentPhone, email: payload.studentEmail };
+        if (saved.nameHe !== undefined) target.nameHe = saved.nameHe;
+        if (saved.targetEndDate !== undefined) target.targetEndDate = saved.targetEndDate;
+        if (saved.shortNote !== undefined) target.shortNote = saved.shortNote;
+        if (saved.parentIntakeNotes !== undefined) target.parentIntakeNotes = saved.parentIntakeNotes;
+        target.parentProfileUpdatedAt = nowIso;
+      };
+
+      const fp = APP_STATE.familyPortal || {};
+      if (Array.isArray(fp.linkedStudents)) fp.linkedStudents.forEach(applySync);
+      if (Array.isArray(APP_STATE.students)) {
+        APP_STATE.students.forEach(applySync);
+        if (typeof saveStudentsToStorage === 'function') saveStudentsToStorage(true);
+      }
+
+      parentPortalIntakeOpenMap[studentId] = false;
+      renderParentPortalView();
+      if (typeof showToast === 'function') {
+        showToast(isHe ? 'הפרטים נשמרו ועודכנו אצל המורה!' : 'Saved and synced to your tutor!');
+      }
+    }
+
+    if (typeof window !== 'undefined') {
+      window.toggleParentIntakeForm = toggleParentIntakeForm;
+      window.saveParentProfileInfo = saveParentProfileInfo;
+    }
+
     function renderParentPortalView() {
       const container = document.getElementById('view-parent-portal');
       if (!container) return;
@@ -44076,6 +44169,88 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
                     <div dir="auto" class="text-sm font-semibold text-white truncate">${escapeHtml((stu.skills && stu.skills.homework && stu.skills.homework.task) || (isHe ? 'טרם הוקצו' : 'None assigned yet'))}</div>
                   </div>
                 </div>
+
+                ${(() => {
+                  const pc = (stu.parentContact && typeof stu.parentContact === 'object') ? stu.parentContact : {};
+                  const sc = (stu.studentContact && typeof stu.studentContact === 'object') ? stu.studentContact : {};
+                  const hasSyncedOnce = Boolean(stu.parentProfileUpdatedAt || (pc.phone && pc.name));
+                  if (parentPortalIntakeOpenMap[stu.id] === undefined) {
+                    parentPortalIntakeOpenMap[stu.id] = !hasSyncedOnce;
+                  }
+                  const isIntakeOpen = Boolean(parentPortalIntakeOpenMap[stu.id]);
+                  const preName = pc.name || (user && user.fullName) || '';
+                  const preEmail = pc.email || (user && user.email) || '';
+                  return `
+                    <div id="parent-intake-card-${escapeHtml(stu.id)}" class="p-4 rounded-2xl bg-slate-950/85 border border-emerald-500/25 space-y-3">
+                      <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div class="space-y-0.5">
+                          <div class="text-xs font-extrabold text-emerald-300 flex items-center gap-1.5">
+                            <span>${isHe ? 'פרטי קשר ומידע למורה' : 'Your Contact & Student Info'}</span>
+                            ${hasSyncedOnce ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-bold text-emerald-300">${isHe ? 'מסונכרן עם המורה ✓' : 'Synced with Tutor ✓'}</span>` : ''}
+                          </div>
+                          <p class="text-[11px] text-slate-400">${isHe ? 'כל פרט שתמלא כאן מתעדכן אוטומטית בתיק התלמיד אצל המורה.' : "Anything you share here updates your child's profile automatically for the tutor."}</p>
+                        </div>
+                        <button type="button" id="btn-toggle-parent-intake-${escapeHtml(stu.id)}" onclick="toggleParentIntakeForm('${escapeHtml(stu.id)}')" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold transition shrink-0">
+                          ${isIntakeOpen ? (isHe ? 'סגור' : 'Close') : (isHe ? 'עדכן פרטים' : 'Edit Info')}
+                        </button>
+                      </div>
+
+                      <form id="form-parent-intake-${escapeHtml(stu.id)}" onsubmit="saveParentProfileInfo(event, '${escapeHtml(stu.id)}')" class="${isIntakeOpen ? 'space-y-3 pt-2 border-t border-slate-800/80' : 'hidden space-y-3 pt-2 border-t border-slate-800/80'}">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                          <label class="space-y-1">
+                            <span class="text-slate-400 font-semibold block">${isHe ? 'שם ההורה' : 'Parent Name'}</span>
+                            <input id="parent-intake-name-${escapeHtml(stu.id)}" type="text" value="${escapeHtml(preName)}" placeholder="${isHe ? 'שם מלא' : 'Full name'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400" />
+                          </label>
+                          <label class="space-y-1">
+                            <span class="text-slate-400 font-semibold block">${isHe ? 'טלפון / וואטסאפ' : 'WhatsApp / Phone'}</span>
+                            <input id="parent-intake-phone-${escapeHtml(stu.id)}" type="tel" dir="ltr" value="${escapeHtml(pc.phone || '')}" placeholder="+1 555..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400" />
+                          </label>
+                          <label class="space-y-1">
+                            <span class="text-slate-400 font-semibold block">${isHe ? 'אימייל הורה' : 'Parent Email'}</span>
+                            <input id="parent-intake-email-${escapeHtml(stu.id)}" type="email" dir="ltr" value="${escapeHtml(preEmail)}" placeholder="parent@email.com" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400" />
+                          </label>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                          <label class="space-y-1">
+                            <span class="text-slate-400 font-semibold block">${isHe ? 'שם התלמיד בעברית (אופציונלי)' : 'Student Hebrew Name (optional)'}</span>
+                            <input id="parent-intake-student-name-he-${escapeHtml(stu.id)}" type="text" dir="auto" value="${escapeHtml(stu.nameHe || '')}" placeholder="${isHe ? 'למשל: אבי כהן' : 'e.g. אבי כהן'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400" />
+                          </label>
+                          <label class="space-y-1">
+                            <span class="text-slate-400 font-semibold block">${isHe ? 'תאריך יעד / בר מצווה' : 'Target / Bar Mitzvah Date'}</span>
+                            <input id="parent-intake-target-date-${escapeHtml(stu.id)}" type="date" dir="ltr" value="${escapeHtml(stu.targetEndDate || '')}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400" />
+                          </label>
+                          <label class="space-y-1">
+                            <span class="text-slate-400 font-semibold block">${isHe ? 'פרשה / הערה קצרה' : 'Parsha / Short Note'}</span>
+                            <input id="parent-intake-short-note-${escapeHtml(stu.id)}" type="text" dir="auto" value="${escapeHtml(stu.shortNote || '')}" placeholder="${isHe ? 'למשל: פרשת תשא' : 'e.g. Parshat Ki Tisa'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400" />
+                          </label>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                          <label class="space-y-1">
+                            <span class="text-slate-400 font-semibold block">${isHe ? 'טלפון התלמיד (אופציונלי)' : 'Student Phone (optional)'}</span>
+                            <input id="parent-intake-student-phone-${escapeHtml(stu.id)}" type="tel" dir="ltr" value="${escapeHtml(sc.phone || '')}" placeholder="+1 555..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400" />
+                          </label>
+                          <label class="space-y-1">
+                            <span class="text-slate-400 font-semibold block">${isHe ? 'אימייל התלמיד (אופציונלי)' : 'Student Email (optional)'}</span>
+                            <input id="parent-intake-student-email-${escapeHtml(stu.id)}" type="email" dir="ltr" value="${escapeHtml(sc.email || '')}" placeholder="student@email.com" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400" />
+                          </label>
+                        </div>
+
+                        <label class="space-y-1 block text-xs">
+                          <span class="text-slate-400 font-semibold block">${isHe ? 'הערות ומידע נוסף למורה (אופציונלי)' : 'Additional Info / Notes for Tutor (optional)'}</span>
+                          <textarea id="parent-intake-notes-${escapeHtml(stu.id)}" rows="2" dir="auto" placeholder="${isHe ? 'זמנים נוחים, הערות על אופן הלימוד, נוסח תפילה או כל מידע שיעזור למורה...' : 'Preferred times, nusach, learning preferences, or anything else you want to share...'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400 resize-y">${escapeHtml(stu.parentIntakeNotes || '')}</textarea>
+                        </label>
+
+                        <div class="flex justify-end">
+                          <button type="submit" id="btn-save-parent-intake-${escapeHtml(stu.id)}" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition shadow-sm">
+                            ${isHe ? 'שמור ועדכן אצל המורה' : 'Save & Sync to Tutor'}
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  `;
+                })()}
 
                 ${(ledger.openRequests || []).length > 0 ? `
                   <div class="space-y-2">

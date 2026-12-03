@@ -77,7 +77,9 @@ export function buildStudentDbFields(body, existingRow, user) {
       : (Array.isArray(existingProfile.lessons) ? existingProfile.lessons : []),
     parentMessages: Array.isArray(body && body.parentMessages)
       ? body.parentMessages.slice(-50)
-      : (Array.isArray(existingProfile.parentMessages) ? existingProfile.parentMessages : [])
+      : (Array.isArray(existingProfile.parentMessages) ? existingProfile.parentMessages : []),
+    parentIntakeNotes: String((body && body.parentIntakeNotes !== undefined) ? body.parentIntakeNotes : (existingProfile.parentIntakeNotes || '')).trim().slice(0, 2000),
+    parentProfileUpdatedAt: String((body && body.parentProfileUpdatedAt !== undefined) ? body.parentProfileUpdatedAt : (existingProfile.parentProfileUpdatedAt || '')).trim()
   };
 
   const progressObj = {

@@ -9596,6 +9596,239 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.billingPolicy = prevPolicy92;
   sandbox.applyLanguageDirection();
 
+  // ============================================================================
+  // GATE 93: M161 Automatic Parent Info Sync & Self-Service Family Profile Form
+  // ============================================================================
+  console.log('\n[Gate 93] M161 Automatic Parent Info Sync & Self-Service Family Profile Form...');
+
+  const { applyParentProfileSyncToDb: applyParentProfileSync93, onRequestPut: profilePutHandler93 } = await import('./functions/api/family-portal/profile.js');
+  assert(typeof profilePutHandler93 === 'function', 'functions/api/family-portal/profile.js exports onRequestPut');
+
+  // 1. Mock D1 database for applyParentProfileSyncToDb: verifies linked update & 403 rejection
+  const mockDbState93 = {
+    students: [{
+      id: 'stu_parent_sync_93',
+      archived: 0,
+      adult_user_id: '',
+      lesson_rate_cents: 7500,
+      private_notes: 'Keep tutor private notes untouched',
+      profile_json: JSON.stringify({ nameHe: '', parentContact: { name: '', phone: '', email: '' } }),
+      updated_by: 'Tutor',
+      updated_at: '2026-12-01T00:00:00Z'
+    }],
+    student_guardians: [{
+      id: 'grd_93',
+      student_id: 'stu_parent_sync_93',
+      guardian_user_id: 'usr_parent_93',
+      guardian_email: 'parent93@example.com',
+      guardian_name: '',
+      guardian_phone: ''
+    }]
+  };
+  const mockDb93 = {
+    prepare(sql) {
+      let args = [];
+      const stmt = {
+        bind(...b) { args = b; return stmt; },
+        async first() {
+          if (sql.includes('FROM students s') && sql.includes('LEFT JOIN student_guardians')) {
+            const [stuId, uid1, uid2, email] = args;
+            const s = mockDbState93.students.find(x => x.id === stuId && x.archived === 0);
+            if (!s) return null;
+            const hasGuardian = mockDbState93.student_guardians.some(g =>
+              g.student_id === s.id &&
+              (g.guardian_user_id === uid2 || (g.guardian_email && email && g.guardian_email.toLowerCase() === String(email).toLowerCase()))
+            );
+            return (s.adult_user_id === uid1 || hasGuardian) ? s : null;
+          }
+          return null;
+        },
+        async run() {
+          if (sql.includes('UPDATE students SET profile_json = ?')) {
+            const s = mockDbState93.students.find(x => x.id === args[3]);
+            if (s) { s.profile_json = args[0]; s.updated_by = args[1]; s.updated_at = args[2]; }
+          } else if (sql.includes('UPDATE student_guardians')) {
+            const g = mockDbState93.student_guardians.find(x =>
+              x.student_id === args[2] &&
+              (x.guardian_user_id === args[3] || (g.guardian_email && args[4] && g.guardian_email.toLowerCase() === String(args[4]).toLowerCase()))
+            );
+            if (g) { g.guardian_name = args[0]; g.guardian_phone = args[1]; }
+          }
+          return { success: true };
+        }
+      };
+      return stmt;
+    }
+  };
+
+  const forbiddenRes93 = await applyParentProfileSync93(
+    mockDb93,
+    { id: 'usr_stranger_93', email: 'stranger@example.com', full_name: 'Stranger' },
+    { studentId: 'stu_parent_sync_93', parentName: 'Hacker' }
+  );
+  assert(
+    forbiddenRes93.status === 403,
+    'applyParentProfileSyncToDb blocks unlinked accounts with HTTP 403'
+  );
+
+  const syncedRes93 = await applyParentProfileSync93(
+    mockDb93,
+    { id: 'usr_parent_93', email: 'parent93@example.com', full_name: 'Miriam Cohen' },
+    {
+      studentId: 'stu_parent_sync_93',
+      parentName: 'Miriam Cohen',
+      parentPhone: '+15553334444',
+      parentEmail: 'parent93@example.com',
+      studentNameHe: 'דוד כהן',
+      targetEndDate: '2027-03-20',
+      shortNote: 'פרשת ויקרא',
+      studentPhone: '+15559990000',
+      studentEmail: 'david@example.com',
+      parentIntakeNotes: 'Prefers Tuesdays at 5 PM, Ashkenazi pronunciation'
+    }
+  );
+  const storedProfile93 = JSON.parse(mockDbState93.students[0].profile_json);
+  assert(
+    syncedRes93.status === 200 &&
+    syncedRes93.data.ok === true &&
+    storedProfile93.parentContact.name === 'Miriam Cohen' &&
+    storedProfile93.parentContact.phone === '+15553334444' &&
+    storedProfile93.nameHe === 'דוד כהן' &&
+    storedProfile93.targetEndDate === '2027-03-20' &&
+    storedProfile93.shortNote === 'פרשת ויקרא' &&
+    storedProfile93.studentContact.phone === '+15559990000' &&
+    storedProfile93.parentIntakeNotes === 'Prefers Tuesdays at 5 PM, Ashkenazi pronunciation' &&
+    !!storedProfile93.parentProfileUpdatedAt &&
+    mockDbState93.student_guardians[0].guardian_phone === '+15553334444' &&
+    mockDbState93.students[0].lesson_rate_cents === 7500 &&
+    mockDbState93.students[0].private_notes === 'Keep tutor private notes untouched',
+    'applyParentProfileSyncToDb persists parent & student intake info into D1 while keeping tutor rate & private notes isolated'
+  );
+
+  // 2. Backend buildStudentDbFields & mapStudentRowToClient preserve parentIntakeNotes across tutor edits
+  const { buildStudentDbFields: buildStudentDbFields93 } = await import('./functions/api/students/index.js');
+  const { mapStudentRowToClient: mapStudentRowToClient93 } = await import('./functions/api/workspace/bootstrap.js');
+  const dbFields93 = buildStudentDbFields93(
+    { id: 'stu_preserve_93', name: 'David Cohen' },
+    mockDbState93.students[0],
+    { id: 'usr_tutor_93', school_id: 'sch_93', full_name: 'Tutor', email: 't@example.com' }
+  );
+  const mapped93 = mapStudentRowToClient93(dbFields93);
+  assert(
+    mapped93.parentIntakeNotes === 'Prefers Tuesdays at 5 PM, Ashkenazi pronunciation' &&
+    mapped93.parentProfileUpdatedAt === storedProfile93.parentProfileUpdatedAt,
+    'Backend buildStudentDbFields & mapStudentRowToClient preserve parentIntakeNotes across tutor edits'
+  );
+
+  // 3. Frontend Parent Portal form renders, saves via saveParentProfileInfo, and Tutor side renders parentIntakeNotes
+  const prevFamily93 = sandbox.APP_STATE.familyPortal;
+  const prevStudents93 = [...(sandbox.APP_STATE.students || [])];
+  const prevDrawer93 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevLang93 = sandbox.APP_STATE.lang;
+
+  const portalStu93 = {
+    id: 'stu_portal_93',
+    name: 'David',
+    nameHe: '',
+    learnerType: 'child',
+    parentContact: { name: '', phone: '', email: '' },
+    studentContact: { phone: '', email: '' },
+    shortNote: '',
+    targetEndDate: '',
+    parentIntakeNotes: '',
+    parentMessages: [],
+    completedTopics: {},
+    customGoals: [],
+    ledger: { lessonsTaught: 0, balanceOwedCents: 0, openRequests: [] }
+  };
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.applyLanguageDirection();
+  sandbox.APP_STATE.familyPortal = {
+    active: true,
+    user: { id: 'usr_parent_93', fullName: 'Miriam Cohen', email: 'parent93@example.com' },
+    linkedStudents: [portalStu93]
+  };
+  sandbox.renderParentPortalView();
+  const portalHtml93 = getOrCreateElem('view-parent-portal').innerHTML;
+  assert(
+    portalHtml93.includes('id="parent-intake-card-stu_portal_93"') &&
+    portalHtml93.includes('id="form-parent-intake-stu_portal_93"'),
+    'renderParentPortalView renders self-service parent contact & student info form card'
+  );
+
+  getOrCreateElem('parent-intake-name-stu_portal_93').value = 'Miriam Cohen';
+  getOrCreateElem('parent-intake-phone-stu_portal_93').value = '+15553334444';
+  getOrCreateElem('parent-intake-email-stu_portal_93').value = 'parent93@example.com';
+  getOrCreateElem('parent-intake-student-name-he-stu_portal_93').value = 'דוד כהן';
+  getOrCreateElem('parent-intake-target-date-stu_portal_93').value = '2027-03-20';
+  getOrCreateElem('parent-intake-short-note-stu_portal_93').value = 'פרשת ויקרא';
+  getOrCreateElem('parent-intake-student-phone-stu_portal_93').value = '+15559990000';
+  getOrCreateElem('parent-intake-student-email-stu_portal_93').value = 'david@example.com';
+  getOrCreateElem('parent-intake-notes-stu_portal_93').value = 'Prefers Tuesday evenings';
+
+  sandbox.APP_STATE.students = [portalStu93];
+  const prevFetch93 = sandbox.fetch;
+  const prevLoc93 = sandbox.window.location;
+  const prevTok93 = sandbox.APP_STATE.authToken;
+  const profilePutCalls93 = [];
+  sandbox.window.location = { protocol: 'https:', hostname: 'tutorpilot.us', href: 'https://tutorpilot.us/' };
+  sandbox.APP_STATE.authToken = 'jwt_parent_93';
+  sandbox.fetch = async (url, opts = {}) => {
+    const parsedBody = opts.body ? JSON.parse(opts.body) : {};
+    profilePutCalls93.push({ url: String(url), method: opts.method || 'GET', body: parsedBody });
+    const respObj = {
+      ok: true,
+      studentId: parsedBody.studentId,
+      parentContact: { name: parsedBody.parentName, phone: parsedBody.parentPhone, email: parsedBody.parentEmail },
+      studentContact: { phone: parsedBody.studentPhone, email: parsedBody.studentEmail },
+      nameHe: parsedBody.studentNameHe,
+      targetEndDate: parsedBody.targetEndDate,
+      shortNote: parsedBody.shortNote,
+      parentIntakeNotes: parsedBody.parentIntakeNotes,
+      parentProfileUpdatedAt: '2026-12-03T01:55:00Z'
+    };
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify(respObj),
+      json: async () => respObj
+    };
+  };
+  await sandbox.saveParentProfileInfo({ preventDefault() {} }, portalStu93.id);
+  sandbox.fetch = prevFetch93;
+  sandbox.window.location = prevLoc93;
+  sandbox.APP_STATE.authToken = prevTok93;
+
+  const portalAfterSave93 = getOrCreateElem('view-parent-portal').innerHTML;
+  assert(
+    profilePutCalls93.some(c => c.url.includes('/api/family-portal/profile') && c.method === 'PUT') &&
+    portalStu93.parentContact.name === 'Miriam Cohen' &&
+    portalStu93.parentContact.phone === '+15553334444' &&
+    portalStu93.nameHe === 'דוד כהן' &&
+    portalStu93.shortNote === 'פרשת ויקרא' &&
+    portalStu93.parentIntakeNotes === 'Prefers Tuesday evenings' &&
+    portalAfterSave93.includes('Synced with Tutor'),
+    'saveParentProfileInfo sends PUT /api/family-portal/profile, syncs details into student record, and shows Synced badge'
+  );
+
+  sandbox.openStudentDrawer(portalStu93.id);
+  sandbox.openStudentProfileView(portalStu93.id, 'parent');
+  const tutorParentHtml93 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    tutorParentHtml93.includes('id="drawer-parent-intake-notes-card"') &&
+    tutorParentHtml93.includes('Prefers Tuesday evenings') &&
+    tutorParentHtml93.includes('+15553334444'),
+    'Tutor side Student Drawer automatically displays parent contact info and Notes Shared by Parent'
+  );
+
+  // Restore Gate 93 state cleanly
+  sandbox.APP_STATE.familyPortal = prevFamily93;
+  sandbox.APP_STATE.students = prevStudents93;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer93;
+  sandbox.APP_STATE.lang = prevLang93;
+  sandbox.applyLanguageDirection();
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);

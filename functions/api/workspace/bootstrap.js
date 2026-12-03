@@ -60,6 +60,8 @@ export function mapStudentRowToClient(row) {
     studentAccessCode: row.access_code || '',
     sharedNotes: Array.isArray(sharedNotes) ? sharedNotes : [],
     parentMessages: Array.isArray(profile.parentMessages) ? profile.parentMessages : [],
+    parentIntakeNotes: profile.parentIntakeNotes || '',
+    parentProfileUpdatedAt: profile.parentProfileUpdatedAt || '',
     skills: skills && typeof skills === 'object' ? skills : {},
     schedule: Array.isArray(schedule) ? schedule : [],
     lessons: Array.isArray(profile.lessons) ? profile.lessons : [],
