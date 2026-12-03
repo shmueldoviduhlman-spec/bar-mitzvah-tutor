@@ -3819,7 +3819,14 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   // Add shared student note from teacher drawer
   sandbox.openStudentDrawer(g40Student.id);
   const teacherDrawerHtml = getOrCreateElem('drawer-body-content').innerHTML;
-  assert(teacherDrawerHtml.includes('drawer-student-portal-access-card') && teacherDrawerHtml.includes(g40Student.studentAccessCode), 'Teacher Student Profile displays Portal Access Code card');
+  sandbox.openStudentProfileView(g40Student.id, 'portal');
+  const portalTopNavHtml40 = getOrCreateElem('drawer-top-nav-center').innerHTML;
+  sandbox.openStudentProfileView(g40Student.id, 'home');
+  assert(
+    (teacherDrawerHtml.includes('drawer-settings-student-access-code') && teacherDrawerHtml.includes(g40Student.studentAccessCode)) &&
+    (portalTopNavHtml40.includes('drawer-student-portal-access-card') && portalTopNavHtml40.includes(g40Student.studentAccessCode)),
+    'Teacher Student Profile displays Portal Access Code card'
+  );
   assert(teacherDrawerHtml.includes('Teacher Notes') && teacherDrawerHtml.includes('drawer-shared-notes-card'), 'Teacher Student Profile separates Teacher Notes from Shared Notes for Student');
 
   getOrCreateElem('input-drawer-shared-note').value = 'Remember to review the purple worksheet before Thursday!';
@@ -7520,7 +7527,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     compedDrawerHtml75.includes('btn-student-profile-tab-portal') &&
     compedDrawerHtml75.includes('student-profile-panel-portal') &&
-    compedDrawerHtml75.includes('drawer-student-access-code') &&
+    compedDrawerHtml75.includes('drawer-settings-student-access-code') &&
     compedDrawerHtml75.includes('Free Grant'),
     'Tutor with Super Admin freeStudentPortals grant unlocks Tab 2 and Student Portal controls immediately'
   );
@@ -7533,7 +7540,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   const parentActivatedDrawerHtml75 = getOrCreateElem('drawer-body-content').innerHTML;
   assert(
     parentActivatedDrawerHtml75.includes('btn-student-profile-tab-portal') &&
-    parentActivatedDrawerHtml75.includes('drawer-student-access-code') &&
+    parentActivatedDrawerHtml75.includes('drawer-settings-student-access-code') &&
     !!lockedStu75.studentAccessCode,
     'Standard tutor unlocks Tab 2 & generates Student Access Code once Parent connects/activates (trialing/active)'
   );
@@ -10208,24 +10215,26 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
 
   sandbox.openStudentProfileView(stu99.id, 'portal');
   const portalHtml99 = getOrCreateElem('drawer-body-content').innerHTML;
-  const accessCardStart = portalHtml99.indexOf('id="drawer-student-portal-access-card"');
-  const accessCardEnd = portalHtml99.indexOf('id="drawer-portal-subtabs-bar"');
-  const accessCardSlice = portalHtml99.slice(accessCardStart, accessCardEnd);
+  const topNavCenter99 = getOrCreateElem('drawer-top-nav-center');
+  const topNavCenterHtml99 = topNavCenter99.innerHTML;
   assert(
     getOrCreateElem('lbl-drawer-nav-back').textContent === '' &&
     getOrCreateElem('lbl-drawer-nav-back').classList.contains('hidden'),
     'Sub-page back button hides student name and shows only the arrow'
   );
   assert(
-    accessCardSlice.includes('אבי') &&
-    accessCardSlice.includes('Access Code:') &&
-    accessCardSlice.includes('B8QX8W') &&
-    accessCardSlice.includes('id="btn-preview-student-portal"') &&
-    accessCardSlice.includes('Student Profile Preview') &&
-    accessCardSlice.includes('id="btn-drawer-remind-student"') &&
-    !accessCardSlice.includes('id="btn-copy-student-invite"') &&
-    !accessCardSlice.includes('id="btn-regen-student-code"'),
-    'Student access bar shows student name, access code, Student Profile Preview button, and Bell button without Copy Link or Regenerate'
+    !topNavCenter99.classList.contains('hidden') &&
+    topNavCenterHtml99.includes('id="drawer-student-portal-access-card"') &&
+    topNavCenterHtml99.includes('אבי') &&
+    topNavCenterHtml99.includes('Access Code:') &&
+    topNavCenterHtml99.includes('B8QX8W') &&
+    topNavCenterHtml99.includes('id="btn-preview-student-portal"') &&
+    topNavCenterHtml99.includes('Student Profile Preview') &&
+    topNavCenterHtml99.includes('id="btn-drawer-remind-student"') &&
+    !topNavCenterHtml99.includes('id="btn-copy-student-invite"') &&
+    !topNavCenterHtml99.includes('id="btn-regen-student-code"') &&
+    !portalHtml99.includes('id="drawer-student-portal-access-card"'),
+    'Student access bar renders inside top drawer header bar (#drawer-top-nav-center) instead of body'
   );
   assert(
     portalHtml99.includes('id="drawer-portal-subtabs-bar" class="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl') &&
@@ -10236,6 +10245,11 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
 
   sandbox.openStudentProfileView(stu99.id, 'settings');
   const settingsHtml99 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    topNavCenter99.classList.contains('hidden') &&
+    topNavCenter99.innerHTML === '',
+    'Top drawer header center clears and hides outside Student sub-page'
+  );
   assert(
     settingsHtml99.includes('id="drawer-settings-student-access-code"') &&
     settingsHtml99.includes('value="B8QX8W"') &&
