@@ -59,6 +59,7 @@ export function mapStudentRowToClient(row) {
     outreachLog: profile.outreachLog && typeof profile.outreachLog === 'object' ? profile.outreachLog : {},
     studentAccessCode: row.access_code || '',
     sharedNotes: Array.isArray(sharedNotes) ? sharedNotes : [],
+    parentMessages: Array.isArray(profile.parentMessages) ? profile.parentMessages : [],
     skills: skills && typeof skills === 'object' ? skills : {},
     schedule: Array.isArray(schedule) ? schedule : [],
     lessons: Array.isArray(profile.lessons) ? profile.lessons : [],

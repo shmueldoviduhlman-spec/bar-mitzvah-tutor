@@ -30903,6 +30903,107 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       renderStudentDrawer(student.id, true);
     }
 
+    var drawerParentMsgKindMap = {};
+
+    function setDrawerParentMsgKind(studentId, kind) {
+      if (!studentId) return;
+      drawerParentMsgKindMap[studentId] = kind === 'reminder' ? 'reminder' : 'message';
+      renderStudentDrawer(studentId, true);
+    }
+
+    function addParentMessage(studentId, overrideText, overrideKind) {
+      const student = (APP_STATE.students || []).find(s => s.id === studentId);
+      const inp = document.getElementById('input-drawer-parent-message');
+      const raw = overrideText !== undefined ? overrideText : (inp ? inp.value : '');
+      const txt = typeof formatReadableMultilineText === 'function' ? formatReadableMultilineText(raw) : String(raw || '').trim();
+      if (!student || !txt) {
+        if (inp) inp.focus();
+        return null;
+      }
+      if (!Array.isArray(student.parentMessages)) student.parentMessages = [];
+      const kind = (overrideKind || drawerParentMsgKindMap[studentId] || 'message') === 'reminder' ? 'reminder' : 'message';
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      const entry = {
+        id: 'pm_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+        text: txt,
+        kind,
+        dateLabel: new Date().toLocaleDateString(isHe ? 'he-IL' : 'en-US', { month: 'short', day: 'numeric' }),
+        createdAt: new Date().toISOString()
+      };
+      student.parentMessages.push(entry);
+      if (inp && overrideText === undefined) inp.value = '';
+      saveStudentsToStorage(true);
+      pushStudentToCloud(student);
+      renderStudentDrawer(student.id, true);
+      showToast(isHe ? 'ההודעה נשמרה בפורטל ההורה!' : 'Message posted to Parent Portal!');
+      return entry;
+    }
+
+    function deleteParentMessage(studentId, msgId) {
+      const student = (APP_STATE.students || []).find(s => s.id === studentId);
+      if (!student || !Array.isArray(student.parentMessages)) return;
+      student.parentMessages = student.parentMessages.filter(m => m.id !== msgId);
+      saveStudentsToStorage(true);
+      pushStudentToCloud(student);
+      renderStudentDrawer(student.id, true);
+    }
+
+    function sendParentMessageChannel(studentId, channel) {
+      const student = (APP_STATE.students || []).find(s => s.id === studentId);
+      if (!student) return;
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      const inp = document.getElementById('input-drawer-parent-message');
+      const draftRaw = inp ? String(inp.value || '').trim() : '';
+      let msgText = draftRaw;
+      if (draftRaw) {
+        const posted = addParentMessage(studentId);
+        if (posted && posted.text) msgText = posted.text;
+      } else if (Array.isArray(student.parentMessages) && student.parentMessages.length > 0) {
+        msgText = student.parentMessages[student.parentMessages.length - 1].text || '';
+      }
+      if (!msgText) {
+        showToast(isHe ? 'כתוב הודעה להורה תחילה.' : 'Write a message to the parent first.', true);
+        if (inp) inp.focus();
+        return;
+      }
+      const guardian = student.parentContact || {};
+      const phone = String(guardian.phone || '').trim();
+      const digits = phone.replace(/[^0-9]/g, '');
+      const email = String(guardian.email || '').trim();
+      const studentName = typeof getStudentDisplayName === 'function' ? getStudentDisplayName(student) : (student.name || '');
+
+      if (channel === 'whatsapp') {
+        if (!digits) {
+          showToast(isHe ? 'הוסף מספר טלפון להורה בהגדרות כדי לשלוח בוואטסאפ.' : 'Add parent phone number in Settings to send via WhatsApp.', true);
+          return;
+        }
+        const url = `https://wa.me/${digits}?text=${encodeURIComponent(msgText)}`;
+        if (typeof window !== 'undefined' && typeof window.open === 'function') window.open(url, '_blank', 'noopener');
+      } else if (channel === 'sms') {
+        if (!phone) {
+          showToast(isHe ? 'הוסף מספר טלפון להורה בהגדרות כדי לשלוח SMS.' : 'Add parent phone number in Settings to send SMS.', true);
+          return;
+        }
+        const url = `sms:${phone}?body=${encodeURIComponent(msgText)}`;
+        if (typeof window !== 'undefined' && typeof window.open === 'function') window.open(url, '_self');
+      } else if (channel === 'email') {
+        if (!email) {
+          showToast(isHe ? 'הוסף אימייל הורה בהגדרות כדי לשלוח מייל.' : 'Add parent email in Settings to send an email.', true);
+          return;
+        }
+        const subject = isHe ? `עדכון לגבי ${studentName}` : `Update regarding ${studentName}`;
+        const url = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(msgText)}`;
+        if (typeof window !== 'undefined' && typeof window.open === 'function') window.open(url, '_self');
+      }
+    }
+
+    if (typeof window !== 'undefined') {
+      window.setDrawerParentMsgKind = setDrawerParentMsgKind;
+      window.addParentMessage = addParentMessage;
+      window.deleteParentMessage = deleteParentMessage;
+      window.sendParentMessageChannel = sendParentMessageChannel;
+    }
+
     function openStudentDrawer(studentId) {
       if (typeof isStudentPortalActive === 'function' && isStudentPortalActive()) return;
       APP_STATE.activeStudentDrawerId = studentId;
@@ -31339,8 +31440,12 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       const statusLabel = currentStatus === 'paused' ? (t.statusPaused || 'Paused') : (currentStatus === 'completed' ? (t.statusCompleted || 'Completed') : (t.statusActive || 'Active'));
       const displayStudentName = getStudentDisplayName(student);
       const portalTabUnlockedPre = typeof isStudentPortalTabUnlocked === 'function' ? isStudentPortalTabUnlocked(student) : true;
+      const isIndependentPre = typeof isAdultLearnerType === 'function'
+        ? isAdultLearnerType(student.learnerType)
+        : (student.learnerType === 'adult_student' || student.learnerType === 'adult');
       let activeView = (typeof studentProfileViewMap !== 'undefined' && studentProfileViewMap[student.id]) || 'home';
       if (activeView === 'portal' && !portalTabUnlockedPre) activeView = 'home';
+      if (activeView === 'parent' && isIndependentPre) activeView = 'home';
       const lessonPlan = typeof computeStudentLessonPlan === 'function'
         ? computeStudentLessonPlan(student)
         : { hasPlan: false, totalPlanned: 0, calculatedTotal: 0, manualTarget: 0, lessonsTaken: Number(student.lessonsTaught || 0), lessonsRemaining: 0, startIso: '', endIso: '', cadenceCount: 0, cadenceUnit: 'week', source: 'none' };
@@ -32197,135 +32302,152 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
               openRequests: []
             };
         const learnerTypeVal = (student.learnerType === 'adult_student' || student.learnerType === 'adult') ? 'adult_student' : 'child';
+        const isIndependentStudent = learnerTypeVal === 'adult_student';
         const rateDollars = ledger.lessonRateCents > 0 ? (ledger.lessonRateCents / 100).toFixed(ledger.lessonRateCents % 100 === 0 ? 0 : 2) : '';
         const openReqs = Array.isArray(ledger.openRequests) ? ledger.openRequests : [];
+        const moneyFmt = typeof formatMoneyCents === 'function' ? formatMoneyCents(ledger.balanceOwedCents || 0) : '$0.00';
 
+        // Interaction-only Balance & Payment Actions Card (Zero Settings Inputs!)
         const isBillingExpanded = Boolean((typeof drawerBillingExpandedMap !== 'undefined' && drawerBillingExpandedMap[student.id]) || openReqs.length > 0);
         const billingLedgerCardHtml = `
-          <div id="drawer-student-billing-card" class="px-4 py-3 rounded-2xl bg-slate-950/55 border border-slate-800/85 space-y-2.5">
+          <div id="drawer-student-billing-card" class="px-4 py-3.5 rounded-2xl bg-slate-950/60 border border-slate-800/85 space-y-3">
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="flex items-center gap-2.5 min-w-0 flex-wrap text-xs">
-                <span class="w-7 h-7 rounded-xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-300 flex items-center justify-center shrink-0">
-                  <i data-lucide="wallet" class="w-3.5 h-3.5"></i>
+                <span class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-300 flex items-center justify-center shrink-0">
+                  <i data-lucide="wallet" class="w-4 h-4"></i>
                 </span>
                 <span class="font-bold text-slate-200 font-mono">${isHe ? 'שיעורים:' : 'Lessons:'} ${ledger.lessonsTaught || 0}</span>
-                <span class="text-slate-600">&bull;</span>
-                <span class="font-bold font-mono ${(ledger.balanceOwedCents || 0) > 0 ? 'text-amber-300' : 'text-emerald-300'}">${isHe ? 'יתרה:' : 'Owed:'} ${typeof formatMoneyCents === 'function' ? formatMoneyCents(ledger.balanceOwedCents || 0) : ('$0.00')}</span>
+                <span class="text-slate-600">&middot;</span>
+                <span class="font-bold font-mono ${(ledger.balanceOwedCents || 0) > 0 ? 'text-amber-300' : 'text-emerald-300'}">${isHe ? 'יתרה לתשלום:' : 'Owed:'} ${moneyFmt}</span>
               </div>
-              <button type="button" id="btn-drawer-billing-toggle" onclick="toggleStudentDrawerBillingDetails('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 text-xs font-semibold flex items-center gap-1.5 transition" title="${isHe ? 'תעריף, תשלומים וקוד הורה' : 'Lesson Rate, Payments & Parent Portal'}">
-                <span>${isHe ? 'תשלומים ופרטים' : 'Billing & Details'}</span>
+              <button type="button" id="btn-drawer-billing-toggle" onclick="toggleStudentDrawerBillingDetails('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 text-xs font-semibold flex items-center gap-1.5 transition" title="${isHe ? 'פעולות תשלום ובקשות פתוחות' : 'Payment Actions & Open Requests'}">
+                <span>${isHe ? 'פעולות תשלום' : 'Payment Actions'}</span>
                 <i data-lucide="${isBillingExpanded ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5"></i>
               </button>
             </div>
 
             <div id="drawer-student-billing-details" class="${isBillingExpanded ? 'space-y-2.5 pt-3 border-t border-slate-800/75' : 'hidden space-y-2.5 pt-3 border-t border-slate-800/75'}">
-              <!-- Block 1: Lesson Rate & Payments -->
-              <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-800 space-y-3">
-                <div>
-                  <div class="text-xs font-bold text-white flex items-center gap-1.5">
-                    <i data-lucide="dollar-sign" class="w-3.5 h-3.5 text-emerald-400"></i>
-                    <span>${isHe ? 'תעריף לשיעור ותשלומים' : 'Lesson Rate & Payments'}</span>
+              <div class="grid grid-cols-2 gap-2.5 text-xs">
+                <div class="p-3 rounded-xl bg-slate-900/75 border border-slate-800">
+                  <div class="text-[11px] text-slate-400 font-semibold">${isHe ? 'שיעורים שנלמדו' : 'Lessons Taught'}</div>
+                  <div class="text-lg font-extrabold text-white font-mono mt-0.5">${ledger.lessonsTaught || 0}</div>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-900/75 border border-slate-800">
+                  <div class="text-[11px] text-slate-400 font-semibold">${isHe ? 'סכום לתשלום' : 'Balance Owed'}</div>
+                  <div class="text-lg font-extrabold font-mono mt-0.5 ${(ledger.balanceOwedCents || 0) > 0 ? 'text-amber-300' : 'text-emerald-300'}">${moneyFmt}</div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left rtl:text-right">
+                <button type="button" id="btn-drawer-request-payment" onclick="openPaymentRequestModal('${student.id}')" class="p-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition shadow-sm text-left rtl:text-right">
+                  <div class="text-xs font-extrabold flex items-center gap-1.5">
+                    <i data-lucide="send" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span>${isIndependentStudent ? (isHe ? 'בקש תשלום מהתלמיד' : 'Request Payment') : (isHe ? 'בקש תשלום מהורה' : 'Request Payment')}</span>
                   </div>
-                  <p class="text-[11px] text-slate-400 mt-0.5">${isHe ? 'קבע את המחיר לשיעור ובקש או תעד תשלומים (ללא עמלת פלטפורמה).' : 'Track what you charge per class and log payments (0% platform fee).'}</p>
-                </div>
-
-                <div class="space-y-1">
-                  <label class="text-[11px] text-slate-300 font-semibold block">${isHe ? 'מחיר לשיעור ($)' : 'Price per Lesson ($)'}</label>
-                  <div class="flex items-center gap-2">
-                    <input id="drawer-student-rate-input" type="number" min="0" step="1" value="${escapeHtml(rateDollars)}" placeholder="e.g. 60" onkeydown="if(event.key==='Enter'){ event.preventDefault(); updateStudentBillingMeta('${student.id}', { lessonRateDollars: this.value }); }" onchange="updateStudentBillingMeta('${student.id}', { lessonRateDollars: this.value })" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-emerald-400" />
-                    <button type="button" id="btn-save-student-rate" onclick="updateStudentBillingMeta('${student.id}', { lessonRateDollars: (document.getElementById('drawer-student-rate-input') ? document.getElementById('drawer-student-rate-input').value : '') })" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white keep-white text-xs font-bold transition shrink-0">
-                      ${isHe ? 'שמור' : 'Save'}
-                    </button>
+                  <div class="text-[10px] font-medium opacity-85 mt-0.5">${isIndependentStudent ? (isHe ? 'שלח לתלמיד קישור תשלום ישיר (0% עמלה)' : 'Send payment link (Card / Zelle / Cash App)') : (isHe ? 'שלח קישור תשלום (כרטיס / Zelle / מזומן)' : 'Send parent a payment link (Card / Zelle / Cash App)')}</div>
+                </button>
+                <button type="button" id="btn-drawer-record-paid" onclick="openPaymentRequestModal('${student.id}', 'record_paid')" class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition text-left rtl:text-right">
+                  <div class="text-xs font-bold flex items-center gap-1.5">
+                    <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+                    <span>${isHe ? 'תעד תשלום ישיר (Zelle / מזומן)' : 'Log Cash / Zelle Paid'}</span>
                   </div>
-                </div>
+                  <div class="text-[10px] text-slate-400 mt-0.5">${isHe ? 'כבר שילמו לך ישירות? סמן כאן לאיפוס היתרה' : 'Already got paid directly? Record it here to clear balance'}</div>
+                </button>
+              </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left rtl:text-right">
-                  <button type="button" id="btn-drawer-request-payment" onclick="openPaymentRequestModal('${student.id}')" class="p-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition shadow-sm text-left rtl:text-right">
-                    <div class="text-xs font-extrabold flex items-center gap-1.5">
-                      <i data-lucide="send" class="w-3.5 h-3.5 shrink-0"></i>
-                      <span>${isHe ? 'בקש תשלום מהורה' : 'Request Payment'}</span>
-                    </div>
-                    <div class="text-[10px] font-medium opacity-85 mt-0.5">${isHe ? 'שלח קישור תשלום (כרטיס / Zelle / מזומן)' : 'Send parent a payment link (Card / Zelle / Cash App)'}</div>
-                  </button>
-                  <button type="button" id="btn-drawer-record-paid" onclick="openPaymentRequestModal('${student.id}', 'record_paid')" class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition text-left rtl:text-right">
-                    <div class="text-xs font-bold flex items-center gap-1.5">
-                      <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
-                      <span>${isHe ? 'תעד תשלום ישיר (Zelle / מזומן)' : 'Log Cash / Zelle Paid'}</span>
-                    </div>
-                    <div class="text-[10px] text-slate-400 mt-0.5">${isHe ? 'כבר שילמו לך ישירות? סמן כאן לאיפוס היתרה' : 'Already got paid directly? Record it here to clear balance'}</div>
-                  </button>
-                </div>
-
-                ${openReqs.length > 0 ? `
-                  <div class="space-y-1.5 pt-1 border-t border-slate-800/75">
-                    ${openReqs.map(req => {
-                      const isPendingConfirm = req.status === 'pending_confirmation';
-                      return `
-                        <div class="p-2.5 rounded-xl ${isPendingConfirm ? 'bg-amber-500/15 border border-amber-400/45' : 'bg-slate-950/75 border border-slate-800'} flex items-center justify-between gap-2 flex-wrap text-xs">
-                          <div class="min-w-0 flex-1">
-                            <div class="font-bold ${isPendingConfirm ? 'text-amber-200' : 'text-slate-100'} flex items-center gap-2 flex-wrap">
-                              <span class="font-mono">${typeof formatMoneyCents === 'function' ? formatMoneyCents(req.amountCents || req.amount_cents || 0) : ''}</span>
-                              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isPendingConfirm ? 'bg-amber-500/25 text-amber-200' : 'bg-slate-800 text-slate-300'}">${isPendingConfirm ? (isHe ? 'ממתין לאישור קבלה' : 'Parent Reported Sent') : (isHe ? 'נשלח / פתוח' : 'Sent / Open')}</span>
-                              ${req.reportedMethod || req.reported_method ? `<span class="text-[11px] text-amber-300 font-semibold">(${escapeHtml(req.reportedMethod || req.reported_method)})</span>` : ''}
-                            </div>
-                            ${req.description ? `<div class="text-[11px] text-slate-400 truncate">${escapeHtml(req.description)}</div>` : ''}
+              ${openReqs.length > 0 ? `
+                <div class="space-y-1.5 pt-1 border-t border-slate-800/75">
+                  ${openReqs.map(req => {
+                    const isPendingConfirm = req.status === 'pending_confirmation';
+                    return `
+                      <div class="p-2.5 rounded-xl ${isPendingConfirm ? 'bg-amber-500/15 border border-amber-400/45' : 'bg-slate-950/75 border border-slate-800'} flex items-center justify-between gap-2 flex-wrap text-xs">
+                        <div class="min-w-0 flex-1">
+                          <div class="font-bold ${isPendingConfirm ? 'text-amber-200' : 'text-slate-100'} flex items-center gap-2 flex-wrap">
+                            <span class="font-mono">${typeof formatMoneyCents === 'function' ? formatMoneyCents(req.amountCents || req.amount_cents || 0) : ''}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isPendingConfirm ? 'bg-amber-500/25 text-amber-200' : 'bg-slate-800 text-slate-300'}">${isPendingConfirm ? (isHe ? 'ממתין לאישור קבלה' : 'Parent Reported Sent') : (isHe ? 'נשלח / פתוח' : 'Sent / Open')}</span>
+                            ${req.reportedMethod || req.reported_method ? `<span class="text-[11px] text-amber-300 font-semibold">(${escapeHtml(req.reportedMethod || req.reported_method)})</span>` : ''}
                           </div>
-                          <div class="flex items-center gap-1.5 shrink-0">
-                            ${isPendingConfirm ? `
-                              <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[11px] transition">
-                                ${isHe ? 'אשר קבלה ✓' : 'Confirm Received ✓'}
-                              </button>
-                              <button type="button" onclick="reopenLessonPaymentRequest('${req.id}', '${student.id}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold">
-                                ${isHe ? 'טרם התקבל' : 'Still Waiting'}
-                              </button>
-                            ` : `
-                              ${req.payToken || req.pay_token ? `<button type="button" onclick="copyPaymentRequestLink('${escapeHtml(req.payToken || req.pay_token)}')" class="px-2 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/35 text-[11px] font-bold">${isHe ? 'העתק קישור' : 'Copy Pay Link'}</button>` : ''}
-                              <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold">${isHe ? 'סמן שולם' : 'Mark Paid'}</button>
-                            `}
-                          </div>
+                          ${req.description ? `<div class="text-[11px] text-slate-400 truncate">${escapeHtml(req.description)}</div>` : ''}
                         </div>
-                      `;
-                    }).join('')}
-                  </div>
-                ` : ''}
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          ${isPendingConfirm ? `
+                            <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[11px] transition">
+                              ${isHe ? 'אשר קבלה ✓' : 'Confirm Received ✓'}
+                            </button>
+                            <button type="button" onclick="reopenLessonPaymentRequest('${req.id}', '${student.id}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold">
+                              ${isHe ? 'טרם התקבל' : 'Still Waiting'}
+                            </button>
+                          ` : `
+                            ${req.payToken || req.pay_token ? `<button type="button" onclick="copyPaymentRequestLink('${escapeHtml(req.payToken || req.pay_token)}')" class="px-2 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/35 text-[11px] font-bold">${isHe ? 'העתק קישור' : 'Copy Pay Link'}</button>` : ''}
+                            <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold">${isHe ? 'סמן שולם' : 'Mark Paid'}</button>
+                          `}
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `;
+
+        // Billing & Payer Configuration Settings Card (Lives strictly inside Profile & Settings!)
+        const billingSettingsCardHtml = `
+          <div id="drawer-billing-settings-card" class="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
+            <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-800 space-y-3">
+              <div>
+                <div class="text-xs font-bold text-white flex items-center gap-1.5">
+                  <i data-lucide="dollar-sign" class="w-3.5 h-3.5 text-emerald-400"></i>
+                  <span>${isHe ? 'תעריף לשיעור ותשלומים' : 'Lesson Rate & Payments'}</span>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-0.5">${isHe ? 'קבע מחיר לשיעור ובחר מי משלם עבור השיעורים.' : 'Set what you charge per class and who handles payments.'}</p>
               </div>
 
-              <!-- Block 2: Parent & Student Portal -->
-              <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-800 space-y-2.5">
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <span class="text-xs font-bold text-white flex items-center gap-1.5">
-                    <i data-lucide="users" class="w-3.5 h-3.5 text-sky-400"></i>
-                    <span>${isHe ? 'חיבור הורה ואזור תלמיד' : 'Parent & Student Portal'}</span>
-                  </span>
-                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${portalBadgeCls}">${escapeHtml(portalBadgeLabel)}</span>
+              <div class="space-y-1">
+                <label class="text-[11px] text-slate-300 font-semibold block">${isHe ? 'מחיר לשיעור ($)' : 'Price per Lesson ($)'}</label>
+                <div class="flex items-center gap-2">
+                  <input id="drawer-student-rate-input" type="number" min="0" step="1" value="${escapeHtml(rateDollars)}" placeholder="e.g. 60" onkeydown="if(event.key==='Enter'){ event.preventDefault(); updateStudentBillingMeta('${student.id}', { lessonRateDollars: this.value }); }" onchange="updateStudentBillingMeta('${student.id}', { lessonRateDollars: this.value })" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-emerald-400" />
+                  <button type="button" id="btn-save-student-rate" onclick="updateStudentBillingMeta('${student.id}', { lessonRateDollars: (document.getElementById('drawer-student-rate-input') ? document.getElementById('drawer-student-rate-input').value : '') })" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white keep-white text-xs font-bold transition shrink-0">
+                    ${isHe ? 'שמור' : 'Save'}
+                  </button>
                 </div>
-                <p class="text-[11px] text-slate-400 leading-relaxed">
-                  ${portalTabUnlocked
-                    ? (isHe ? 'הורים יכולים להתחבר עם קוד ההורה למטה כדי לצפות בסיכומי שיעור ולשלם.' : 'Parents can connect with the code below to view lesson recaps and pay invoices.')
-                    : (isHe ? 'ההורה טרם חיבר את החשבון שלו. שלח להורה את הקוד כדי לפתוח את אזור התלמיד.' : "The parent has not linked their account yet. Share the Parent Invite Code in Tab 1 so they can connect and activate this student's portal.")}
-                </p>
-
-                <div class="space-y-1">
-                  <label class="text-[11px] text-slate-300 font-semibold block">${isHe ? 'מי משלם עבור השיעורים?' : 'Who manages payments?'}</label>
-                  <select id="drawer-student-learner-type" onchange="updateStudentBillingMeta('${student.id}', { learnerType: this.value })" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-400">
-                    <option value="child" ${learnerTypeVal === 'child' ? 'selected' : ''}>${isHe ? 'הורה משלם (תלמיד צעיר)' : 'Parent pays (Child student)'}</option>
-                    <option value="adult_student" ${learnerTypeVal === 'adult_student' ? 'selected' : ''}>${isHe ? 'התלמיד משלם בעצמו (בוגר)' : 'Student pays themselves (Adult)'}</option>
-                  </select>
-                </div>
-
-                ${portalTabUnlocked ? `
-                  <div class="pt-2 border-t border-slate-800/75 flex items-center justify-between gap-2 flex-wrap text-xs">
-                    <div class="flex items-center gap-2 flex-wrap">
-                      <span class="text-slate-300 font-semibold">${isHe ? 'קוד הזמנה להורה:' : 'Parent Invite Code:'}</span>
-                      <code id="drawer-parent-connect-code" class="px-2 py-0.5 rounded-md bg-slate-950 border border-sky-400/35 text-sky-300 font-mono font-bold tracking-wider">${escapeHtml(parentConnectCode)}</code>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                      <button type="button" onclick="copyParentConnectCode('${student.id}')" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35 text-[11px] font-bold transition" title="Copy parent invite code">${isHe ? 'העתק קוד' : 'Copy Code'}</button>
-                      <button type="button" onclick="openPortalActivationModal('${student.id}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold transition" title="Open ready-to-send parent message">${isHe ? 'שלח הזמנה' : 'Send Invite'}</button>
-                    </div>
-                  </div>
-                ` : ''}
               </div>
+
+              <div class="space-y-1">
+                <label class="text-[11px] text-slate-300 font-semibold block">${isHe ? 'מי משלם עבור השיעורים?' : 'Who manages payments?'}</label>
+                <select id="drawer-student-learner-type" onchange="updateStudentBillingMeta('${student.id}', { learnerType: this.value })" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-400">
+                  <option value="child" ${learnerTypeVal === 'child' ? 'selected' : ''}>${isHe ? 'הורה משלם (תלמיד צעיר)' : 'Parent pays (Child student)'}</option>
+                  <option value="adult_student" ${learnerTypeVal === 'adult_student' ? 'selected' : ''}>${isHe ? 'התלמיד עצמאי ומשלם בעצמו' : 'Independent student (Pays themselves)'}</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-800 space-y-2.5">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="text-xs font-bold text-white flex items-center gap-1.5">
+                  <i data-lucide="users" class="w-3.5 h-3.5 text-sky-400"></i>
+                  <span>${isHe ? 'חיבור הורה ואזור תלמיד' : 'Parent & Student Portal'}</span>
+                </span>
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${portalBadgeCls}">${escapeHtml(portalBadgeLabel)}</span>
+              </div>
+              <p class="text-[11px] text-slate-400 leading-relaxed">
+                ${portalTabUnlocked
+                  ? (isHe ? 'הורים יכולים להתחבר עם קוד ההורה למטה כדי לצפות בסיכומי שיעור ולשלם.' : 'Parents can connect with the code below to view lesson recaps and pay invoices.')
+                  : (isHe ? 'ההורה טרם חיבר את החשבון שלו. שלח להורה את הקוד כדי לפתוח את אזור התלמיד.' : "The parent has not linked their account yet. Share the Parent Invite Code so they can connect and activate this student's portal.")}
+              </p>
+
+              ${portalTabUnlocked ? `
+                <div class="pt-2 border-t border-slate-800/75 flex items-center justify-between gap-2 flex-wrap text-xs">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-slate-300 font-semibold">${isHe ? 'קוד הזמנה להורה:' : 'Parent Invite Code:'}</span>
+                    <code id="drawer-parent-connect-code" class="px-2 py-0.5 rounded-md bg-slate-950 border border-sky-400/35 text-sky-300 font-mono font-bold tracking-wider">${escapeHtml(parentConnectCode)}</code>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="copyParentConnectCode('${student.id}')" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35 text-[11px] font-bold transition" title="Copy parent invite code">${isHe ? 'העתק קוד' : 'Copy Code'}</button>
+                    <button type="button" onclick="openPortalActivationModal('${student.id}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold transition" title="Open ready-to-send parent message">${isHe ? 'שלח הזמנה' : 'Send Invite'}</button>
+                  </div>
+                </div>
+              ` : ''}
             </div>
           </div>
         `;
@@ -32433,7 +32555,8 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
           if (typeof studentProfileTabMap !== 'undefined') studentProfileTabMap[student.id] = 'progress';
         }
         const activeProgressSubTab = (typeof drawerProgressSubTabMap !== 'undefined' && drawerProgressSubTabMap[student.id]) || 'continuity';
-        const activePortalSubTab = (typeof drawerPortalSubTabMap !== 'undefined' && drawerPortalSubTabMap[student.id]) || 'homework';
+        const rawPortalSubTab = (typeof drawerPortalSubTabMap !== 'undefined' && drawerPortalSubTabMap[student.id]) || 'homework';
+        const activePortalSubTab = (!isIndependentStudent && rawPortalSubTab === 'billing') ? 'homework' : rawPortalSubTab;
 
         const formattedLastTaught = formatReadableMultilineText(sk.lastTaught || '');
         const formattedNextToTeach = formatReadableMultilineText(sk.nextToTeach || '');
@@ -32443,11 +32566,13 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
 
         const balanceStr = typeof formatMoneyCents === 'function' ? formatMoneyCents(ledger.balanceOwedCents || 0) : '$0.00';
         const activeHomeworkOpenCount = allHomeworkItems.filter(it => it && !it.completed).length;
+        const parentMessagesList = Array.isArray(student.parentMessages) ? student.parentMessages : [];
+        const activeParentMsgKind = (typeof drawerParentMsgKindMap !== 'undefined' && drawerParentMsgKindMap[student.id]) || 'message';
 
         body.innerHTML = `
           ${studentAiCardHtml}
 
-          <!-- LEVEL 1: CLEAN UNIFIED 4-ROW STUDENT HOME HUB -->
+          <!-- LEVEL 1: CLEAN UNIFIED STUDENT HOME HUB -->
           <div id="student-profile-view-home" class="${activeView === 'home' ? 'space-y-2.5' : 'hidden space-y-2.5'}">
             <div id="student-profile-tabs-bar" class="space-y-2.5">
               <!-- Row 1: Tutor -->
@@ -32483,7 +32608,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                     </span>
                     <div class="min-w-0 space-y-0.5">
                       <div class="text-sm sm:text-base font-extrabold text-white">${isHe ? 'אזור התלמיד' : 'Student'}</div>
-                      <div class="text-xs text-slate-400 truncate">${isHe ? 'שיעורי בית • יעדים • משותף' : 'Homework • Goals • Shared'}</div>
+                      <div class="text-xs text-slate-400 truncate">${isIndependentStudent ? (isHe ? 'שיעורי בית • יעדים • משותף • תשלומים' : 'Homework • Goals • Shared • Billing') : (isHe ? 'שיעורי בית • יעדים • משותף' : 'Homework • Goals • Shared')}</div>
                     </div>
                   </div>
                   <div class="flex items-center gap-2 shrink-0">
@@ -32512,26 +32637,28 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
               `}
             </div>
 
-            <!-- Row 3: Parent & Billing -->
-            <button
-              type="button"
-              id="btn-student-hub-parent"
-              onclick="openStudentProfileView('${student.id}', 'parent')"
-              class="w-full p-4 rounded-2xl border border-slate-800 bg-slate-950/65 hover:border-sky-500/45 transition flex items-center justify-between gap-3.5 text-left rtl:text-right active:scale-[0.99]"
-            >
-              <div class="flex items-center gap-3.5 min-w-0">
-                <span class="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-300 flex items-center justify-center shrink-0">
-                  <i data-lucide="wallet" class="w-5 h-5"></i>
-                </span>
-                <div class="min-w-0 space-y-0.5">
-                  <div class="text-sm sm:text-base font-extrabold text-white">${isHe ? 'הורים ותשלומים' : 'Parent & Billing'}</div>
-                  <div class="text-xs text-slate-400 truncate">${isHe ? `שיעורים: ${ledger.lessonsTaught || 0} · יתרה: ${balanceStr}` : `Lessons: ${ledger.lessonsTaught || 0} · Owed: ${balanceStr}`}</div>
+            <!-- Row 3: Parent & Billing (Hidden automatically when Student pays independently) -->
+            ${!isIndependentStudent ? `
+              <button
+                type="button"
+                id="btn-student-hub-parent"
+                onclick="openStudentProfileView('${student.id}', 'parent')"
+                class="w-full p-4 rounded-2xl border border-slate-800 bg-slate-950/65 hover:border-sky-500/45 transition flex items-center justify-between gap-3.5 text-left rtl:text-right active:scale-[0.99]"
+              >
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <span class="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-300 flex items-center justify-center shrink-0">
+                    <i data-lucide="wallet" class="w-5 h-5"></i>
+                  </span>
+                  <div class="min-w-0 space-y-0.5">
+                    <div class="text-sm sm:text-base font-extrabold text-white">${isHe ? 'הורים ותשלומים' : 'Parent & Billing'}</div>
+                    <div class="text-xs text-slate-400 truncate">${isHe ? `שיעורים: ${ledger.lessonsTaught || 0} · יתרה: ${balanceStr}` : `Lessons: ${ledger.lessonsTaught || 0} · Owed: ${balanceStr}`}</div>
+                  </div>
                 </div>
-              </div>
-              <i data-lucide="chevron-right" class="w-5 h-5 text-slate-500 shrink-0 rtl:rotate-180"></i>
-            </button>
+                <i data-lucide="chevron-right" class="w-5 h-5 text-slate-500 shrink-0 rtl:rotate-180"></i>
+              </button>
+            ` : ''}
 
-            <!-- Row 4: Profile & Settings -->
+            <!-- Row 4 (or Row 3 when independent): Profile & Settings -->
             <button
               type="button"
               id="btn-student-hub-settings"
@@ -32544,7 +32671,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                 </span>
                 <div class="min-w-0 space-y-0.5">
                   <div class="text-sm sm:text-base font-extrabold text-white">${isHe ? 'פרופיל והגדרות' : 'Profile & Settings'}</div>
-                  <div class="text-xs text-slate-400 truncate">${isHe ? 'שם, הערה קצרה, תאריך יעד, מחשבון שיעורים ופרטי קשר' : 'Name, short note, end date, lesson plan & contacts'}</div>
+                  <div class="text-xs text-slate-400 truncate">${isHe ? 'שם, תאריך יעד, תעריף, משלם ופרטי קשר' : 'Name, end date, rate, payer & contact details'}</div>
                 </div>
               </div>
               <i data-lucide="chevron-right" class="w-5 h-5 text-slate-500 shrink-0 rtl:rotate-180"></i>
@@ -32632,12 +32759,12 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
             </div>
           </div>
 
-          <!-- SUB-PAGE 2: STUDENT PORTAL (Homework | Custom Student Goals | Shared Notes) -->
+          <!-- SUB-PAGE 2: STUDENT PORTAL (Homework | Goals | Shared | + Billing when Independent) -->
           ${portalTabUnlocked ? `
             <div id="student-profile-panel-portal" class="${activeView === 'portal' ? 'space-y-4' : 'hidden space-y-4'}">
               ${portalAccessCardHtml}
 
-              <div id="drawer-portal-subtabs-bar" class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-900/75 border border-slate-800">
+              <div id="drawer-portal-subtabs-bar" class="grid ${isIndependentStudent ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-1 p-1 rounded-xl bg-slate-900/75 border border-slate-800">
                 <button type="button" id="btn-drawer-portal-sub-homework" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'homework')" class="py-2 px-2 rounded-lg text-center transition flex items-center justify-center gap-1.5 text-xs font-bold ${activePortalSubTab === 'homework' ? 'bg-slate-800 text-white shadow-sm border border-slate-700' : 'text-slate-400 hover:text-slate-200'}">
                   <i data-lucide="clipboard-list" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
                   <span>${isHe ? 'שיעורי בית' : 'Homework'}</span>
@@ -32652,6 +32779,12 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                   <span class="sm:hidden">${isHe ? 'משותף' : 'Shared'}</span>
                   <span class="hidden sm:inline">${isHe ? 'הערות לתלמיד' : 'Shared Notes with Student'}</span>
                 </button>
+                ${isIndependentStudent ? `
+                  <button type="button" id="btn-drawer-portal-sub-billing" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'billing')" class="py-2 px-2 rounded-lg text-center transition flex items-center justify-center gap-1.5 text-xs font-bold ${activePortalSubTab === 'billing' ? 'bg-slate-800 text-white shadow-sm border border-slate-700' : 'text-slate-400 hover:text-slate-200'}">
+                    <i data-lucide="wallet" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+                    <span>${isHe ? 'תשלומים' : 'Billing'}</span>
+                  </button>
+                ` : ''}
               </div>
 
               <div id="drawer-portal-section-homework" class="${activePortalSubTab === 'homework' ? 'space-y-4' : 'hidden space-y-4'}">
@@ -32666,37 +32799,112 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
               <div id="drawer-portal-section-shared_notes" class="${activePortalSubTab === 'shared_notes' ? 'space-y-4' : 'hidden space-y-4'}">
                 ${sharedNotesCardHtml}
               </div>
+
+              ${isIndependentStudent ? `
+                <div id="drawer-portal-section-billing" class="${activePortalSubTab === 'billing' ? 'space-y-4' : 'hidden space-y-4'}">
+                  ${billingLedgerCardHtml}
+                </div>
+              ` : ''}
             </div>
           ` : ''}
 
-          <!-- SUB-PAGE 3: PARENT & BILLING (Connect, Updates, Lesson Rate & Payments) -->
-          <div id="student-profile-panel-parent" class="${activeView === 'parent' ? 'space-y-4' : 'hidden space-y-4'}">
-            <div class="p-4 rounded-2xl bg-slate-950/75 border border-emerald-500/30 flex items-center justify-between gap-3 flex-wrap">
-              <div class="space-y-0.5">
-                <div class="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
-                  <i data-lucide="send" class="w-3.5 h-3.5"></i>
-                  <span>${isHe ? 'תקשורת ועדכונים להורים' : 'Parent Updates & Communication'}</span>
+          <!-- SUB-PAGE 3: PARENT & BILLING (Pure Tutor-Parent Interaction, Zero Settings!) -->
+          ${!isIndependentStudent ? `
+            <div id="student-profile-panel-parent" class="${activeView === 'parent' ? 'space-y-4' : 'hidden space-y-4'}">
+              ${billingLedgerCardHtml}
+
+              <!-- Quick 1-Tap Progress Update & Reminder Actions -->
+              <div id="drawer-parent-actions-card" class="p-4 rounded-2xl bg-slate-950/75 border border-emerald-500/25 space-y-3">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <div class="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                    <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                    <span>${isHe ? 'עדכון ותזכורת להורה' : 'Parent Updates & Reminders'}</span>
+                  </div>
+                  ${guardian.name ? `<span class="text-[11px] text-slate-400">${escapeHtml(guardian.name)}${guardian.phone ? ' · ' + escapeHtml(guardian.phone) : ''}</span>` : ''}
                 </div>
-                <p class="text-[11px] text-slate-400">${guardian.name ? `${escapeHtml(guardian.name)}${guardian.phone ? ' · ' + escapeHtml(guardian.phone) : ''}` : (isHe ? 'שלח סיכום שיעור או תזכורת ישירות להורה' : 'Send a progress recap or reminder directly to the parent')}</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left rtl:text-right">
+                  <button type="button" id="btn-parent-send-progress" onclick="openOutreachModal('${student.id}', 'parent', 'progress_summary')" class="p-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 transition text-left rtl:text-right">
+                    <div class="text-xs font-extrabold flex items-center gap-1.5">
+                      <i data-lucide="trending-up" class="w-3.5 h-3.5 shrink-0"></i>
+                      <span>${isHe ? 'עדכן היכן התלמיד אוחז' : 'Send Progress Update'}</span>
+                    </div>
+                    <div class="text-[10px] text-slate-300 mt-0.5">${isHe ? 'סיכום קורסים, שיעור אחרון והמשך הלימוד' : 'Share where the student is holding cleanly'}</div>
+                  </button>
+                  <button type="button" id="btn-parent-send-reminder" onclick="openOutreachModal('${student.id}', 'parent', 'reminder')" class="p-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 transition text-left rtl:text-right">
+                    <div class="text-xs font-extrabold flex items-center gap-1.5">
+                      <i data-lucide="bell" class="w-3.5 h-3.5 shrink-0"></i>
+                      <span>${isHe ? 'שלח תזכורת להורה' : 'Send Reminder'}</span>
+                    </div>
+                    <div class="text-[10px] text-slate-300 mt-0.5">${isHe ? 'תזכורת לתרגול, ציוד לשיעור או מועד השיעור' : 'Remind the parent or student before class'}</div>
+                  </button>
+                </div>
               </div>
-              <div class="flex items-center gap-2 flex-wrap">
-                <button type="button" onclick="openOutreachModal('${student.id}', 'parent')" class="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 transition">
-                  <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
-                  <span>${isHe ? 'שלח עדכון להורה' : 'Send Update'}</span>
-                </button>
-                ${cleanPhone ? `<a href="https://wa.me/${cleanPhone}" target="_blank" rel="noopener" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 text-xs font-bold transition">WhatsApp</a>` : ''}
-                ${guardian.phone ? `<a href="tel:${escapeHtml(guardian.phone)}" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition">${isHe ? 'חייג' : 'Call'}</a>` : ''}
-                ${guardian.email ? `<a href="mailto:${escapeHtml(guardian.email)}" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition">${isHe ? 'אימייל' : 'Email'}</a>` : ''}
+
+              <!-- Direct Parent Message & Reminder Composer (Posts to Parent Portal + WhatsApp/SMS/Email) -->
+              <div id="drawer-parent-messages-card" class="p-4 rounded-2xl bg-slate-950/75 border border-sky-500/30 space-y-3">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <span class="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+                    <i data-lucide="message-square" class="w-3.5 h-3.5"></i>
+                    <span>${isHe ? 'הודעה ישירה להורה' : 'Message Parent Directly'}</span>
+                  </span>
+                  <div class="flex items-center gap-1 p-0.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px]">
+                    <button type="button" onclick="setDrawerParentMsgKind('${student.id}', 'message')" class="px-2.5 py-1 rounded-md font-bold transition ${activeParentMsgKind === 'message' ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-white'}">${isHe ? 'הודעה' : 'Message'}</button>
+                    <button type="button" onclick="setDrawerParentMsgKind('${student.id}', 'reminder')" class="px-2.5 py-1 rounded-md font-bold transition ${activeParentMsgKind === 'reminder' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'}">${isHe ? 'תזכורת' : 'Reminder'}</button>
+                  </div>
+                </div>
+
+                <textarea
+                  id="input-drawer-parent-message"
+                  dir="auto"
+                  rows="2"
+                  oninput="if(typeof autoGrowStudioTextarea==='function'){ autoGrowStudioTextarea(this); }"
+                  onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229){ event.preventDefault(); addParentMessage('${student.id}'); }"
+                  placeholder="${activeParentMsgKind === 'reminder' ? (isHe ? 'כתוב תזכורת להורה (למשל: להזכיר לאבי להביא סידור לשיעור)...' : 'Write a reminder for the parent...') : (isHe ? 'כתוב הודעה להורה מתוך האתר...' : 'Write a direct message to the parent...')}"
+                  class="studio-autogrow w-full bg-slate-900/90 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400 leading-relaxed resize-none"
+                ></textarea>
+
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <button type="button" onclick="sendParentMessageChannel('${student.id}', 'whatsapp')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 text-[11px] font-bold transition">WhatsApp</button>
+                    <button type="button" onclick="sendParentMessageChannel('${student.id}', 'sms')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-bold transition">SMS</button>
+                    <button type="button" onclick="sendParentMessageChannel('${student.id}', 'email')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-bold transition">${isHe ? 'אימייל' : 'Email'}</button>
+                  </div>
+                  <button type="button" id="btn-post-parent-message" onclick="addParentMessage('${student.id}')" class="px-4 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs transition shrink-0 shadow-sm">
+                    ${isHe ? 'שלח לפורטל ההורה' : 'Post to Parent Portal'}
+                  </button>
+                </div>
+
+                ${parentMessagesList.length > 0 ? `
+                  <div class="space-y-2 max-h-56 overflow-y-auto pt-2 border-t border-slate-800/75">
+                    ${parentMessagesList.slice().reverse().map(m => {
+                      const isRem = m.kind === 'reminder';
+                      return `
+                        <div class="flex items-start justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900/75 border ${isRem ? 'border-amber-500/30' : 'border-slate-800'} text-xs">
+                          <div class="min-w-0 flex-1 space-y-1">
+                            <div class="flex items-center gap-2">
+                              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isRem ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}">${isRem ? (isHe ? 'תזכורת' : 'Reminder') : (isHe ? 'הודעה' : 'Message')}</span>
+                              ${m.dateLabel ? `<span class="text-[10px] font-mono text-slate-400">${escapeHtml(m.dateLabel)}</span>` : ''}
+                            </div>
+                            <div dir="auto" class="text-sm text-slate-100 whitespace-pre-wrap break-words leading-relaxed">${escapeHtml(m.text || '')}</div>
+                          </div>
+                          <button type="button" onclick="deleteParentMessage('${student.id}', '${escapeHtml(m.id)}')" class="text-slate-500 hover:text-rose-400 p-1 shrink-0" title="${isHe ? 'מחק הודעה' : 'Delete message'}">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                          </button>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : `<p class="text-[11px] text-slate-500 italic">${isHe ? 'עדיין לא נשלחו הודעות מהאתר להורה.' : 'No messages posted to parent yet.'}</p>`}
               </div>
+
+              ${parentConnectCardHtml}
             </div>
+          ` : ''}
 
-            ${parentConnectCardHtml}
-            ${billingLedgerCardHtml}
-          </div>
-
-          <!-- SUB-PAGE 4: PROFILE & SETTINGS (Identity, Timeline/Lesson Plan, Contacts, Danger Zone) -->
+          <!-- SUB-PAGE 4: PROFILE & SETTINGS (Identity, Timeline/Lesson Plan, Billing Config, Contacts, Danger Zone) -->
           <div id="student-profile-panel-settings" class="${activeView === 'settings' ? 'space-y-4' : 'hidden space-y-4'}">
             ${cardCrmGuardianHtml}
+            ${billingSettingsCardHtml}
           </div>
         `;
       }
@@ -32723,6 +32931,11 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
     function openStudentProfileView(studentId, viewName) {
       if (!studentId) return;
       const student = (APP_STATE.students || []).find(s => s.id === studentId);
+      const isIndependent = Boolean(student && (typeof isAdultLearnerType === 'function' ? isAdultLearnerType(student.learnerType) : (student.learnerType === 'adult_student' || student.learnerType === 'adult')));
+      if (viewName === 'parent' && isIndependent) {
+        drawerPortalSubTabMap[studentId] = 'billing';
+        viewName = 'portal';
+      }
       if (viewName === 'portal' && typeof isStudentPortalTabUnlocked === 'function' && !isStudentPortalTabUnlocked(student)) {
         studentProfileTabMap[studentId] = 'progress';
         if (typeof openPortalActivationModal === 'function') openPortalActivationModal(studentId);
@@ -32781,7 +32994,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
 
     function switchStudentDrawerPortalSubTab(studentId, sectionName) {
       if (!studentId) return;
-      drawerPortalSubTabMap[studentId] = (sectionName === 'goals' || sectionName === 'shared_notes') ? sectionName : 'homework';
+      drawerPortalSubTabMap[studentId] = (sectionName === 'goals' || sectionName === 'shared_notes' || sectionName === 'billing') ? sectionName : 'homework';
       renderStudentDrawer(studentId, true);
     }
 
@@ -42230,6 +42443,9 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       }
       if (patch.learnerType === 'adult_student' || patch.learnerType === 'adult' || patch.learnerType === 'child') {
         student.learnerType = isAdultLearnerType(patch.learnerType) ? 'adult_student' : 'child';
+        if (student.learnerType === 'adult_student' && typeof studentProfileViewMap === 'object' && studentProfileViewMap && studentProfileViewMap[student.id] === 'parent') {
+          studentProfileViewMap[student.id] = 'home';
+        }
       }
       saveStudentsToStorage(true);
       await pushStudentToCloud(student);
@@ -43754,6 +43970,24 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
                         </div>
                       </div>
                     `).join('')}
+                  </div>
+                ` : ''}
+
+                ${Array.isArray(stu.parentMessages) && stu.parentMessages.length > 0 ? `
+                  <div class="space-y-2 text-xs">
+                    <div class="font-extrabold text-sky-300">${isHe ? 'הודעות ותזכורות מהמורה' : 'Messages & Reminders from Tutor'}</div>
+                    ${stu.parentMessages.slice().reverse().slice(0, 6).map(m => {
+                      const isRem = m.kind === 'reminder';
+                      return `
+                        <div class="p-3 rounded-2xl bg-slate-950 border ${isRem ? 'border-amber-500/35' : 'border-sky-500/25'} space-y-1">
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isRem ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}">${isRem ? (isHe ? 'תזכורת' : 'Reminder') : (isHe ? 'הודעה' : 'Message')}</span>
+                            <span class="font-mono text-[10px] text-slate-400">${escapeHtml(m.dateLabel || '')}</span>
+                          </div>
+                          <div dir="auto" class="text-slate-100 whitespace-pre-wrap break-words leading-relaxed">${escapeHtml(m.text || '')}</div>
+                        </div>
+                      `;
+                    }).join('')}
                   </div>
                 ` : ''}
 

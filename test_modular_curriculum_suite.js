@@ -9341,6 +9341,143 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.lang = prevLang90;
   sandbox.applyLanguageDirection();
 
+  // --- GATE 91: Milestone M159 Settings-Free Parent & Billing Interaction Hub, Direct Parent Messaging & Independent Student Mode ---
+  console.log('\n--- Running Gate 91: Parent Interaction Hub, Direct Messaging, Moved Billing Settings & Independent Mode ---');
+  assert(
+    typeof sandbox.setDrawerParentMsgKind === 'function' &&
+    typeof sandbox.addParentMessage === 'function' &&
+    typeof sandbox.deleteParentMessage === 'function' &&
+    typeof sandbox.sendParentMessageChannel === 'function',
+    'Gate 91 parent messaging helpers are defined'
+  );
+
+  const prevStudents91 = sandbox.APP_STATE.students;
+  const prevDrawer91 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevLang91 = sandbox.APP_STATE.lang;
+  const prevFamily91 = sandbox.APP_STATE.familyPortal;
+
+  const stu91 = {
+    id: 'stu_91_parent',
+    name: 'Avi',
+    nameHe: 'אבי',
+    learnerType: 'child',
+    portalStatus: 'trialing',
+    portalUnlocked: true,
+    parentConnectCode: 'PAR-91FAM',
+    studentAccessCode: 'AVI91K',
+    parentContact: { name: 'Miriam', phone: '+1 555-9100', email: 'miriam91@example.com' },
+    skills: sandbox.getDefaultStudentSkills(),
+    schedule: [],
+    sharedNotes: [],
+    parentMessages: [],
+    ledger: { lessonRateCents: 6000, effectiveRateCents: 6000, lessonsTaught: 3, balanceOwedCents: 18000, openRequests: [] }
+  };
+
+  sandbox.APP_STATE.students = [stu91];
+  sandbox.APP_STATE.lang = 'he';
+  sandbox.applyLanguageDirection();
+  sandbox.openStudentDrawer(stu91.id);
+
+  // 1. Child student Hub shows Parent & Billing row; Parent page has ZERO Settings inputs and holds Actions + Direct Messages + Billing
+  const homeBody91 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(homeBody91.includes('id="btn-student-hub-parent"'), 'Student Home shows Parent & Billing row for parent-managed student');
+
+  sandbox.openStudentProfileView(stu91.id, 'parent');
+  const parentFull91 = getOrCreateElem('drawer-body-content').innerHTML;
+  const parentPanel91 = parentFull91.slice(parentFull91.indexOf('id="student-profile-panel-parent"'), parentFull91.indexOf('id="student-profile-panel-settings"'));
+  assert(
+    parentPanel91.includes('id="drawer-student-billing-card"') &&
+    parentPanel91.includes('id="drawer-parent-actions-card"') &&
+    parentPanel91.includes('id="btn-parent-send-progress"') &&
+    parentPanel91.includes('id="btn-parent-send-reminder"') &&
+    parentPanel91.includes('id="drawer-parent-messages-card"') &&
+    parentPanel91.includes('id="input-drawer-parent-message"') &&
+    parentPanel91.includes('id="btn-post-parent-message"') &&
+    !parentPanel91.includes('id="drawer-student-rate-input"') &&
+    !parentPanel91.includes('id="drawer-student-learner-type"'),
+    'Parent & Billing page contains Balance/Actions, Progress/Reminder buttons, and Direct Messaging with zero Settings inputs'
+  );
+
+  // 2. Settings page contains #drawer-billing-settings-card with Rate & Payer selector
+  sandbox.openStudentProfileView(stu91.id, 'settings');
+  const settingsFull91 = getOrCreateElem('drawer-body-content').innerHTML;
+  const settingsPanel91 = settingsFull91.slice(settingsFull91.indexOf('id="student-profile-panel-settings"'));
+  assert(
+    settingsPanel91.includes('id="drawer-billing-settings-card"') &&
+    settingsPanel91.includes('id="drawer-student-rate-input"') &&
+    settingsPanel91.includes('id="drawer-student-learner-type"'),
+    'Profile & Settings page houses lesson rate and payer settings cleanly'
+  );
+
+  // 3. Direct Parent Message posts into student.parentMessages, renders in Drawer, AND renders in Parent Portal
+  sandbox.openStudentProfileView(stu91.id, 'parent');
+  sandbox.addParentMessage(stu91.id, 'Please remind Avi to bring his siddur', 'reminder');
+  const afterMsg91 = getOrCreateElem('drawer-body-content').innerHTML;
+  sandbox.APP_STATE.familyPortal = {
+    active: true,
+    user: { id: 'fam_91', fullName: 'Miriam', email: 'miriam91@example.com' },
+    linkedStudents: [stu91]
+  };
+  sandbox.renderParentPortalView();
+  const familyPortalHtml91 = getOrCreateElem('view-parent-portal').innerHTML;
+  assert(
+    Array.isArray(stu91.parentMessages) &&
+    stu91.parentMessages.length === 1 &&
+    stu91.parentMessages[0].kind === 'reminder' &&
+    afterMsg91.includes('Please remind Avi to bring his siddur') &&
+    familyPortalHtml91.includes('הודעות ותזכורות מהמורה') &&
+    familyPortalHtml91.includes('Please remind Avi to bring his siddur'),
+    'addParentMessage persists message/reminder and surfaces it inside both Parent page and Parent Portal dashboard'
+  );
+
+  // 4. Independent Student Mode hides Parent Hub row and adds Billing sub-tab inside Student section
+  stu91.learnerType = 'adult_student';
+  sandbox.openStudentDrawer(stu91.id);
+  const indepHome91 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    !indepHome91.includes('id="btn-student-hub-parent"') &&
+    indepHome91.includes('id="btn-student-profile-tab-portal"') &&
+    indepHome91.includes('תשלומים'),
+    'Independent student mode hides Parent Hub row and surfaces Billing inside Student row subtitle'
+  );
+
+  sandbox.openStudentProfileView(stu91.id, 'portal');
+  sandbox.switchStudentDrawerPortalSubTab(stu91.id, 'billing');
+  const indepPortal91 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    indepPortal91.includes('id="btn-drawer-portal-sub-billing"') &&
+    indepPortal91.includes('id="drawer-portal-section-billing" class="space-y-4"') &&
+    indepPortal91.includes('id="drawer-student-billing-card"'),
+    'Independent student Student section reveals Billing sub-tab and balance/payment card'
+  );
+
+  // 5. Backend round-trip persistence for parentMessages
+  const { buildStudentDbFields: buildStudentDbFields91 } = await import('./functions/api/students/index.js');
+  const { mapStudentRowToClient: mapStudentRowToClient91 } = await import('./functions/api/workspace/bootstrap.js');
+  const dbFields91 = buildStudentDbFields91({
+    id: 'stu_be_91',
+    name: 'Parent Msg Test',
+    parentMessages: [{ id: 'pm_be_1', kind: 'reminder', text: 'Practice pages 3-4', dateLabel: 'Dec 2' }]
+  }, null, { id: 'usr_91', school_id: 'sch_91', full_name: 'Tutor', email: 't@example.com' });
+  const mapped91 = mapStudentRowToClient91({
+    ...dbFields91,
+    parent_connect_code: dbFields91.parent_connect_code,
+    access_code: dbFields91.access_code
+  });
+  assert(
+    Array.isArray(mapped91.parentMessages) &&
+    mapped91.parentMessages.length === 1 &&
+    mapped91.parentMessages[0].text === 'Practice pages 3-4',
+    'Backend buildStudentDbFields and mapStudentRowToClient persist and hydrate parentMessages'
+  );
+
+  // Restore Gate 91 state cleanly
+  sandbox.APP_STATE.familyPortal = prevFamily91;
+  sandbox.APP_STATE.students = prevStudents91;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer91;
+  sandbox.APP_STATE.lang = prevLang91;
+  sandbox.applyLanguageDirection();
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);

@@ -74,7 +74,10 @@ export function buildStudentDbFields(body, existingRow, user) {
     avatar: avatarMediaKey ? '' : avatarInProfile,
     lessons: Array.isArray(body && body.lessons)
       ? body.lessons
-      : (Array.isArray(existingProfile.lessons) ? existingProfile.lessons : [])
+      : (Array.isArray(existingProfile.lessons) ? existingProfile.lessons : []),
+    parentMessages: Array.isArray(body && body.parentMessages)
+      ? body.parentMessages.slice(-50)
+      : (Array.isArray(existingProfile.parentMessages) ? existingProfile.parentMessages : [])
   };
 
   const progressObj = {

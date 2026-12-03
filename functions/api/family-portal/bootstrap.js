@@ -43,6 +43,7 @@ export async function onRequestGet(context) {
 
     const portalAccess = evaluateStudentPortalAccess(snap.subscription, stu);
     const skills = safeJsonParse(stu.skills_json, {});
+    const profile = safeJsonParse(stu.profile_json, {});
     const sharedNotes = safeJsonParse(stu.shared_notes_json, []);
     const schedule = safeJsonParse(stu.schedule_json, []);
     const mediaKey = String(stu.avatar_media_key || '');
@@ -70,7 +71,8 @@ export async function onRequestGet(context) {
     linkedStudents.push({
       id: stu.id,
       name: stu.name,
-      subject: safeJsonParse(stu.profile_json, {}).subject || stu.parsha_or_date || '',
+      nameHe: profile.nameHe || '',
+      subject: profile.subject || stu.parsha_or_date || '',
       avatar: avatarUrl,
       learnerType: stu.learner_type || 'child',
       studentAccessCode: stu.access_code || '',
@@ -78,6 +80,7 @@ export async function onRequestGet(context) {
       portalAccess,
       skills,
       sharedNotes: Array.isArray(sharedNotes) ? sharedNotes : [],
+      parentMessages: Array.isArray(profile.parentMessages) ? profile.parentMessages : [],
       schedule: Array.isArray(schedule) ? schedule : [],
       sessions: sanitizedSessions,
       ledger: snap.ledger,
