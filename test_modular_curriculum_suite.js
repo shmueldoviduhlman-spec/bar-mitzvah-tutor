@@ -9478,6 +9478,124 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.lang = prevLang91;
   sandbox.applyLanguageDirection();
 
+  // ============================================================================
+  // GATE 92: M160 Live Student Rate -> Balance Owed Mirroring & Clean Inline Parent Drafts
+  // ============================================================================
+  console.log('\n[Gate 92] M160 Live Student Rate -> Balance Owed Mirroring & Clean Inline Parent Drafts...');
+
+  const { computeStudentLedgerSummary: computeLedger92 } = await import('./functions/api/_lib/billing_config.js');
+
+  // 1. Backend prices unpriced, non-overridden completed sessions at student effectiveRateCents while respecting explicit fee waivers
+  const ledgerSummary92 = computeLedger92({
+    studentRow: { lesson_rate_cents: 6000, lesson_currency: 'USD' },
+    sessions: [
+      { id: 's1', status: 'completed', charge_cents: 0, charge_overridden: 0 },
+      { id: 's2', status: 'completed', charge_cents: 0, charge_overridden: 0 },
+      { id: 's3_waived', status: 'completed', charge_cents: 0, charge_overridden: 1 }
+    ],
+    payments: [{ id: 'p1', amount_cents: 3000, confirmed_by_tutor: 1 }]
+  });
+  assert(
+    ledgerSummary92.lessonsTaught === 3 &&
+    ledgerSummary92.totalChargesCents === 12000 &&
+    ledgerSummary92.totalConfirmedPaidCents === 3000 &&
+    ledgerSummary92.balanceOwedCents === 9000,
+    'computeStudentLedgerSummary prices unpriced completed sessions at lesson_rate_cents while honoring waived charge_overridden=1'
+  );
+
+  // 2. Frontend updateStudentBillingMeta immediately mirrors rate x lessons into getStudentLedgerSnapshot and #drawer-student-billing-card
+  const prevStudents92 = [...(sandbox.APP_STATE.students || [])];
+  const prevDrawer92 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevLang92 = sandbox.APP_STATE.lang;
+  const prevPolicy92 = sandbox.APP_STATE.billingPolicy;
+  sandbox.APP_STATE.billingPolicy = { ...(prevPolicy92 || {}), defaultRateCents: 0 };
+
+  const stu92 = {
+    id: 'stu_m160_92',
+    name: 'Avi M160',
+    nameHe: 'אבי',
+    learnerType: 'child',
+    lessonRateCents: 0,
+    hourlyRate: '',
+    lessonsTaught: 2,
+    sessionInstances: [
+      { id: 'inst_1', status: 'completed', charge_cents: 0, charge_overridden: 0 },
+      { id: 'inst_2', status: 'completed', charge_cents: 0, charge_overridden: 0 }
+    ],
+    ledger: { lessonsTaught: 2, totalChargesCents: 0, totalConfirmedPaidCents: 0, balanceOwedCents: 0, effectiveRateCents: 0 },
+    skills: {
+      lastTaught: 'ברכת המזון עמוד 4',
+      nextToTeach: 'פרשת לך לך',
+      homework: { task: 'לחזור פעמיים על העלייה הראשונה', completed: false }
+    },
+    parentContact: { name: 'Miriam', phone: '5551112222', email: 'm@example.com' },
+    completedTopics: {},
+    customGoals: [],
+    parentMessages: []
+  };
+  sandbox.APP_STATE.students = [stu92];
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.applyLanguageDirection();
+  sandbox.openStudentDrawer(stu92.id);
+  sandbox.openStudentProfileView(stu92.id, 'parent');
+
+  const beforeRateHtml92 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    beforeRateHtml92.includes('id="btn-drawer-set-rate-shortcut"'),
+    'Billing card shows 1-tap Set rate in Settings shortcut when lessonRateCents is 0'
+  );
+
+  await sandbox.updateStudentBillingMeta(stu92.id, { lessonRateDollars: '60' });
+  const snapAfter92 = sandbox.getStudentLedgerSnapshot(stu92);
+  const afterRateHtml92 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    snapAfter92.lessonRateCents === 6000 &&
+    snapAfter92.lessonsTaught === 2 &&
+    snapAfter92.totalBilledCents === 12000 &&
+    snapAfter92.balanceOwedCents === 12000 &&
+    afterRateHtml92.includes('$120.00') &&
+    afterRateHtml92.includes('$60.00/lesson'),
+    'Setting student rate immediately mirrors 2 x $60 = $120.00 balance owed and renders $60.00/lesson badge'
+  );
+
+  // 3. #btn-parent-send-progress and #btn-parent-send-reminder draft clean inline messages into #input-drawer-parent-message (zero modal, zero %D7% URLs, zero TutorPilot.us signature)
+  assert(
+    afterRateHtml92.includes("prefillParentMessageTemplate('stu_m160_92', 'progress')") &&
+    afterRateHtml92.includes("prefillParentMessageTemplate('stu_m160_92', 'reminder')") &&
+    !afterRateHtml92.includes("openOutreachModal('stu_m160_92', 'parent'"),
+    'Parent action cards call inline prefillParentMessageTemplate instead of legacy openOutreachModal popup'
+  );
+
+  const enProgressDraft92 = sandbox.prefillParentMessageTemplate(stu92.id, 'progress');
+  const msgInputEl92 = getOrCreateElem('input-drawer-parent-message');
+  assert(
+    enProgressDraft92.includes('Avi M160') &&
+    enProgressDraft92.includes('פרשת לך לך') &&
+    !enProgressDraft92.includes('%D7%') &&
+    !enProgressDraft92.includes('TutorPilot.us') &&
+    msgInputEl92.value === enProgressDraft92,
+    'English Progress Update drafts cleanly into #input-drawer-parent-message with zero percent-encoded URLs or signature clutter'
+  );
+
+  sandbox.APP_STATE.lang = 'he';
+  sandbox.applyLanguageDirection();
+  const heReminderDraft92 = sandbox.prefillParentMessageTemplate(stu92.id, 'reminder');
+  assert(
+    heReminderDraft92.includes('אבי') &&
+    heReminderDraft92.includes('תזכורת קצרה') &&
+    heReminderDraft92.includes('לחזור פעמיים על העלייה הראשונה') &&
+    !heReminderDraft92.includes('%D7%') &&
+    !heReminderDraft92.includes('Quick reminder'),
+    'Hebrew Reminder Update drafts clean Hebrew-only reminder into #input-drawer-parent-message'
+  );
+
+  // Restore Gate 92 state cleanly
+  sandbox.APP_STATE.students = prevStudents92;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer92;
+  sandbox.APP_STATE.lang = prevLang92;
+  sandbox.APP_STATE.billingPolicy = prevPolicy92;
+  sandbox.applyLanguageDirection();
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);

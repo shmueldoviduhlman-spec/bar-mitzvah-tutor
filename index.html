@@ -9802,7 +9802,11 @@
           body: JSON.stringify(student)
         });
         if (res && res.student && res.student.ledger) {
+          student._localLedgerDirty = false;
           student.ledger = res.student.ledger;
+          if (typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.activeStudentDrawerId === student.id && typeof renderStudentDrawer === 'function') {
+            renderStudentDrawer(student.id, true);
+          }
         }
         updateCloudStatusPill('connected');
       } catch (err) {
@@ -30904,11 +30908,89 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
     }
 
     var drawerParentMsgKindMap = {};
+    var drawerParentDraftMap = {};
 
     function setDrawerParentMsgKind(studentId, kind) {
       if (!studentId) return;
       drawerParentMsgKindMap[studentId] = kind === 'reminder' ? 'reminder' : 'message';
       renderStudentDrawer(studentId, true);
+    }
+
+    function buildCleanParentMessageDraft(student, templateType) {
+      if (!student) return '';
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      const studentName = typeof getStudentDisplayName === 'function'
+        ? getStudentDisplayName(student)
+        : String(student.name || '').trim();
+      const guardianName = String((student.parentContact && student.parentContact.name) || '').trim();
+      const greeting = guardianName
+        ? (isHe ? `שלום ${guardianName},` : `Hi ${guardianName},`)
+        : (isHe ? 'שלום,' : 'Hi,');
+      const skills = (student.skills && typeof student.skills === 'object') ? student.skills : {};
+      const lastTaught = String(skills.lastTaught || '').trim();
+      const nextToTeach = String(skills.nextToTeach || '').trim();
+      const hwTask = String((skills.homework && !skills.homework.completed && skills.homework.task) ? skills.homework.task : '').trim();
+
+      if (templateType === 'reminder') {
+        const lines = [greeting];
+        if (hwTask) {
+          lines.push(isHe
+            ? `תזכורת קצרה לקראת השיעור של ${studentName}: ${hwTask}.`
+            : `Quick reminder before ${studentName}'s next class: ${hwTask}.`);
+        } else if (nextToTeach) {
+          lines.push(isHe
+            ? `תזכורת קצרה להזכיר ל${studentName} להתכונן לקראת הנושא הבא: ${nextToTeach}.`
+            : `Quick reminder for ${studentName} ahead of our next class on ${nextToTeach}.`);
+        } else {
+          lines.push(isHe
+            ? `תזכורת קצרה לקראת השיעור הקרוב של ${studentName}.`
+            : `Quick reminder ahead of ${studentName}'s upcoming class.`);
+        }
+        return lines.join('\n');
+      }
+
+      const progress = typeof getStudentCourseProgress === 'function'
+        ? getStudentCourseProgress(student)
+        : { overallPct: 0, completedClasses: 0, totalClasses: 0 };
+      const lines = [
+        greeting,
+        isHe ? `עדכון קצר על ההתקדמות של ${studentName}:` : `Quick progress update for ${studentName}:`
+      ];
+      if (progress.totalClasses > 0) {
+        lines.push(isHe
+          ? `התקדמות בקורסים: ${progress.overallPct}% (${progress.completedClasses} מתוך ${progress.totalClasses} שיעורים הושלמו)`
+          : `Course progress: ${progress.overallPct}% (${progress.completedClasses}/${progress.totalClasses} classes completed)`);
+      }
+      if (lastTaught) {
+        lines.push(isHe ? `נלמד לאחרונה: ${lastTaught}` : `Last lesson: ${lastTaught}`);
+      }
+      if (nextToTeach) {
+        lines.push(isHe ? `בשיעור הבא: ${nextToTeach}` : `Up next: ${nextToTeach}`);
+      }
+      if (!progress.totalClasses && !lastTaught && !nextToTeach) {
+        lines.push(isHe ? `${studentName} מתקדם בצורה יפה בשיעורים.` : `${studentName} is making steady progress in class.`);
+      }
+      return lines.join('\n');
+    }
+
+    function prefillParentMessageTemplate(studentId, templateType) {
+      const student = (APP_STATE.students || []).find(s => s.id === studentId);
+      if (!student) return '';
+      const cleanKind = templateType === 'reminder' ? 'reminder' : 'message';
+      const draft = buildCleanParentMessageDraft(student, templateType === 'reminder' ? 'reminder' : 'progress');
+      drawerParentMsgKindMap[studentId] = cleanKind;
+      drawerParentDraftMap[studentId] = draft;
+      renderStudentDrawer(studentId, true);
+      const inp = document.getElementById('input-drawer-parent-message');
+      if (inp) {
+        inp.value = draft;
+        if (typeof autoGrowStudioTextarea === 'function') autoGrowStudioTextarea(inp);
+        if (typeof inp.focus === 'function') inp.focus();
+        if (typeof inp.scrollIntoView === 'function') {
+          try { inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+        }
+      }
+      return draft;
     }
 
     function addParentMessage(studentId, overrideText, overrideKind) {
@@ -30931,6 +31013,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
         createdAt: new Date().toISOString()
       };
       student.parentMessages.push(entry);
+      drawerParentDraftMap[studentId] = '';
       if (inp && overrideText === undefined) inp.value = '';
       saveStudentsToStorage(true);
       pushStudentToCloud(student);
@@ -30999,6 +31082,8 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
 
     if (typeof window !== 'undefined') {
       window.setDrawerParentMsgKind = setDrawerParentMsgKind;
+      window.buildCleanParentMessageDraft = buildCleanParentMessageDraft;
+      window.prefillParentMessageTemplate = prefillParentMessageTemplate;
       window.addParentMessage = addParentMessage;
       window.deleteParentMessage = deleteParentMessage;
       window.sendParentMessageChannel = sendParentMessageChannel;
@@ -32319,6 +32404,9 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                 <span class="font-bold text-slate-200 font-mono">${isHe ? 'שיעורים:' : 'Lessons:'} ${ledger.lessonsTaught || 0}</span>
                 <span class="text-slate-600">&middot;</span>
                 <span class="font-bold font-mono ${(ledger.balanceOwedCents || 0) > 0 ? 'text-amber-300' : 'text-emerald-300'}">${isHe ? 'יתרה לתשלום:' : 'Owed:'} ${moneyFmt}</span>
+                ${ledger.lessonRateCents > 0
+                  ? `<span class="px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700/80 text-[11px] font-mono text-slate-300">${typeof formatMoneyCents === 'function' ? formatMoneyCents(ledger.lessonRateCents) : '$' + rateDollars}/${isHe ? 'שיעור' : 'lesson'}</span>`
+                  : `<button type="button" id="btn-drawer-set-rate-shortcut" onclick="openStudentProfileView('${student.id}', 'settings')" class="px-2 py-0.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[11px] font-semibold transition">${isHe ? 'קבע מחיר בהגדרות' : 'Set rate in Settings'}</button>`}
               </div>
               <button type="button" id="btn-drawer-billing-toggle" onclick="toggleStudentDrawerBillingDetails('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 text-xs font-semibold flex items-center gap-1.5 transition" title="${isHe ? 'פעולות תשלום ובקשות פתוחות' : 'Payment Actions & Open Requests'}">
                 <span>${isHe ? 'פעולות תשלום' : 'Payment Actions'}</span>
@@ -32823,19 +32911,19 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                   ${guardian.name ? `<span class="text-[11px] text-slate-400">${escapeHtml(guardian.name)}${guardian.phone ? ' · ' + escapeHtml(guardian.phone) : ''}</span>` : ''}
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left rtl:text-right">
-                  <button type="button" id="btn-parent-send-progress" onclick="openOutreachModal('${student.id}', 'parent', 'progress_summary')" class="p-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 transition text-left rtl:text-right">
+                  <button type="button" id="btn-parent-send-progress" onclick="prefillParentMessageTemplate('${student.id}', 'progress')" class="p-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 transition text-left rtl:text-right">
                     <div class="text-xs font-extrabold flex items-center gap-1.5">
                       <i data-lucide="trending-up" class="w-3.5 h-3.5 shrink-0"></i>
                       <span>${isHe ? 'עדכן היכן התלמיד אוחז' : 'Send Progress Update'}</span>
                     </div>
-                    <div class="text-[10px] text-slate-300 mt-0.5">${isHe ? 'סיכום קורסים, שיעור אחרון והמשך הלימוד' : 'Share where the student is holding cleanly'}</div>
+                    <div class="text-[10px] text-slate-300 mt-0.5">${isHe ? 'מנסח עדכון התקדמות נקי בתיבת ההודעה למטה' : 'Draft a clean progress summary below'}</div>
                   </button>
-                  <button type="button" id="btn-parent-send-reminder" onclick="openOutreachModal('${student.id}', 'parent', 'reminder')" class="p-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 transition text-left rtl:text-right">
+                  <button type="button" id="btn-parent-send-reminder" onclick="prefillParentMessageTemplate('${student.id}', 'reminder')" class="p-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 transition text-left rtl:text-right">
                     <div class="text-xs font-extrabold flex items-center gap-1.5">
                       <i data-lucide="bell" class="w-3.5 h-3.5 shrink-0"></i>
                       <span>${isHe ? 'שלח תזכורת להורה' : 'Send Reminder'}</span>
                     </div>
-                    <div class="text-[10px] text-slate-300 mt-0.5">${isHe ? 'תזכורת לתרגול, ציוד לשיעור או מועד השיעור' : 'Remind the parent or student before class'}</div>
+                    <div class="text-[10px] text-slate-300 mt-0.5">${isHe ? 'מנסח תזכורת קצרה בתיבת ההודעה למטה' : 'Draft a quick reminder below'}</div>
                   </button>
                 </div>
               </div>
@@ -32857,11 +32945,11 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                   id="input-drawer-parent-message"
                   dir="auto"
                   rows="2"
-                  oninput="if(typeof autoGrowStudioTextarea==='function'){ autoGrowStudioTextarea(this); }"
+                  oninput="drawerParentDraftMap['${student.id}'] = this.value; if(typeof autoGrowStudioTextarea==='function'){ autoGrowStudioTextarea(this); }"
                   onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229){ event.preventDefault(); addParentMessage('${student.id}'); }"
                   placeholder="${activeParentMsgKind === 'reminder' ? (isHe ? 'כתוב תזכורת להורה (למשל: להזכיר לאבי להביא סידור לשיעור)...' : 'Write a reminder for the parent...') : (isHe ? 'כתוב הודעה להורה מתוך האתר...' : 'Write a direct message to the parent...')}"
                   class="studio-autogrow w-full bg-slate-900/90 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400 leading-relaxed resize-none"
-                ></textarea>
+                >${escapeHtml(drawerParentDraftMap[student.id] || '')}</textarea>
 
                 <div class="flex items-center justify-between gap-2 flex-wrap">
                   <div class="flex items-center gap-1.5 flex-wrap">
@@ -33011,10 +33099,18 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       if (field === 'hourlyRate') {
         const cents = parseDollarsInputToCents(cleanVal);
         student.lessonRateCents = cents;
-        if (student.ledger) {
-          student.ledger.lessonRateCents = cents;
-          student.ledger.effectiveRateCents = cents;
-        }
+        student._localLedgerDirty = true;
+        const recomputed = getStudentLedgerSnapshot(student);
+        student.ledger = {
+          ...(student.ledger && typeof student.ledger === 'object' ? student.ledger : {}),
+          lessonRateCents: cents,
+          effectiveRateCents: cents,
+          lessonsTaught: recomputed.lessonsTaught,
+          totalChargesCents: recomputed.totalBilledCents,
+          totalBilledCents: recomputed.totalBilledCents,
+          totalConfirmedPaidCents: recomputed.totalPaidCents,
+          balanceOwedCents: recomputed.balanceOwedCents
+        };
       }
       saveStudentsToStorage(true);
       pushStudentToCloud(student);
@@ -42260,13 +42356,23 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
           : (Array.isArray(student.payments) ? student.payments : (Array.isArray(student.ledger.recentPayments) ? student.ledger.recentPayments : []));
         const ledgerEffective = Number(student.ledger.effectiveRateCents ?? student.ledger.lessonRateCents ?? 0) || 0;
         const syncedRateCents = ledgerEffective > 0 ? ledgerEffective : parsedRate;
+        const lessonsTaught = Number(student.ledger.lessonsTaught ?? student.lessonsTaught ?? 0) || 0;
+        const lessonsMissed = Number(student.ledger.lessonsMissed ?? ((Number(student.ledger.canceledSessionsCount || 0)) + (Number(student.ledger.noShowSessionsCount || 0)))) || 0;
+        let totalBilledCents = Number(student.ledger.totalChargesCents ?? student.ledger.totalBilledCents ?? 0) || 0;
+        const totalPaidCents = Number(student.ledger.totalConfirmedPaidCents ?? student.ledger.totalPaidCents ?? 0) || 0;
+        if (syncedRateCents > 0 && lessonsTaught > 0 && totalBilledCents === 0) {
+          totalBilledCents = lessonsTaught * syncedRateCents;
+        }
+        const balanceOwedCents = syncedRateCents > 0 && lessonsTaught > 0 && Number(student.ledger.totalChargesCents ?? student.ledger.totalBilledCents ?? 0) === 0
+          ? Math.max(0, totalBilledCents - totalPaidCents)
+          : Math.max(0, Number(student.ledger.balanceOwedCents || 0) || 0);
         return {
           lessonRateCents: syncedRateCents,
-          lessonsTaught: Number(student.ledger.lessonsTaught ?? student.lessonsTaught ?? 0) || 0,
-          lessonsMissed: Number(student.ledger.lessonsMissed ?? ((Number(student.ledger.canceledSessionsCount || 0)) + (Number(student.ledger.noShowSessionsCount || 0)))) || 0,
-          totalBilledCents: Number(student.ledger.totalChargesCents ?? student.ledger.totalBilledCents ?? 0) || 0,
-          totalPaidCents: Number(student.ledger.totalConfirmedPaidCents ?? student.ledger.totalPaidCents ?? 0) || 0,
-          balanceOwedCents: Math.max(0, Number(student.ledger.balanceOwedCents || 0) || 0),
+          lessonsTaught,
+          lessonsMissed,
+          totalBilledCents,
+          totalPaidCents,
+          balanceOwedCents,
           openRequests: dedupReqs,
           recentPayments
         };
@@ -42280,8 +42386,20 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
         const st = String(inst.status || 'scheduled').toLowerCase();
         if (st === 'completed') lessonsTaught += 1;
         else if (['canceled', 'cancelled', 'late_canceled', 'no_show'].includes(st)) lessonsMissed += 1;
-        totalBilledCents += Math.max(0, Number(inst.charge_cents ?? inst.chargeCents ?? 0) || 0);
+        const rawCharge = Math.max(0, Number(inst.charge_cents ?? inst.chargeCents ?? 0) || 0);
+        const isOverridden = Number(inst.charge_overridden ?? inst.chargeOverridden ?? 0) === 1;
+        if (st === 'completed' && rawCharge === 0 && !isOverridden && parsedRate > 0) {
+          totalBilledCents += parsedRate;
+        } else {
+          totalBilledCents += rawCharge;
+        }
       });
+      if (instances.length === 0 && Number(student.lessonsTaught || (student.ledger && student.ledger.lessonsTaught) || 0) > 0) {
+        lessonsTaught = Number(student.lessonsTaught || (student.ledger && student.ledger.lessonsTaught) || 0);
+        if (totalBilledCents === 0 && parsedRate > 0) {
+          totalBilledCents = lessonsTaught * parsedRate;
+        }
+      }
       const existingPayments = Array.isArray(student.recentPayments)
         ? student.recentPayments
         : (Array.isArray(student.payments) ? student.payments : ((student.ledger && Array.isArray(student.ledger.recentPayments)) ? student.ledger.recentPayments : []));
@@ -42433,10 +42551,18 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
         const cents = parseDollarsInputToCents(patch.lessonRateDollars);
         student.lessonRateCents = cents;
         student.hourlyRate = cents > 0 ? `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}/lesson` : '';
-        if (student.ledger) {
-          student.ledger.lessonRateCents = cents;
-          student.ledger.effectiveRateCents = cents;
-        }
+        student._localLedgerDirty = true;
+        const recomputed = getStudentLedgerSnapshot(student);
+        student.ledger = {
+          ...(student.ledger && typeof student.ledger === 'object' ? student.ledger : {}),
+          lessonRateCents: cents,
+          effectiveRateCents: cents,
+          lessonsTaught: recomputed.lessonsTaught,
+          totalChargesCents: recomputed.totalBilledCents,
+          totalBilledCents: recomputed.totalBilledCents,
+          totalConfirmedPaidCents: recomputed.totalPaidCents,
+          balanceOwedCents: recomputed.balanceOwedCents
+        };
         rateMsg = cents > 0
           ? `Lesson rate saved ($${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}/lesson)`
           : 'Lesson rate cleared';

@@ -241,7 +241,13 @@ export function computeStudentLedgerSummary({
       noShowSessionsCount += 1;
     }
     if (st !== 'scheduled') {
-      sessionChargesCents += Math.max(0, Math.round(Number(s.charge_cents || 0)));
+      const rawCharge = Math.max(0, Math.round(Number(s.charge_cents || 0)));
+      const isOverridden = Number(s.charge_overridden || 0) === 1;
+      if (st === 'completed' && rawCharge === 0 && !isOverridden && effectiveRateCents > 0) {
+        sessionChargesCents += effectiveRateCents;
+      } else {
+        sessionChargesCents += rawCharge;
+      }
     }
   }
 
