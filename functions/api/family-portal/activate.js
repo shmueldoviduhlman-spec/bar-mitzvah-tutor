@@ -3,6 +3,7 @@ import { requireTutorAuth } from '../_lib/auth.js';
 import { ensureM142Schema, getBillingConfig, getPlatformSettings, safeJsonParse } from '../_lib/billing_config.js';
 import { generateRandomCode, sha256Hex } from '../_lib/crypto.js';
 import { evaluateStudentPortalAccess, reconcileTutorBillingState, syncStudentPortalAccessFlag } from '../_lib/reconcile_billing.js';
+import { generateUniqueConnectCode, generateUniqueStudentAccessCode } from '../students/index.js';
 
 export async function onRequestOptions(context) {
   return handleOptions(context, 'POST, OPTIONS');
@@ -12,16 +13,17 @@ export async function onRequestPost(context) {
   const auth = await requireTutorAuth(context);
   if (auth.errorResponse) return auth.errorResponse;
   const { request, env } = context;
-  const { user } = auth;
-  await ensureM142Schema(env.DB);
-
   let body;
   try {
     body = await request.json();
   } catch (_) {
     return jsonResponse({ error: 'Invalid JSON body' }, 400, request, env);
   }
+  return executeFamilyPortalActivate({ env, request, user: auth.user, body });
+}
 
+export async function executeFamilyPortalActivate({ env, request, user, body }) {
+  await ensureM142Schema(env.DB);
   const action = String((body && body.action) || '').trim();
   const settings = await getPlatformSettings(env.DB);
   const cfg = getBillingConfig(env, settings);
@@ -58,7 +60,7 @@ export async function onRequestPost(context) {
     }
     let parentConnectCode = String(stuRow.parent_connect_code || '').toUpperCase().trim();
     if (!parentConnectCode || body.regenerate === true) {
-      parentConnectCode = 'PAR-' + generateRandomCode(6);
+      parentConnectCode = await generateUniqueConnectCode(env.DB, learnerType, stuRow.id);
     }
 
     const curSub = await env.DB.prepare('SELECT * FROM student_subscriptions WHERE student_id = ?').bind(stuRow.id).first();
@@ -130,7 +132,30 @@ export async function onRequestPost(context) {
     }, 200, request, env);
   }
 
-  // Parent or Adult Student redeems activation invite OR Parent Connect Code -> starts 7-day free trial & links account
+  // Tutor regenerates Connect Code (PAR-XXXXXX or ADU-XXXXXX) to invalidate an old/leaked code
+  if (action === 'regenerate_connect_code') {
+    const studentId = String((body && body.studentId) || '').trim();
+    const stuRow = await env.DB.prepare('SELECT * FROM students WHERE id = ? AND school_id = ?')
+      .bind(studentId, user.school_id).first();
+    if (!stuRow) return jsonResponse({ error: 'Student not found in your workspace' }, 404, request, env);
+    const learnerType = stuRow.learner_type === 'adult_student' ? 'adult_student' : 'child';
+    const nextCode = await generateUniqueConnectCode(env.DB, learnerType, stuRow.id);
+    if (body && body.resetAccess === true && learnerType === 'adult_student') {
+      await env.DB.prepare('UPDATE students SET parent_connect_code = ?, adult_user_id = ?, updated_at = ? WHERE id = ?')
+        .bind(nextCode, '', nowIso, stuRow.id).run();
+    } else {
+      await env.DB.prepare('UPDATE students SET parent_connect_code = ?, updated_at = ? WHERE id = ?')
+        .bind(nextCode, nowIso, stuRow.id).run();
+    }
+    return jsonResponse({
+      ok: true,
+      studentId: stuRow.id,
+      learnerType,
+      parentConnectCode: nextCode
+    }, 200, request, env);
+  }
+
+  // Parent or Adult Student redeems activation invite OR Connect Code -> starts 7-day free trial & links account
   if (action === 'redeem_invite') {
     const inviteToken = String((body && body.inviteToken) || '').trim();
     const rawConnect = String((body && (body.parentConnectCode || body.connectCode)) || '')
@@ -158,17 +183,43 @@ export async function onRequestPost(context) {
         .bind(inviteToken).first();
     }
     if (!stuRow && rawConnect) {
-      const bare = rawConnect.startsWith('PAR-') ? rawConnect.slice(4) : rawConnect;
-      const prefixed = `PAR-${bare}`;
+      const bare = rawConnect.replace(/^(PAR|ADU)-/, '');
+      const parPrefixed = `PAR-${bare}`;
+      const aduPrefixed = `ADU-${bare}`;
       stuRow = await env.DB.prepare(
-        'SELECT * FROM students WHERE archived = 0 AND (upper(trim(parent_connect_code)) = ? OR upper(trim(parent_connect_code)) = ? OR upper(trim(parent_connect_code)) = ?)'
-      ).bind(rawConnect, prefixed, bare).first();
+        'SELECT * FROM students WHERE archived = 0 AND (upper(trim(parent_connect_code)) = ? OR upper(trim(parent_connect_code)) = ? OR upper(trim(parent_connect_code)) = ? OR upper(trim(parent_connect_code)) = ?)'
+      ).bind(rawConnect, parPrefixed, aduPrefixed, bare).first();
     }
     if (!stuRow) {
-      return jsonResponse({ error: rawConnect ? 'Parent Connect Code not found. Check the code with your tutor.' : 'Invalid or expired activation invite link.' }, 404, request, env);
+      return jsonResponse({ error: rawConnect ? 'Connect Code not found. Check the code with your tutor.' : 'Invalid or expired activation invite link.' }, 404, request, env);
+    }
+
+    if (stuRow.owner_user_id && stuRow.owner_user_id === user.id) {
+      return jsonResponse({
+        error: "You are the tutor for this student. Use Super Admin Preview instead of redeeming your own student's code.",
+        code: 'TUTOR_SELF_REDEEM_BLOCKED'
+      }, 400, request, env);
     }
 
     const isAdult = stuRow.learner_type === 'adult_student';
+    if (isAdult && stuRow.adult_user_id && stuRow.adult_user_id !== user.id) {
+      return jsonResponse({
+        error: 'This Adult Student profile is already linked to another account. Ask your tutor to reset access.',
+        code: 'ADULT_ACCOUNT_ALREADY_CLAIMED'
+      }, 409, request, env);
+    }
+    if (!isAdult) {
+      const existingGuardiansRes = await env.DB.prepare(
+        "SELECT COUNT(DISTINCT guardian_user_id) AS cnt FROM student_guardians WHERE student_id = ? AND guardian_user_id != '' AND guardian_user_id != ?"
+      ).bind(stuRow.id, user.id).first().catch(() => null);
+      if (Number((existingGuardiansRes && existingGuardiansRes.cnt) || 0) >= 2) {
+        return jsonResponse({
+          error: 'This student profile already has 2 parent accounts linked. Ask your tutor to manage parent access.',
+          code: 'PARENT_LINK_LIMIT_REACHED'
+        }, 409, request, env);
+      }
+    }
+
     const relationship = isAdult ? 'self_adult' : 'parent';
     const nextAccountType = isAdult ? 'adult_student' : 'parent';
 
@@ -277,12 +328,22 @@ export async function onRequestPost(context) {
     await syncStudentPortalAccessFlag(env.DB, stuRow.id, subRow);
     await reconcileTutorBillingState(env.DB, env, stuRow.owner_user_id);
 
-    const access = evaluateStudentPortalAccess(subRow, stuRow);
+    let finalAccessCode = String(stuRow.access_code || '').toUpperCase().trim();
+    if (!isAdult && !finalAccessCode) {
+      finalAccessCode = await generateUniqueStudentAccessCode(env.DB, stuRow.id);
+      await env.DB.prepare('UPDATE students SET access_code = ?, updated_at = ? WHERE id = ?')
+        .bind(finalAccessCode, nowIso, stuRow.id).run();
+      stuRow.access_code = finalAccessCode;
+    }
+
+    const ownerRow = await env.DB.prepare('SELECT id, free_student_portals FROM users WHERE id = ?')
+      .bind(stuRow.owner_user_id).first().catch(() => null);
+    const access = evaluateStudentPortalAccess(subRow, stuRow, ownerRow);
     return jsonResponse({
       ok: true,
       studentId: stuRow.id,
       studentName: stuRow.name,
-      studentAccessCode: stuRow.access_code,
+      studentAccessCode: finalAccessCode,
       learnerType: stuRow.learner_type,
       accountType: nextAccountType,
       portalAccess: access

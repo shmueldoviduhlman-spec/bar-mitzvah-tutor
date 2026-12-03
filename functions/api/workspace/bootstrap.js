@@ -152,7 +152,19 @@ export async function onRequestGet(context) {
     const mapped = mapStudentRowToClient(row);
     let parentConnectCode = String(row.parent_connect_code || '').trim();
     if (!parentConnectCode) {
-      parentConnectCode = 'PAR-' + crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+      const prefix = row.learner_type === 'adult_student' ? 'ADU-' : 'PAR-';
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const candidate = prefix + crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+        const dup = await db.prepare('SELECT id FROM students WHERE upper(trim(parent_connect_code)) = ? LIMIT 1')
+          .bind(candidate).first().catch(() => null);
+        if (!dup) {
+          parentConnectCode = candidate;
+          break;
+        }
+      }
+      if (!parentConnectCode) {
+        parentConnectCode = prefix + crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+      }
       await db.prepare("UPDATE students SET parent_connect_code = ? WHERE id = ? AND (parent_connect_code IS NULL OR parent_connect_code = '')")
         .bind(parentConnectCode, row.id).run().catch(() => {});
     }

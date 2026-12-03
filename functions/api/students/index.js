@@ -6,8 +6,88 @@ import { loadStudentBillingSnapshot } from '../_lib/ledger_ops.js';
 import { evaluateStudentPortalAccess } from '../_lib/reconcile_billing.js';
 import { mapStudentRowToClient } from '../workspace/bootstrap.js';
 
-export function generateParentConnectCode() {
-  return 'PAR-' + generateRandomCode(6);
+export function generateParentConnectCode(learnerType = 'child') {
+  const prefix = learnerType === 'adult_student' ? 'ADU-' : 'PAR-';
+  return prefix + generateRandomCode(6);
+}
+
+export async function generateUniqueConnectCode(db, learnerType = 'child', excludeStudentId = '') {
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const candidate = generateParentConnectCode(learnerType);
+    const dup = await db.prepare('SELECT id FROM students WHERE upper(trim(parent_connect_code)) = ? AND id != ? LIMIT 1')
+      .bind(candidate, excludeStudentId || '').first().catch(() => null);
+    if (!dup) return candidate;
+  }
+  return generateParentConnectCode(learnerType);
+}
+
+export async function generateUniqueStudentAccessCode(db, excludeStudentId = '') {
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const candidate = generateRandomCode(6);
+    const dup = await db.prepare('SELECT id FROM students WHERE upper(trim(access_code)) = ? AND archived = 0 AND id != ? LIMIT 1')
+      .bind(candidate, excludeStudentId || '').first().catch(() => null);
+    if (!dup) return candidate;
+  }
+  return generateRandomCode(6);
+}
+
+export async function prepareStudentSaveForDb(db, user, f, existingRow) {
+  let forceUpdateConnectCode = false;
+  if (!existingRow) {
+    if (!f.parent_connect_code || f.parent_connect_code.length < 6) {
+      f.parent_connect_code = await generateUniqueConnectCode(db, f.learner_type, f.id);
+    } else {
+      const dupConn = await db.prepare('SELECT id FROM students WHERE upper(trim(parent_connect_code)) = ? AND id != ? LIMIT 1')
+        .bind(f.parent_connect_code, f.id).first().catch(() => null);
+      if (dupConn) f.parent_connect_code = await generateUniqueConnectCode(db, f.learner_type, f.id);
+    }
+    const dupAcc = await db.prepare('SELECT id FROM students WHERE upper(trim(access_code)) = ? AND archived = 0 AND id != ? LIMIT 1')
+      .bind(f.access_code, f.id).first().catch(() => null);
+    if (dupAcc) f.access_code = await generateUniqueStudentAccessCode(db, f.id);
+    return { conflictError: '', forceUpdateConnectCode };
+  }
+
+  const subRow = await db.prepare('SELECT * FROM student_subscriptions WHERE student_id = ?')
+    .bind(existingRow.id).first().catch(() => null);
+  const stuAccess = evaluateStudentPortalAccess(subRow, existingRow, user);
+  const portalUnlocked = Boolean((user && user.free_student_portals) || (stuAccess && stuAccess.canLogin));
+
+  if (!portalUnlocked && existingRow.access_code) {
+    f.access_code = String(existingRow.access_code).toUpperCase().trim();
+  } else if (portalUnlocked && f.access_code !== String(existingRow.access_code || '').toUpperCase().trim()) {
+    const dupSchoolCode = await db.prepare(
+      'SELECT id FROM students WHERE school_id = ? AND upper(trim(access_code)) = ? AND archived = 0 AND id != ? LIMIT 1'
+    ).bind(user.school_id, f.access_code, existingRow.id).first().catch(() => null);
+    if (dupSchoolCode) {
+      return { conflictError: 'That Student Access Code is already used by another student.', forceUpdateConnectCode };
+    }
+  }
+
+  if (existingRow.learner_type !== f.learner_type) {
+    const existingStatus = String(existingRow.portal_status || 'not_activated');
+    if (!existingRow.parent_connect_code) {
+      f.parent_connect_code = await generateUniqueConnectCode(db, f.learner_type, f.id);
+      forceUpdateConnectCode = true;
+    } else if (existingStatus === 'not_activated' || existingStatus === 'invited') {
+      const targetPrefix = f.learner_type === 'adult_student' ? 'ADU-' : 'PAR-';
+      const curUpper = String(existingRow.parent_connect_code || '').toUpperCase().trim();
+      const bare = curUpper.replace(/^(PAR|ADU)-/, '');
+      const candidate = `${targetPrefix}${bare}`;
+      const dupConn = await db.prepare('SELECT id FROM students WHERE upper(trim(parent_connect_code)) = ? AND id != ? LIMIT 1')
+        .bind(candidate, existingRow.id).first().catch(() => null);
+      f.parent_connect_code = dupConn ? await generateUniqueConnectCode(db, f.learner_type, f.id) : candidate;
+      forceUpdateConnectCode = true;
+    }
+  }
+  return { conflictError: '', forceUpdateConnectCode };
+}
+
+export async function syncStudentTypeSideEffects(db, f, existingRow) {
+  if (existingRow && existingRow.learner_type !== f.learner_type) {
+    const nextPayerRole = f.learner_type === 'adult_student' ? 'adult_student' : 'parent';
+    await db.prepare('UPDATE student_subscriptions SET payer_role = ?, updated_at = ? WHERE student_id = ?')
+      .bind(nextPayerRole, f.updated_at, f.id).run().catch(() => {});
+  }
 }
 
 export function buildStudentDbFields(body, existingRow, user) {
@@ -16,13 +96,17 @@ export function buildStudentDbFields(body, existingRow, user) {
   const name = String((body && body.name) ?? (existingRow && existingRow.name) ?? '').trim();
   const existingProfile = existingRow && existingRow.profile_json ? (() => { try { return JSON.parse(existingRow.profile_json); } catch (_) { return {}; } })() : {};
 
+  const learnerType = ((body && body.learnerType) === 'adult_student' || (existingRow && existingRow.learner_type) === 'adult_student')
+    ? ((body && body.learnerType === 'child') ? 'child' : 'adult_student')
+    : 'child';
+
   let accessCode = String((body && body.studentAccessCode) || (existingRow && existingRow.access_code) || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
   if (!accessCode || accessCode.length < 4) {
     accessCode = generateRandomCode(6);
   }
   let parentConnectCode = String((body && body.parentConnectCode) || (existingRow && existingRow.parent_connect_code) || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').trim();
   if (!parentConnectCode || parentConnectCode.length < 6) {
-    parentConnectCode = generateParentConnectCode();
+    parentConnectCode = generateParentConnectCode(learnerType);
   }
 
   let avatarMediaKey = String((body && body.avatarMediaKey) || '').trim();
@@ -48,9 +132,6 @@ export function buildStudentDbFields(body, existingRow, user) {
     ? explicitRateCents
     : (parsedRate.rateCents > 0 ? parsedRate.rateCents : Number((existingRow && existingRow.lesson_rate_cents) || 0));
   const lessonCurrency = String((body && body.lessonCurrency) || parsedRate.currency || (existingRow && existingRow.lesson_currency) || 'USD').toUpperCase();
-  const learnerType = ((body && body.learnerType) === 'adult_student' || (existingRow && existingRow.learner_type) === 'adult_student')
-    ? ((body && body.learnerType === 'child') ? 'child' : 'adult_student')
-    : 'child';
 
   const profileObj = {
     nameHe: String((body && (body.nameHe ?? body.name_he)) ?? existingProfile.nameHe ?? '').trim(),
@@ -179,6 +260,12 @@ export async function onRequestPost(context) {
   }
 
   const f = buildStudentDbFields(body, existing, auth.user);
+  const prep = await prepareStudentSaveForDb(env.DB, auth.user, f, existing);
+  if (prep.conflictError) {
+    return jsonResponse({ error: prep.conflictError, code: 'DUPLICATE_STUDENT_CODE' }, 409, request, env);
+  }
+  const forceConnFlag = prep.forceUpdateConnectCode ? 1 : 0;
+
   await env.DB.prepare(
     `INSERT INTO students (
       id, school_id, owner_user_id, name, access_code, avatar_media_key,
@@ -206,7 +293,7 @@ export async function onRequestPost(context) {
       updated_by = excluded.updated_by,
       updated_at = excluded.updated_at,
       learner_type = excluded.learner_type,
-      parent_connect_code = CASE WHEN students.parent_connect_code = '' OR students.parent_connect_code IS NULL THEN excluded.parent_connect_code ELSE students.parent_connect_code END,
+      parent_connect_code = CASE WHEN ? = 1 OR students.parent_connect_code = '' OR students.parent_connect_code IS NULL THEN excluded.parent_connect_code ELSE students.parent_connect_code END,
       lesson_rate_cents = excluded.lesson_rate_cents,
       lesson_currency = excluded.lesson_currency,
       custom_billing_policy_json = excluded.custom_billing_policy_json,
@@ -218,8 +305,11 @@ export async function onRequestPost(context) {
     f.private_notes, f.shared_notes_json, f.skills_json, f.schedule_json, f.progress_json,
     f.updated_by, f.created_at, f.updated_at,
     f.learner_type, f.portal_status, f.parent_connect_code, f.lesson_rate_cents, f.lesson_currency,
-    f.custom_billing_policy_json, f.opening_lessons_taught, f.opening_balance_cents
+    f.custom_billing_policy_json, f.opening_lessons_taught, f.opening_balance_cents,
+    forceConnFlag
   ).run();
+
+  await syncStudentTypeSideEffects(env.DB, f, existing);
 
   if (!existing) {
     await env.DB.prepare(

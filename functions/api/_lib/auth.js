@@ -251,7 +251,7 @@ export async function ensureD1User(db, clerkProfile, env, requestedAccountType =
     }
 
     const defaultTrialDays = parseInt(settings.default_trial_days || env.DEFAULT_TRIAL_DAYS || '35', 10) || 35;
-    const role = isSuper ? 'super_admin' : ((invite && invite.role) || (accountType === 'tutor' ? 'school_owner' : 'tutor'));
+    const role = isSuper ? 'super_admin' : ((invite && invite.role) || (accountType === 'tutor' ? 'school_owner' : accountType));
     const subStatus = isSuper ? 'lifetime' : ((invite && invite.subscription_status) || 'trialing');
     const trialDays = isSuper ? 9999 : ((invite && typeof invite.trial_days === 'number') ? invite.trial_days : defaultTrialDays);
     const trialEndsAt = subStatus === 'trialing'
@@ -338,7 +338,18 @@ export async function ensureD1User(db, clerkProfile, env, requestedAccountType =
       ).bind(nowIso, user.id).run();
       user = await db.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first();
     } else {
-      await db.prepare('UPDATE users SET last_active_at = ? WHERE id = ?').bind(nowIso, user.id).run();
+      if (!isSuper && String(user.account_type || 'tutor') === 'tutor' && (normalizedReqType === 'parent' || normalizedReqType === 'adult_student')) {
+        const ownedRow = await db.prepare('SELECT COUNT(*) AS cnt FROM students WHERE owner_user_id = ?').bind(user.id).first().catch(() => null);
+        if (Number((ownedRow && ownedRow.cnt) || 0) === 0) {
+          await db.prepare('UPDATE users SET account_type = ?, role = ?, last_active_at = ?, updated_at = ? WHERE id = ?')
+            .bind(normalizedReqType, normalizedReqType, nowIso, nowIso, user.id).run();
+          user = await db.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first();
+        } else {
+          await db.prepare('UPDATE users SET last_active_at = ? WHERE id = ?').bind(nowIso, user.id).run();
+        }
+      } else {
+        await db.prepare('UPDATE users SET last_active_at = ? WHERE id = ?').bind(nowIso, user.id).run();
+      }
     }
   }
 

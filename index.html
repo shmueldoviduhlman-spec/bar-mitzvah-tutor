@@ -1176,8 +1176,8 @@
         </div>
       </div>
 
-      <!-- Primary Role Switcher: Teacher vs Parent / Adult Student vs Child Student -->
-      <div class="grid grid-cols-3 bg-slate-950 p-1 rounded-xl border border-slate-800 gap-1" id="auth-role-switcher">
+      <!-- Primary Role Switcher: Teacher vs Parent vs Adult Student vs Child Student -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 bg-slate-950 p-1 rounded-xl border border-slate-800 gap-1" id="auth-role-switcher">
         <button
           type="button"
           id="tab-lock-role-teacher"
@@ -1194,7 +1194,16 @@
           class="py-2 px-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1"
         >
           <i data-lucide="users" class="w-3.5 h-3.5 shrink-0"></i>
-          <span data-i18n-en="Parent / Adult" data-i18n-he="הורה / בוגר">Parent / Adult</span>
+          <span data-i18n-en="Parent" data-i18n-he="הורה">Parent</span>
+        </button>
+        <button
+          type="button"
+          id="tab-lock-role-adult"
+          onclick="handleAuthRoleSwitch('adult_student')"
+          class="py-2 px-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1"
+        >
+          <i data-lucide="book-user" class="w-3.5 h-3.5 shrink-0"></i>
+          <span data-i18n-en="Adult Student" data-i18n-he="תלמיד בוגר">Adult Student</span>
         </button>
         <button
           type="button"
@@ -1207,9 +1216,26 @@
         </button>
       </div>
 
-      <!-- Parent / Adult Activation Contextual Notice (Shown when Parent / Adult selected) -->
+      <!-- Parent / Adult Activation Contextual Notice (Shown when Parent or Adult Student selected) -->
       <div id="auth-parent-adult-hint" class="hidden p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] sm:text-xs text-emerald-200 leading-relaxed">
-        <span data-i18n-en="Sign in or create your Parent / Adult Student account via Clerk to oversee linked students, view lesson recaps, pay balances with" data-i18n-he="התחבר או צור חשבון הורה / תלמיד בוגר כדי לצפות בסיכומי שיעור, לשלם שיעורים ב־">Sign in or create your Parent / Adult Student account via Clerk to oversee linked students, view lesson recaps, pay balances with</span> <strong data-i18n-en="0% TutorPilot fees" data-i18n-he="0% עמלת פלטפורמה">0% TutorPilot fees</strong><span data-i18n-en=", and manage your" data-i18n-he=" ולנהל מנוי של">, and manage your</span> <strong data-i18n-en="$5/mo" data-i18n-he="$5 לחודש">$5/mo</strong> <span data-i18n-en="(7-day free trial) subscription." data-i18n-he="(כולל 7 ימי ניסיון בחינם).">(7-day free trial) subscription.</span>
+        <span id="auth-parent-adult-hint-text">Sign in or create your Parent account via Clerk to track lessons, approve payments, and unlock your child's Student Portal.</span>
+      </div>
+
+      <!-- Connect Code Input for Parent (PAR-XXXXXX) or Adult Student (ADU-XXXXXX) -->
+      <div id="auth-family-connect-code-panel" class="hidden p-3 rounded-2xl bg-slate-950/75 border border-sky-500/30 space-y-1.5 text-left rtl:text-right">
+        <label id="lbl-auth-family-connect-code" for="auth-family-connect-code" class="block text-xs font-bold text-sky-200">Connect Code from Tutor (Optional if Invited)</label>
+        <input
+          type="text"
+          id="auth-family-connect-code"
+          maxlength="14"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          oninput="savePendingConnectCodeInput(this.value)"
+          placeholder="PAR-XXXXXX"
+          class="w-full bg-slate-900 border border-slate-700 rounded-xl py-2 px-3 text-sm text-sky-300 font-mono uppercase tracking-wider placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
+        >
+        <p id="lbl-auth-family-connect-desc" class="text-[11px] text-slate-400">Enter the code your tutor sent you before signing in so your account links automatically.</p>
       </div>
 
       <!-- ============================================== -->
@@ -6667,8 +6693,12 @@
 
     async function apiFetch(path, options = {}) {
       const headers = Object.assign({ 'X-TutorPilot-Client': 'web' }, options.headers || {});
-      if (typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.pendingClerkAccountType && !headers['X-TutorPilot-Account-Type']) {
-        headers['X-TutorPilot-Account-Type'] = APP_STATE.pendingClerkAccountType;
+      let pendingAccType = (typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.pendingClerkAccountType) || '';
+      if (!pendingAccType && typeof sessionStorage !== 'undefined') {
+        try { pendingAccType = sessionStorage.getItem('tp_pending_account_type') || ''; } catch (_) {}
+      }
+      if (pendingAccType && !headers['X-TutorPilot-Account-Type']) {
+        headers['X-TutorPilot-Account-Type'] = pendingAccType;
       }
       const isFormData = (typeof FormData !== 'undefined') && (options.body instanceof FormData);
       if (!isFormData && !headers['Content-Type']) {
@@ -8097,21 +8127,22 @@
       return 'ST' + Math.random().toString(36).substr(2, 4).toUpperCase();
     }
 
-    function generateParentConnectCodeLocal(existingStudents) {
+    function generateParentConnectCodeLocal(existingStudents, learnerType) {
       const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+      const prefix = (typeof isAdultLearnerType === 'function' && isAdultLearnerType(learnerType)) ? 'ADU-' : 'PAR-';
       const used = new Set(
         (Array.isArray(existingStudents) ? existingStudents : (APP_STATE.students || []))
           .map(s => String((s && s.parentConnectCode) || '').toUpperCase().trim())
           .filter(Boolean)
       );
       for (let attempt = 0; attempt < 25; attempt++) {
-        let code = 'PAR-';
+        let code = prefix;
         for (let i = 0; i < 6; i++) {
           code += alphabet[Math.floor(Math.random() * alphabet.length)];
         }
         if (!used.has(code)) return code;
       }
-      return 'PAR-' + Math.random().toString(36).substr(2, 6).toUpperCase();
+      return prefix + Math.random().toString(36).substr(2, 6).toUpperCase();
     }
 
     function isStudentPortalTabUnlocked(student) {
@@ -8130,7 +8161,7 @@
       const student = (APP_STATE.students || []).find(s => s && s.id === studentId);
       if (!student) return;
       if (!student.parentConnectCode) {
-        student.parentConnectCode = generateParentConnectCodeLocal(APP_STATE.students);
+        student.parentConnectCode = generateParentConnectCodeLocal(APP_STATE.students, student.learnerType);
         saveStudentsToStorage(true);
         pushStudentToCloud(student);
       }
@@ -8138,11 +8169,11 @@
       const isHe = APP_STATE && APP_STATE.lang === 'he';
       const text = isAdult
         ? (isHe
-          ? `קוד התחברות לתלמיד בוגר עבור ${student.name}: ${student.parentConnectCode}\nהתחבר/י כ־Parent / Adult Student באתר https://tutorpilot.us והזן/י קוד זה לפתיחת הפרופיל האחוד (למידה + תשלומים) עם 7 ימי ניסיון בחינם.`
-          : `TutorPilot Adult Student Connect Code for ${student.name}: ${student.parentConnectCode}\nSign in as Parent / Adult Student at https://tutorpilot.us and enter this code to activate your unified Learning & Billing profile (7-day free trial).`)
+          ? `קוד התחברות לתלמיד בוגר עבור ${student.name}: ${student.parentConnectCode}\nהתחבר/י כ־Adult Student באתר https://tutorpilot.us והזן/י קוד זה לפתיחת הפרופיל האחוד (למידה + תשלומים) עם 7 ימי ניסיון בחינם.`
+          : `TutorPilot Adult Student Connect Code for ${student.name}: ${student.parentConnectCode}\nSign in under Adult Student at https://tutorpilot.us and enter this code to activate your unified Learning & Billing profile (7-day free trial).`)
         : (isHe
           ? `קוד חיבור להורה עבור ${student.name}: ${student.parentConnectCode}\nהתחבר/י כ־Parent באתר https://tutorpilot.us והזן/י קוד זה לחיבור ולפתיחת פורטל התלמיד (7 ימי ניסיון בחינם).`
-          : `TutorPilot Parent Connect Code for ${student.name}: ${student.parentConnectCode}\nSign in as Parent at https://tutorpilot.us and enter this code to link ${student.name} and start your 7-day free trial.`);
+          : `TutorPilot Parent Connect Code for ${student.name}: ${student.parentConnectCode}\nSign in under Parent at https://tutorpilot.us and enter this code to link ${student.name} and start your 7-day free trial.`);
       const toastMsg = isAdult
         ? (isHe ? `קוד תלמיד בוגר הועתק: ${student.parentConnectCode}` : `Adult Connect Code copied: ${student.parentConnectCode}`)
         : (isHe ? `קוד הורה הועתק: ${student.parentConnectCode}` : `Parent Connect Code copied: ${student.parentConnectCode}`);
@@ -8153,13 +8184,46 @@
       }
     }
 
+    async function regenerateParentConnectCode(studentId) {
+      if (typeof guardTutorWriteAllowed === 'function' && !guardTutorWriteAllowed()) return;
+      const student = (APP_STATE.students || []).find(s => s && s.id === studentId);
+      if (!student) return;
+      const isHe = APP_STATE && APP_STATE.lang === 'he';
+      let nextCode = '';
+      if (typeof isHttpRuntime === 'function' && isHttpRuntime()) {
+        try {
+          const res = await apiFetch('/api/family-portal/activate', {
+            method: 'POST',
+            body: JSON.stringify({ action: 'regenerate_connect_code', studentId: student.id })
+          });
+          if (res && res.parentConnectCode) nextCode = res.parentConnectCode;
+        } catch (err) {
+          showToast((err && err.message) || (isHe ? 'לא ניתן היה לחדש את קוד החיבור.' : 'Could not regenerate connect code.'), true);
+          return;
+        }
+      }
+      if (!nextCode) {
+        nextCode = generateParentConnectCodeLocal(APP_STATE.students, student.learnerType);
+      }
+      student.parentConnectCode = nextCode;
+      saveStudentsToStorage(true);
+      if (typeof isHttpRuntime !== 'function' || !isHttpRuntime()) {
+        if (typeof pushStudentToCloud === 'function') pushStudentToCloud(student);
+      }
+      if (APP_STATE.activeStudentDrawerId === student.id && typeof renderStudentDrawer === 'function') {
+        renderStudentDrawer(student.id, true);
+      }
+      showToast(isHe ? `קוד חיבור חדש נוצר: ${nextCode}` : `New Connect Code generated: ${nextCode}`);
+    }
+    if (typeof window !== 'undefined') window.regenerateParentConnectCode = regenerateParentConnectCode;
+
     function ensureStudentSkills(student) {
       if (!student) return;
       if (isStudentPortalTabUnlocked(student) && (!student.studentAccessCode || !String(student.studentAccessCode).trim())) {
         student.studentAccessCode = generateStudentAccessCode(APP_STATE.students);
       }
       if (!student.parentConnectCode || !String(student.parentConnectCode).trim()) {
-        student.parentConnectCode = generateParentConnectCodeLocal(APP_STATE.students);
+        student.parentConnectCode = generateParentConnectCodeLocal(APP_STATE.students, student.learnerType);
       }
       if (!Array.isArray(student.sharedNotes)) {
         student.sharedNotes = [];
@@ -9540,21 +9604,29 @@
             return null;
           }
 
-          // Consume any pending School Join Code or Portal Activation Invite from sign-up/invite link once authenticated
+          // Consume any pending School Join Code, Portal Activation Invite, or Pre-Login Connect Code once authenticated
           let activeBoot = boot;
           const pendingActivateTok = (typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('tp_pending_activate_token') || '') : '').trim();
+          const pendingConnectCode = (typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('tp_pending_connect_code') || '') : '').trim().toUpperCase();
           let redeemedActivationRes = null;
-          if (pendingActivateTok) {
+          if (pendingActivateTok || pendingConnectCode) {
             try {
-              sessionStorage.removeItem('tp_pending_activate_token');
+              if (pendingActivateTok) sessionStorage.removeItem('tp_pending_activate_token');
+              if (pendingConnectCode) sessionStorage.removeItem('tp_pending_connect_code');
               redeemedActivationRes = await apiFetch('/api/family-portal/activate', {
                 method: 'POST',
-                body: JSON.stringify({ action: 'redeem_invite', inviteToken: pendingActivateTok })
+                body: JSON.stringify(pendingActivateTok
+                  ? { action: 'redeem_invite', inviteToken: pendingActivateTok }
+                  : { action: 'redeem_invite', parentConnectCode: pendingConnectCode })
               });
               activeBoot = await apiFetch('/api/workspace/bootstrap');
             } catch (actErr) {
               console.warn('Portal invite activation notice:', actErr?.message || actErr);
+              if (typeof showToast === 'function' && actErr?.message) showToast(actErr.message, true);
             }
+          }
+          if (typeof sessionStorage !== 'undefined') {
+            try { sessionStorage.removeItem('tp_pending_account_type'); } catch (_) {}
           }
 
           const pendingJoinCode = (typeof localStorage !== 'undefined' ? (localStorage.getItem('tutor_pending_join_code') || '') : '').trim().toUpperCase();
@@ -9899,28 +9971,60 @@
         : '35-day full access • Free when 5+ active paying students ($1/student share)';
     }
 
+    function savePendingConnectCodeInput(raw) {
+      const cleaned = String(raw || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 14);
+      const inp = document.getElementById('auth-family-connect-code');
+      if (inp && inp.value !== cleaned) inp.value = cleaned;
+      if (typeof sessionStorage !== 'undefined') {
+        try {
+          if (cleaned) sessionStorage.setItem('tp_pending_connect_code', cleaned);
+          else sessionStorage.removeItem('tp_pending_connect_code');
+        } catch (_) {}
+      }
+    }
+    if (typeof window !== 'undefined') window.savePendingConnectCodeInput = savePendingConnectCodeInput;
+
     function handleAuthRoleSwitch(role) {
       const btnTeacher = document.getElementById('tab-lock-role-teacher');
       const btnParent = document.getElementById('tab-lock-role-parent');
+      const btnAdult = document.getElementById('tab-lock-role-adult');
       const btnStudent = document.getElementById('tab-lock-role-student');
       const boxTeacher = document.getElementById('auth-teacher-container');
       const boxStudent = document.getElementById('auth-student-container');
       const parentHint = document.getElementById('auth-parent-adult-hint');
+      const parentHintText = document.getElementById('auth-parent-adult-hint-text');
+      const connectPanel = document.getElementById('auth-family-connect-code-panel');
+      const connectLbl = document.getElementById('lbl-auth-family-connect-code');
+      const connectInp = document.getElementById('auth-family-connect-code');
+      const connectDesc = document.getElementById('lbl-auth-family-connect-desc');
       const schoolDisclosure = document.getElementById('auth-school-code-disclosure');
       const signupSub = document.getElementById('lbl-signup-subtext');
       const isStudent = role === 'student';
-      const isParent = role === 'parent' || role === 'adult_student';
+      const isAdultRole = role === 'adult_student';
+      const isParentRole = role === 'parent';
+      const isFamilyClerk = isParentRole || isAdultRole;
 
-      APP_STATE.pendingClerkAccountType = isParent ? 'parent' : 'tutor';
+      const clerkAccType = isAdultRole ? 'adult_student' : (isParentRole ? 'parent' : 'tutor');
+      APP_STATE.pendingClerkAccountType = clerkAccType;
+      if (typeof sessionStorage !== 'undefined') {
+        try {
+          if (!isStudent) sessionStorage.setItem('tp_pending_account_type', clerkAccType);
+        } catch (_) {}
+      }
 
       if (btnTeacher) {
-        btnTeacher.className = (!isStudent && !isParent)
+        btnTeacher.className = (!isStudent && !isFamilyClerk)
           ? 'py-2 px-1.5 text-[11px] sm:text-xs font-bold rounded-lg transition bg-brand-600 text-white shadow flex items-center justify-center gap-1'
           : 'py-2 px-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1';
       }
       if (btnParent) {
-        btnParent.className = isParent
+        btnParent.className = isParentRole
           ? 'py-2 px-1.5 text-[11px] sm:text-xs font-bold rounded-lg transition bg-emerald-600 text-white shadow flex items-center justify-center gap-1'
+          : 'py-2 px-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1';
+      }
+      if (btnAdult) {
+        btnAdult.className = isAdultRole
+          ? 'py-2 px-1.5 text-[11px] sm:text-xs font-bold rounded-lg transition bg-teal-600 text-white shadow flex items-center justify-center gap-1'
           : 'py-2 px-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1';
       }
       if (btnStudent) {
@@ -9930,11 +10034,40 @@
       }
       if (boxTeacher) boxTeacher.classList.toggle('hidden', isStudent);
       if (boxStudent) boxStudent.classList.toggle('hidden', !isStudent);
-      if (parentHint) parentHint.classList.toggle('hidden', !isParent);
-      if (schoolDisclosure) schoolDisclosure.classList.toggle('hidden', isParent);
+      if (parentHint) parentHint.classList.toggle('hidden', !isFamilyClerk);
+      if (connectPanel) connectPanel.classList.toggle('hidden', !isFamilyClerk);
+      if (schoolDisclosure) schoolDisclosure.classList.toggle('hidden', isFamilyClerk);
+
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && (APP_STATE.lang === 'he' || APP_STATE.language === 'he');
+      if (parentHintText && isFamilyClerk) {
+        if (isAdultRole) {
+          parentHintText.textContent = isHe
+            ? 'התחבר או צור חשבון תלמיד בוגר עם קוד החיבור (ADU-XXXXXX) לפתיחת הפרופיל האחוד (למידה + תשלומים ב־0% עמלה, $5 לחודש לאחר 7 ימי ניסיון).'
+            : 'Sign in or create your Adult Student account with your Connect Code (ADU-XXXXXX) to unlock your unified Learning & Billing portal ($5/mo after 7-day trial, 0% tutor fee).';
+        } else {
+          parentHintText.textContent = isHe
+            ? 'התחבר או צור חשבון הורה עם קוד החיבור (PAR-XXXXXX) למעקב התקדמות, תשלומים ב־0% עמלה ופתיחת קוד התלמיד לילד ($5 לחודש לאחר 7 ימי ניסיון).'
+            : "Sign in or create your Parent account with your Connect Code (PAR-XXXXXX) to view lesson recaps, pay balances (0% fee), and unlock your child's 6-character Student Access Code.";
+        }
+      }
+      if (connectLbl && connectInp && connectDesc && isFamilyClerk) {
+        connectLbl.textContent = isAdultRole
+          ? (isHe ? 'קוד חיבור לתלמיד בוגר (מהמורה)' : 'Adult Student Connect Code (from Tutor)')
+          : (isHe ? 'קוד חיבור להורה (מהמורה)' : 'Parent Connect Code (from Tutor)');
+        connectInp.placeholder = isAdultRole ? 'ADU-XXXXXX' : 'PAR-XXXXXX';
+        connectDesc.textContent = isAdultRole
+          ? (isHe ? 'הזן את קוד ה־ADU שקיבלת מהמורה כדי להתחבר אוטומטית עם ההרשמה.' : 'Enter the ADU code from your tutor before signing in so your unified profile links automatically.')
+          : (isHe ? 'הזן את קוד ה־PAR שקיבלת מהמורה כדי לחבר את הילד מיד עם ההרשמה.' : 'Enter the PAR code from your tutor before signing in so your child links automatically.');
+        if (typeof sessionStorage !== 'undefined' && !connectInp.value) {
+          try {
+            const savedCode = sessionStorage.getItem('tp_pending_connect_code') || '';
+            if (savedCode) connectInp.value = savedCode;
+          } catch (_) {}
+        }
+      }
+
       if (signupSub) {
-        const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
-        signupSub.textContent = getLocalizedAuthSignupSubtext(isParent, isHe);
+        signupSub.textContent = getLocalizedAuthSignupSubtext(isFamilyClerk, isHe);
       }
 
       if (isStudent) {
@@ -9944,8 +10077,8 @@
         if (nameInp && !nameInp.value) setTimeout(() => nameInp.focus(), 80);
         else if (codeInp && !codeInp.value) setTimeout(() => codeInp.focus(), 80);
       } else {
-        const hasPendingAct = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('tp_pending_activate_token'));
-        handleAuthTabSwitch((isParent && hasPendingAct) ? 'signup' : 'signin');
+        const hasPendingAct = (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('tp_pending_activate_token') || sessionStorage.getItem('tp_pending_connect_code')));
+        handleAuthTabSwitch((isFamilyClerk && hasPendingAct) ? 'signup' : 'signin');
       }
       if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
     }
@@ -10040,10 +10173,12 @@
           }
         } catch (err) {
           console.warn('Student login API lookup notice:', err);
+          serverRejected = true;
+          serverErrorMessage = 'Network error verifying Student Code. Please check your connection and try again.';
         }
       }
 
-      if (!matchedStudent && !serverRejected) {
+      if (!matchedStudent && !serverRejected && !isHttpRuntime()) {
         const localCandidates = collectLocalStudentsForPortalVerification();
         const localHit = localCandidates.find(s => {
           const sName = String(s.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -11528,10 +11663,18 @@
         lockScreen.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
         const studentBox = document.getElementById('auth-student-container');
         const studentAlreadyActive = studentBox && !studentBox.classList.contains('hidden');
-        const urlWantsParent = typeof window !== 'undefined' && window.location && /role=parent/i.test(String(window.location.search || ''));
-        const preserveParent = urlWantsParent || (APP_STATE && APP_STATE.pendingClerkAccountType === 'parent');
+        const urlSearch = typeof window !== 'undefined' && window.location ? String(window.location.search || '') : '';
+        const urlWantsAdult = /role=adult_student/i.test(urlSearch);
+        const urlWantsParent = !urlWantsAdult && /role=parent/i.test(urlSearch);
+        let savedAccType = (APP_STATE && APP_STATE.pendingClerkAccountType) || '';
+        if (!savedAccType && typeof sessionStorage !== 'undefined') {
+          try { savedAccType = sessionStorage.getItem('tp_pending_account_type') || ''; } catch (_) {}
+        }
+        const initialRole = urlWantsAdult || savedAccType === 'adult_student'
+          ? 'adult_student'
+          : (urlWantsParent || savedAccType === 'parent' ? 'parent' : 'teacher');
         if (!studentAlreadyActive && typeof handleAuthRoleSwitch === 'function') {
-          handleAuthRoleSwitch(preserveParent ? 'parent' : 'teacher');
+          handleAuthRoleSwitch(initialRole);
         }
         const savedJoinCode = (typeof localStorage !== 'undefined' ? (localStorage.getItem('tutor_pending_join_code') || '') : '').trim().toUpperCase();
         if (savedJoinCode) {
@@ -12978,6 +13121,15 @@
 
       localStorage.removeItem('tutor_auth_session');
       localStorage.removeItem('tutor_auth_unlocked');
+      if (typeof sessionStorage !== 'undefined') {
+        try {
+          sessionStorage.removeItem('tp_pending_account_type');
+          sessionStorage.removeItem('tp_pending_connect_code');
+        } catch (_) {}
+      }
+      APP_STATE.pendingClerkAccountType = '';
+      const connectInpClear = document.getElementById('auth-family-connect-code');
+      if (connectInpClear) connectInpClear.value = '';
       APP_STATE.authToken = '';
       APP_STATE.currentUser = null;
       APP_STATE.school = null;
@@ -13171,10 +13323,11 @@
           initClerkAuth().catch(() => {});
           return false;
         }
-        if ((activateMatch && activateMatch[1] || /role=parent/i.test(searchStr)) && lockScreen) {
+        if ((activateMatch && activateMatch[1] || /role=(parent|adult_student)/i.test(searchStr)) && lockScreen) {
           if (typeof hideMarketingLanding === 'function') hideMarketingLanding();
           lockScreen.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
-          if (typeof handleAuthRoleSwitch === 'function') handleAuthRoleSwitch('parent');
+          const urlRole = /role=adult_student/i.test(searchStr) ? 'adult_student' : 'parent';
+          if (typeof handleAuthRoleSwitch === 'function') handleAuthRoleSwitch(urlRole);
         }
         if (typeof shouldBypassMarketingLanding === 'function' && !shouldBypassMarketingLanding()) {
           if (typeof showMarketingLanding === 'function') showMarketingLanding(false);
@@ -32958,10 +33111,20 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                       <span class="text-slate-400 font-semibold">${isIndependentStudent ? (isHe ? 'קוד חיבור לתלמיד בוגר:' : 'Adult Connect Code:') : (isHe ? 'קוד חיבור להורה:' : 'Parent Connect Code:')}</span>
                       <code id="drawer-parent-connect-code" class="px-2 py-0.5 rounded-md bg-slate-900 border border-sky-400/35 text-sky-300 font-mono font-bold tracking-wider">${escapeHtml(parentConnectCode)}</code>
                     </div>
-                    <div class="flex items-center gap-1.5">
+                    <div class="flex items-center gap-1.5 flex-wrap">
                       <button type="button" onclick="copyParentConnectCode('${student.id}')" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35 text-[11px] font-bold transition">${isIndependentStudent ? (isHe ? 'העתק קוד' : 'Copy Code') : (isHe ? 'העתק קוד להורה' : 'Copy Code')}</button>
                       <button type="button" onclick="openPortalActivationModal('${student.id}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold transition">${isHe ? 'שלח הזמנה' : 'Send Invite'}</button>
+                      <button type="button" id="btn-regen-connect-code" onclick="regenerateParentConnectCode('${student.id}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-amber-300 border border-slate-700 text-[11px] font-semibold transition flex items-center gap-1" title="${isHe ? 'צור קוד חיבור חדש' : 'Regenerate Connect Code'}">
+                        <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                        <span>${isHe ? 'חדש קוד' : 'Regenerate'}</span>
+                      </button>
                     </div>
+                  </div>
+                ` : ''}
+                ${(Array.isArray(student.guardians) && student.guardians.some(g => g && g.linked && g.email)) ? `
+                  <div id="drawer-linked-accounts-row" class="text-[11px] text-emerald-300/90 flex items-center gap-1.5 flex-wrap">
+                    <i data-lucide="link" class="w-3 h-3 shrink-0"></i>
+                    <span>${isHe ? 'חשבון מחובר:' : 'Linked Account:'} ${escapeHtml(student.guardians.filter(g => g && g.linked && g.email).map(g => g.email).join(', '))}</span>
                   </div>
                 ` : ''}
                 ${portalTabUnlocked && !isIndependentStudent ? `
@@ -34156,7 +34319,7 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
         },
         outreachLog: {},
         hourlyRate: hourlyRate,
-        parentConnectCode: typeof generateParentConnectCodeLocal === 'function' ? generateParentConnectCodeLocal(APP_STATE.students) : '',
+        parentConnectCode: typeof generateParentConnectCodeLocal === 'function' ? generateParentConnectCodeLocal(APP_STATE.students, learnerType) : '',
         portalStatus: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? 'comped' : 'not_activated',
         portalUnlocked: Boolean(APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals),
         studentAccessCode: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? generateStudentAccessCode(APP_STATE.students) : '',
@@ -37691,7 +37854,7 @@ Respond ONLY with strict JSON (no markdown fences):
         },
         outreachLog: {},
         hourlyRate: d.hourlyRate || '',
-        parentConnectCode: typeof generateParentConnectCodeLocal === 'function' ? generateParentConnectCodeLocal(APP_STATE.students) : '',
+        parentConnectCode: typeof generateParentConnectCodeLocal === 'function' ? generateParentConnectCodeLocal(APP_STATE.students, d.learnerType || 'child') : '',
         portalStatus: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? 'comped' : 'not_activated',
         portalUnlocked: Boolean(APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals),
         studentAccessCode: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? generateStudentAccessCode(APP_STATE.students) : '',
@@ -38059,7 +38222,7 @@ Always reply concisely in the tutor's language (Hebrew for Hebrew, English for E
           },
           outreachLog: {},
           hourlyRate: hourlyRate,
-          parentConnectCode: typeof generateParentConnectCodeLocal === 'function' ? generateParentConnectCodeLocal(APP_STATE.students) : '',
+          parentConnectCode: typeof generateParentConnectCodeLocal === 'function' ? generateParentConnectCodeLocal(APP_STATE.students, 'child') : '',
           portalStatus: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? 'comped' : 'not_activated',
           portalUnlocked: Boolean(APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals),
           studentAccessCode: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? generateStudentAccessCode(APP_STATE.students) : '',
@@ -42035,7 +42198,7 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
           studentContact: { phone: '', email: '' },
           outreachLog: {},
           hourlyRate: '',
-          parentConnectCode: typeof generateParentConnectCodeLocal === 'function' ? generateParentConnectCodeLocal(APP_STATE.students) : '',
+          parentConnectCode: typeof generateParentConnectCodeLocal === 'function' ? generateParentConnectCodeLocal(APP_STATE.students, 'child') : '',
           portalStatus: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals) ? 'comped' : 'not_activated',
           portalUnlocked: Boolean(APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals),
           studentAccessCode: (APP_STATE.currentUser && APP_STATE.currentUser.freeStudentPortals && typeof generateStudentAccessCode === 'function') ? generateStudentAccessCode(APP_STATE.students) : '',
@@ -43109,6 +43272,12 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
           }
         }
         if (changedType) {
+          const curStatus = String(student.portalStatus || 'not_activated').toLowerCase();
+          if (curStatus === 'not_activated' || curStatus === 'invited' || !(typeof isStudentPortalTabUnlocked === 'function' && isStudentPortalTabUnlocked(student))) {
+            const targetPrefix = nextType === 'adult_student' ? 'ADU-' : 'PAR-';
+            const bare = String(student.parentConnectCode || '').toUpperCase().trim().replace(/^(PAR|ADU)-/, '');
+            if (bare) student.parentConnectCode = `${targetPrefix}${bare}`;
+          }
           const isHe = APP_STATE.lang === 'he';
           typeSwitchMsg = nextType === 'adult_student'
             ? (isHe ? 'עבר לפרופיל תלמיד בוגר (3 חלקים: מורה, תלמיד ותשלומים, הגדרות)' : 'Switched to Adult Student (3 sections: Tutor, Student & Billing, Settings)')
@@ -44455,9 +44624,36 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       const stu = linked.find(s => s.id === studentId);
       if (!stu) return;
       if (typeof openStudentViewPreviewModal === 'function') {
-        APP_STATE.previewPortalStudent = stu;
-        openStudentViewPreviewModal(studentId);
+        const previewCopy = JSON.parse(JSON.stringify(stu));
+        if (typeof ensureStudentSkills === 'function') ensureStudentSkills(previewCopy);
+        APP_STATE.previewPortalStudent = previewCopy;
+        const modal = document.getElementById('modal-student-view-preview');
+        const titleEl = document.getElementById('student-preview-modal-title');
+        if (titleEl) titleEl.textContent = `Student View · ${stu.name || 'Student'}`;
+        if (typeof renderStudentPortalView === 'function') renderStudentPortalView();
+        if (modal) modal.classList.remove('hidden');
+        if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
       }
+    }
+
+    function copyChildStudentPortalLinkFromParent(studentId) {
+      const linked = (APP_STATE.familyPortal && Array.isArray(APP_STATE.familyPortal.linkedStudents)) ? APP_STATE.familyPortal.linkedStudents : [];
+      const stu = linked.find(s => s.id === studentId);
+      if (!stu || !stu.studentAccessCode) return;
+      const isHe = APP_STATE && APP_STATE.lang === 'he';
+      const url = typeof getStudentPortalDirectUrl === 'function'
+        ? getStudentPortalDirectUrl(stu)
+        : `https://tutorpilot.us/?student_name=${encodeURIComponent(stu.name || '')}&student_code=${encodeURIComponent(stu.studentAccessCode)}`;
+      const msg = isHe
+        ? `קישור כניסה לתלמיד (${stu.name}):\n${url}\nשם מדויק: ${stu.name} · קוד: ${stu.studentAccessCode}`
+        : `Student Portal login for ${stu.name}:\n${url}\nExact Name: ${stu.name} · Student Code: ${stu.studentAccessCode}`;
+      const toastMsg = isHe ? `קישור הכניסה של ${stu.name} הועתק!` : `${stu.name}'s Student Login copied!`;
+      if (typeof copyToClipboardText === 'function') copyToClipboardText(msg, toastMsg);
+      else showToast(toastMsg);
+    }
+    if (typeof window !== 'undefined') {
+      window.openChildStudentPreviewFromFamily = openChildStudentPreviewFromFamily;
+      window.copyChildStudentPortalLinkFromParent = copyChildStudentPortalLinkFromParent;
     }
 
     function renderAdultStudentBillingPanelHtml(stu, isHe) {
@@ -44685,8 +44881,8 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
                     <div class="text-xs text-slate-400">${isHe ? 'מורה:' : 'Tutor:'} <strong class="text-slate-200">${escapeHtml(tutorDisplayName)}</strong> ${stu.subject ? `• ${escapeHtml(stu.subject)}` : ''}</div>
                   </div>
                   <div class="flex items-center gap-2 flex-wrap text-xs">
-                    <span class="px-3 py-1 rounded-full font-bold border ${subStatus === 'active' || subStatus === 'trialing' ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' : 'bg-amber-500/15 border-amber-500/35 text-amber-300'}">${escapeHtml(subStatusLabel)} (${isHe ? '$5/חודש' : '$5/mo'})</span>
-                    <button type="button" onclick="openSubscriptionCheckoutForStudent('${escapeHtml(stu.id)}')" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold">${isHe ? 'נהל מנוי' : 'Manage Plan'}</button>
+                    <span class="px-3 py-1 rounded-full font-bold border ${subStatus === 'active' || subStatus === 'trialing' || subStatus === 'comped' ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' : 'bg-amber-500/15 border-amber-500/35 text-amber-300'}">${escapeHtml(subStatusLabel)}${subStatus === 'comped' ? '' : ` (${isHe ? '$5/חודש' : '$5/mo'})`}</span>
+                    ${subStatus === 'comped' ? '' : `<button type="button" onclick="openSubscriptionCheckoutForStudent('${escapeHtml(stu.id)}')" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold">${isHe ? 'נהל מנוי' : 'Manage Plan'}</button>`}
                   </div>
                 </div>
 
@@ -44711,6 +44907,27 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
                     <div dir="auto" class="text-sm font-semibold text-white truncate">${escapeHtml((stu.skills && stu.skills.homework && stu.skills.homework.task) || (isHe ? 'טרם הוקצו' : 'None assigned yet'))}</div>
                   </div>
                 </div>
+
+                ${(!isAdultLearnerType(stu.learnerType) && stu.studentAccessCode) ? `
+                  <div id="parent-child-student-login-card-${escapeHtml(stu.id)}" class="p-4 rounded-2xl bg-indigo-950/30 border border-indigo-500/35 flex items-center justify-between gap-3 flex-wrap text-xs">
+                    <div class="space-y-1 min-w-0">
+                      <div class="font-extrabold text-indigo-200 flex items-center gap-1.5">
+                        <i data-lucide="key-round" class="w-3.5 h-3.5 text-indigo-300 shrink-0"></i>
+                        <span>${isHe ? 'כניסת התלמיד לאזור התרגול' : "Child's Student Portal Login"}</span>
+                      </div>
+                      <div class="text-slate-300 flex items-center gap-2 flex-wrap">
+                        <span>${isHe ? 'שם מדויק:' : 'Exact Name:'} <strong class="text-white">${escapeHtml(stu.name || '')}</strong></span>
+                        <span class="text-slate-600">•</span>
+                        <span>${isHe ? 'קוד תלמיד:' : 'Student Code:'}</span>
+                        <code class="px-2 py-0.5 rounded-md bg-slate-950 border border-indigo-400/40 text-amber-300 font-mono font-bold tracking-wider">${escapeHtml(stu.studentAccessCode)}</code>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-2 flex-wrap shrink-0">
+                      <button type="button" onclick="copyChildStudentPortalLinkFromParent('${escapeHtml(stu.id)}')" class="px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white keep-white font-bold transition">${isHe ? 'העתק קישור לתלמיד' : 'Copy Child Login Link'}</button>
+                      <button type="button" onclick="openChildStudentPreviewFromFamily('${escapeHtml(stu.id)}')" class="px-3 py-1.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 text-teal-200 border border-teal-500/35 font-bold transition">${isHe ? 'צפה כאזור תלמיד' : 'Preview Child View'}</button>
+                    </div>
+                  </div>
+                ` : ''}
 
                 ${(() => {
                   const pc = (stu.parentContact && typeof stu.parentContact === 'object') ? stu.parentContact : {};

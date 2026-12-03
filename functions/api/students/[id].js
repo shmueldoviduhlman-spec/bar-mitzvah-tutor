@@ -4,7 +4,7 @@ import { ensureM142Schema } from '../_lib/billing_config.js';
 import { loadStudentBillingSnapshot } from '../_lib/ledger_ops.js';
 import { evaluateStudentPortalAccess } from '../_lib/reconcile_billing.js';
 import { mapStudentRowToClient } from '../workspace/bootstrap.js';
-import { buildStudentDbFields } from './index.js';
+import { buildStudentDbFields, prepareStudentSaveForDb, syncStudentTypeSideEffects } from './index.js';
 
 export async function onRequestOptions(context) {
   return handleOptions(context, 'GET, PUT, DELETE, OPTIONS');
@@ -58,6 +58,12 @@ export async function onRequestPut(context) {
   }
 
   const f = buildStudentDbFields({ ...body, id: studentId }, anyExisting, auth.user);
+  const prep = await prepareStudentSaveForDb(env.DB, auth.user, f, anyExisting);
+  if (prep.conflictError) {
+    return jsonResponse({ error: prep.conflictError, code: 'DUPLICATE_STUDENT_CODE' }, 409, request, env);
+  }
+  const forceConnFlag = prep.forceUpdateConnectCode ? 1 : 0;
+
   await env.DB.prepare(
     `INSERT INTO students (
       id, school_id, owner_user_id, name, access_code, avatar_media_key,
@@ -85,7 +91,7 @@ export async function onRequestPut(context) {
       updated_by = excluded.updated_by,
       updated_at = excluded.updated_at,
       learner_type = excluded.learner_type,
-      parent_connect_code = CASE WHEN students.parent_connect_code = '' OR students.parent_connect_code IS NULL THEN excluded.parent_connect_code ELSE students.parent_connect_code END,
+      parent_connect_code = CASE WHEN ? = 1 OR students.parent_connect_code = '' OR students.parent_connect_code IS NULL THEN excluded.parent_connect_code ELSE students.parent_connect_code END,
       lesson_rate_cents = excluded.lesson_rate_cents,
       lesson_currency = excluded.lesson_currency,
       custom_billing_policy_json = excluded.custom_billing_policy_json,
@@ -97,8 +103,11 @@ export async function onRequestPut(context) {
     f.private_notes, f.shared_notes_json, f.skills_json, f.schedule_json, f.progress_json,
     f.updated_by, f.created_at, f.updated_at,
     f.learner_type, f.portal_status, f.parent_connect_code, f.lesson_rate_cents, f.lesson_currency,
-    f.custom_billing_policy_json, f.opening_lessons_taught, f.opening_balance_cents
+    f.custom_billing_policy_json, f.opening_lessons_taught, f.opening_balance_cents,
+    forceConnFlag
   ).run();
+
+  await syncStudentTypeSideEffects(env.DB, f, anyExisting);
 
   const saved = await env.DB.prepare('SELECT * FROM students WHERE id = ? AND school_id = ?').bind(studentId, auth.user.school_id).first();
   let studentOut = saved ? mapStudentRowToClient(saved) : null;

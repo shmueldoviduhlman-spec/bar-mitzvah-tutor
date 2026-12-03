@@ -59,6 +59,13 @@ const sandbox = {
   tailwind: { config: {} },
   lucide: { createIcons() {} },
   localStorage: mockLocalStorage,
+  sessionStorage: {
+    store: {},
+    getItem(k) { return this.store[k] || null; },
+    setItem(k, v) { this.store[k] = String(v); },
+    removeItem(k) { delete this.store[k]; },
+    clear() { this.store = {}; }
+  },
   confirm: () => true,
   alert: () => {},
   prompt: () => '',
@@ -8716,7 +8723,8 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   // 2. Auth Screen declarative Hebrew + no 770770 leak
   assert(
     htmlSrc87.includes('data-i18n-he="מורה"') &&
-    htmlSrc87.includes('data-i18n-he="הורה / בוגר"') &&
+    htmlSrc87.includes('data-i18n-he="הורה"') &&
+    htmlSrc87.includes('data-i18n-he="תלמיד בוגר"') &&
     htmlSrc87.includes('data-i18n-he="תלמיד"') &&
     htmlSrc87.includes('data-i18n-he="פתח את אזור התלמיד שלי"') &&
     !htmlSrc87.includes('e.g. 770770') &&
@@ -10441,6 +10449,247 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.activeStudentDrawerId = prevDrawer100;
   sandbox.APP_STATE.language = prevLang100;
   sandbox.APP_STATE.familyPortal = prevFamily100;
+
+  // Gate 101: Complete 4-Login Architecture, Code Uniqueness, Account-Claim Lock, Parent Child Code Display & Connect Code Regeneration
+  console.log('\n[Gate 101] 4-Login Architecture, Code Lifecycles & Security Hardening...');
+  const prevStudents101 = sandbox.APP_STATE.students;
+  const prevUser101 = sandbox.APP_STATE.currentUser;
+  const prevFamily101 = sandbox.APP_STATE.familyPortal;
+  const prevDrawer101 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevLang101 = sandbox.APP_STATE.language;
+  const prevFetch101 = sandbox.fetch;
+
+  // 1. 4 explicit login role tabs + sessionStorage persistence across OAuth redirects + pre-login Connect Code field
+  assert(
+    indexHtml.includes('id="tab-lock-role-teacher"') &&
+    indexHtml.includes('id="tab-lock-role-parent"') &&
+    indexHtml.includes('id="tab-lock-role-adult"') &&
+    indexHtml.includes('id="tab-lock-role-student"') &&
+    indexHtml.includes('id="auth-family-connect-code"'),
+    'Lock screen renders all 4 login role tabs (Teacher, Parent, Adult Student, Student) and Connect Code input'
+  );
+  sandbox.APP_STATE.language = 'en';
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.handleAuthRoleSwitch('adult_student');
+  sandbox.savePendingConnectCodeInput(' adu-xyz789 ');
+  assert(
+    sandbox.APP_STATE.pendingClerkAccountType === 'adult_student' &&
+    sandbox.sessionStorage.getItem('tp_pending_account_type') === 'adult_student' &&
+    sandbox.sessionStorage.getItem('tp_pending_connect_code') === 'ADU-XYZ789' &&
+    getOrCreateElem('auth-family-connect-code').placeholder === 'ADU-XXXXXX',
+    'Adult Student login tab persists adult_student role and ADU Connect Code in sessionStorage'
+  );
+  sandbox.handleAuthRoleSwitch('parent');
+  assert(
+    sandbox.APP_STATE.pendingClerkAccountType === 'parent' &&
+    sandbox.sessionStorage.getItem('tp_pending_account_type') === 'parent' &&
+    getOrCreateElem('auth-family-connect-code').placeholder === 'PAR-XXXXXX',
+    'Parent login tab persists parent role in sessionStorage and displays PAR-XXXXXX placeholder'
+  );
+
+  // 2. Production HTTP runtime refuses localStorage fallback on Student Login failure
+  const prevLocHref101 = sandbox.window.location.href;
+  const prevLocProto101 = sandbox.window.location.protocol;
+  const prevLocHost101 = sandbox.window.location.hostname;
+  sandbox.window.location.href = 'https://tutorpilot.us';
+  sandbox.window.location.protocol = 'https:';
+  sandbox.window.location.hostname = 'tutorpilot.us';
+  sandbox.APP_STATE.students = [{ id: 'stu_local_101', name: 'Local Child', studentAccessCode: 'LOC101' }];
+  sandbox.fetch = async () => { throw new Error('Simulated offline error'); };
+  getOrCreateElem('student-login-name').value = 'Local Child';
+  getOrCreateElem('student-login-code').value = 'LOC101';
+  const resLogin101 = await sandbox.handleStudentPortalLogin({ preventDefault: () => {} });
+  assert(
+    resLogin101 === false &&
+    getOrCreateElem('student-login-error-text').textContent.includes('Network error'),
+    'Production HTTP Student Login never bypasses server checks using localStorage fallback'
+  );
+  sandbox.fetch = prevFetch101;
+  sandbox.window.location.href = prevLocHref101;
+  sandbox.window.location.protocol = prevLocProto101;
+  sandbox.window.location.hostname = prevLocHost101;
+
+  // 3. Parent Dashboard displays unlocked Child 6-char Student Access Code, Copy Child Login Link, and Preview Child View (and omits $5/mo when comped)
+  sandbox.APP_STATE.familyPortal = {
+    active: true,
+    user: { id: 'par_101', fullName: 'Rachel Levi', email: 'rachel@example.com', accountType: 'parent' },
+    linkedStudents: [{
+      id: 'child_101',
+      name: 'Ori Levi',
+      learnerType: 'child',
+      studentAccessCode: 'ORI778',
+      portalAccess: { portalStatus: 'comped' },
+      skills: { homework: { task: 'Practice Shema' } },
+      ledger: { lessonsTaught: 3, balanceOwedCents: 0, openRequests: [] },
+      schedule: [],
+      recentRecaps: []
+    }]
+  };
+  sandbox.renderParentPortalView();
+  const parentHtml101 = getOrCreateElem('view-parent-portal').innerHTML;
+  assert(
+    parentHtml101.includes('id="parent-child-student-login-card-child_101"') &&
+    parentHtml101.includes('ORI778') &&
+    parentHtml101.includes('Copy Child Login Link') &&
+    parentHtml101.includes('Preview Child View') &&
+    !parentHtml101.includes('comped ($5/mo)'),
+    'Parent Dashboard displays unlocked Child 6-char Student Access Code card and hides $5/mo badge when comped'
+  );
+
+  // 4. Tutor Connect Code regeneration mints ADU- for adult_student & PAR- for child and Settings includes #btn-regen-connect-code
+  sandbox.APP_STATE.currentUser = { id: 'tut_101', email: 'shmueldoviduhlman@gmail.com', role: 'super_admin', school_id: 'school_101' };
+  const stuRegen101 = {
+    id: 'stu_regen_101',
+    name: 'Eli Adult',
+    learnerType: 'adult_student',
+    parentConnectCode: 'ADU-OLD111',
+    portalStatus: 'not_activated',
+    portalUnlocked: false,
+    enrolledCourses: [],
+    completedTopics: {},
+    customGoals: [],
+    sharedNotes: [],
+    parentMessages: [],
+    guardians: [{ email: 'eli@example.com', linked: true }],
+    ledger: { lessonsTaught: 0, balanceOwedCents: 0, openRequests: [] }
+  };
+  sandbox.APP_STATE.students = [stuRegen101];
+  sandbox.openStudentDrawer(stuRegen101.id);
+  sandbox.openStudentProfileView(stuRegen101.id, 'settings');
+  const settingsHtml101 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    settingsHtml101.includes('id="btn-regen-connect-code"') &&
+    settingsHtml101.includes('eli@example.com'),
+    'Student Settings displays Regenerate Connect Code button and linked account email'
+  );
+  await sandbox.regenerateParentConnectCode(stuRegen101.id);
+  assert(
+    stuRegen101.parentConnectCode.startsWith('ADU-') &&
+    stuRegen101.parentConnectCode !== 'ADU-OLD111',
+    'regenerateParentConnectCode mints fresh ADU- code for adult_student profiles'
+  );
+
+  // 5. Backend activation security guards: tutor self-redemption block, adult 1-account lock, 2-parent child cap, free grant propagation, and regenerate_connect_code
+  const { generateParentConnectCode } = await import('./functions/api/students/index.js');
+  assert(
+    generateParentConnectCode('adult_student').startsWith('ADU-') &&
+    generateParentConnectCode('child').startsWith('PAR-'),
+    'Backend generateParentConnectCode uses ADU- for adult_student and PAR- for child'
+  );
+
+  const { executeFamilyPortalActivate } = await import('./functions/api/family-portal/activate.js');
+  const makeActivateDb = (stuRow, guardianCnt = 0, ownerGrant = 0) => ({
+    prepare: (sql) => ({
+      bind: (...args) => ({
+        first: async () => {
+          if (sql.includes('FROM users WHERE id = ?')) {
+            if (args[0] === 'tut_owner_101') return { id: 'tut_owner_101', email: 'tut@example.com', role: 'school_owner', school_id: 'school_101', account_type: 'tutor', free_student_portals: ownerGrant };
+            if (args[0] === 'usr_claim_101') return { id: 'usr_claim_101', email: 'claim@example.com', role: 'adult_student', school_id: 'school_c', account_type: 'adult_student' };
+            return null;
+          }
+          if (sql.includes('FROM students WHERE') && (sql.includes('parent_connect_code') || sql.includes('id = ?'))) {
+            if (sql.includes('id != ?')) return null; // collision check passes
+            return stuRow;
+          }
+          if (sql.includes('COUNT(DISTINCT guardian_user_id)')) return { cnt: guardianCnt };
+          if (sql.includes('FROM student_subscriptions')) return null;
+          if (sql.includes('FROM student_guardians')) return null;
+          return null;
+        },
+        run: async () => ({ success: true }),
+        all: async () => ({ results: [] })
+      })
+    })
+  });
+  const tutorUser101 = { id: 'tut_owner_101', email: 'tut@example.com', role: 'school_owner', school_id: 'school_101', account_type: 'tutor' };
+  const claimUser101 = { id: 'usr_claim_101', email: 'claim@example.com', full_name: 'Eli Claim', role: 'adult_student', school_id: 'school_c', account_type: 'adult_student' };
+  const mockReq101 = { headers: { get: () => '' } };
+
+  // 5a. Tutor cannot redeem own student's connect code
+  const selfRedeemRes = await executeFamilyPortalActivate({
+    request: mockReq101,
+    user: tutorUser101,
+    body: { action: 'redeem_invite', parentConnectCode: 'ADU-SELF99' },
+    env: {
+      DB: makeActivateDb({ id: 'stu_self_101', owner_user_id: 'tut_owner_101', school_id: 'school_101', name: 'Self', learner_type: 'adult_student', parent_connect_code: 'ADU-SELF99', portal_status: 'not_activated', access_code: 'SELF11' })
+    }
+  });
+  const selfRedeemJson = await selfRedeemRes.json();
+  assert(
+    selfRedeemRes.status === 400 && selfRedeemJson.code === 'TUTOR_SELF_REDEEM_BLOCKED',
+    'Backend blocks tutor from redeeming their own student connect code'
+  );
+
+  // 5b. Second different user blocked from claiming already-linked adult_student
+  const hijackAdultRes = await executeFamilyPortalActivate({
+    request: mockReq101,
+    user: claimUser101,
+    body: { action: 'redeem_invite', parentConnectCode: 'ADU-CLAIM1' },
+    env: {
+      DB: makeActivateDb({ id: 'stu_claimed_101', owner_user_id: 'tut_other', school_id: 'school_101', name: 'Claimed Adult', learner_type: 'adult_student', adult_user_id: 'usr_original_adult', parent_connect_code: 'ADU-CLAIM1', portal_status: 'trialing', access_code: 'CLM111' })
+    }
+  });
+  const hijackAdultJson = await hijackAdultRes.json();
+  assert(
+    hijackAdultRes.status === 409 && hijackAdultJson.code === 'ADULT_ACCOUNT_ALREADY_CLAIMED',
+    'Backend blocks 2nd user from hijacking an already-linked Adult Student profile'
+  );
+
+  // 5c. Child student blocks 3rd distinct parent link (max 2 parents)
+  const capParentRes = await executeFamilyPortalActivate({
+    request: mockReq101,
+    user: claimUser101,
+    body: { action: 'redeem_invite', parentConnectCode: 'PAR-CAP222' },
+    env: {
+      DB: makeActivateDb({ id: 'stu_child_cap', owner_user_id: 'tut_other', school_id: 'school_101', name: 'Child Cap', learner_type: 'child', parent_connect_code: 'PAR-CAP222', portal_status: 'active', access_code: 'CAP222' }, 2)
+    }
+  });
+  const capParentJson = await capParentRes.json();
+  assert(
+    capParentRes.status === 409 && capParentJson.code === 'PARENT_LINK_LIMIT_REACHED',
+    'Backend caps child student parent links at 2 distinct accounts'
+  );
+
+  // 5d. Free Student Portals grant propagates comped status during redeem_invite
+  const compRedeemRes = await executeFamilyPortalActivate({
+    request: mockReq101,
+    user: claimUser101,
+    body: { action: 'redeem_invite', parentConnectCode: 'ADU-FREE11' },
+    env: {
+      DB: makeActivateDb({ id: 'stu_free_101', owner_user_id: 'tut_owner_101', school_id: 'school_101', name: 'Comped Adult', learner_type: 'adult_student', adult_user_id: '', parent_connect_code: 'ADU-FREE11', portal_status: 'not_activated', access_code: 'FRE111' }, 0, 1)
+    }
+  });
+  const compRedeemJson = await compRedeemRes.json();
+  assert(
+    compRedeemRes.status === 200 && compRedeemJson.portalAccess && compRedeemJson.portalAccess.portalStatus === 'comped',
+    'Backend activate propagates tutor free_student_portals grant as comped status'
+  );
+
+  // 5e. Tutor regenerate_connect_code action issues fresh ADU- code
+  const regenApiRes = await executeFamilyPortalActivate({
+    request: mockReq101,
+    user: tutorUser101,
+    body: { action: 'regenerate_connect_code', studentId: 'stu_regen_api' },
+    env: {
+      DB: makeActivateDb({ id: 'stu_regen_api', owner_user_id: 'tut_owner_101', school_id: 'school_101', name: 'Regen Api', learner_type: 'adult_student', parent_connect_code: 'ADU-OLD999' })
+    }
+  });
+  const regenApiJson = await regenApiRes.json();
+  assert(
+    regenApiRes.status === 200 &&
+    String(regenApiJson.parentConnectCode || '').startsWith('ADU-') &&
+    regenApiJson.parentConnectCode !== 'ADU-OLD999',
+    'Backend regenerate_connect_code mints fresh unique ADU- connect code'
+  );
+
+  sandbox.APP_STATE.students = prevStudents101;
+  sandbox.APP_STATE.currentUser = prevUser101;
+  sandbox.APP_STATE.familyPortal = prevFamily101;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer101;
+  sandbox.APP_STATE.language = prevLang101;
+  sandbox.APP_STATE.lang = prevLang101;
+  sandbox.fetch = prevFetch101;
+  sandbox.sessionStorage.clear();
 
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);

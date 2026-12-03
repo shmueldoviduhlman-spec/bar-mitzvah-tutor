@@ -38,10 +38,10 @@ export async function onRequestGet(context) {
   for (const stu of linkedRows) {
     const snap = await loadStudentBillingSnapshot(env.DB, stu);
     const tutorRow = await env.DB.prepare(
-      'SELECT id, full_name, organization, payout_methods_json, stripe_connect_account_id, stripe_connect_onboarded FROM users WHERE id = ?'
+      'SELECT id, full_name, organization, free_student_portals, payout_methods_json, stripe_connect_account_id, stripe_connect_onboarded FROM users WHERE id = ?'
     ).bind(stu.owner_user_id).first().catch(() => null);
 
-    const portalAccess = evaluateStudentPortalAccess(snap.subscription, stu);
+    const portalAccess = evaluateStudentPortalAccess(snap.subscription, stu, tutorRow);
     const skills = safeJsonParse(stu.skills_json, {});
     const profile = safeJsonParse(stu.profile_json, {});
     const sharedNotes = safeJsonParse(stu.shared_notes_json, []);
