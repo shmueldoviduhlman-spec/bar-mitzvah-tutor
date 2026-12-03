@@ -8498,7 +8498,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     nameHe85 === 'נועם אדלר' &&
     cardsHeHtml85.includes('נועם אדלר') &&
     drawerHeaderHe85.includes('נועם אדלר') &&
-    drawerBodyHe85.includes('id="drawer-student-name-he-input"') &&
+    !drawerBodyHe85.includes('id="drawer-student-name-he-input"') &&
     sandbox.getStudentPortalDirectUrl({ ...stu85, studentAccessCode: 'ABC123' }).includes('&lang=he') &&
     studentsApi85.includes('nameHe:') &&
     bootstrapApi85.includes('nameHe:') &&
