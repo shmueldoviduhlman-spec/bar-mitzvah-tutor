@@ -9975,6 +9975,105 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.pendingClerkAccountType = prevPendingRole95;
   sandbox.applyLanguageDirection();
 
+  // ============================================================================
+  // GATE 96: M164 Decluttered Tutor Settings & Super Admin Previews/Tools Hub
+  // ============================================================================
+  console.log('\n[Gate 96] M164 Decluttered Tutor Settings & Super Admin Previews/Tools Hub...');
+
+  const html96 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const settingsModalSlice96 = html96.slice(html96.indexOf('id="modal-settings"'), html96.indexOf('id="modal-install-app"'));
+  assert(
+    !settingsModalSlice96.includes('Database Sync') &&
+    !settingsModalSlice96.includes('Lock Portal') &&
+    !settingsModalSlice96.includes('id="btn-settings-open-onboarding"') &&
+    !settingsModalSlice96.includes('id="btn-settings-open-landing"') &&
+    !settingsModalSlice96.includes('openShareModal') &&
+    !settingsModalSlice96.includes('handleResetWorkspaceToCleanSlate') &&
+    settingsModalSlice96.includes('id="btn-settings-open-archive"'),
+    '#modal-settings removes Database Sync, Share QR, 60s Setup Wizard, Public Website Preview, Lock Portal, and Reset Workspace while keeping Archived'
+  );
+
+  const adminModalSlice96 = html96.slice(html96.indexOf('id="modal-admin-user-directory"'), html96.indexOf('id="toast"'));
+  assert(
+    adminModalSlice96.includes('id="tab-admin-previews"') &&
+    adminModalSlice96.includes('id="admin-previews-container"'),
+    '#modal-admin-user-directory includes dedicated Previews & Tools tab and container'
+  );
+
+  const prevUser96 = sandbox.APP_STATE.currentUser;
+  const prevStudents96 = [...(sandbox.APP_STATE.students || [])];
+  const prevFamily96 = sandbox.APP_STATE.familyPortal;
+  const prevPreviewStu96 = sandbox.APP_STATE.previewPortalStudent;
+
+  const stuUnactivated96 = {
+    id: 'stu_admin_prev_96',
+    name: 'Unactivated Student 96',
+    nameHe: 'תלמיד לבדיקה',
+    portalStatus: 'not_activated',
+    portalUnlocked: false,
+    studentAccessCode: 'TEST96',
+    completedTopics: {},
+    customGoals: [],
+    skills: { homework: { task: 'Read verse 1', completed: false } },
+    ledger: { lessonsTaught: 1, balanceOwedCents: 6000, openRequests: [] }
+  };
+  sandbox.APP_STATE.currentUser = {
+    id: 'usr_super_96',
+    email: 'shmueldoviduhlman@gmail.com',
+    role: 'super_admin',
+    name_en: 'Shmuel Dovid Uhlman'
+  };
+  sandbox.APP_STATE.students = [stuUnactivated96];
+
+  sandbox.switchAdminTab('previews');
+  const previewsHtml96 = getOrCreateElem('admin-previews-container').innerHTML;
+  assert(
+    previewsHtml96.includes('id="btn-admin-preview-landing"') &&
+    previewsHtml96.includes('id="btn-admin-preview-onboarding"') &&
+    previewsHtml96.includes('id="btn-admin-preview-student-portal"') &&
+    previewsHtml96.includes('id="btn-admin-preview-parent-portal"') &&
+    previewsHtml96.includes('id="btn-admin-open-cloud-sync"') &&
+    previewsHtml96.includes('id="btn-admin-reset-workspace"'),
+    'Super Admin Previews & Tools tab renders landing, onboarding, student view, parent view, cloud diagnostics, and reset controls'
+  );
+
+  sandbox.openAdminPreviewStudentPortal(stuUnactivated96.id);
+  const stuPreviewModalEl96 = getOrCreateElem('modal-student-view-preview');
+  assert(
+    !stuPreviewModalEl96.classList.contains('hidden') &&
+    sandbox.APP_STATE.previewPortalStudent &&
+    sandbox.APP_STATE.previewPortalStudent.id === stuUnactivated96.id,
+    'openAdminPreviewStudentPortal opens Student View preview even when student portal is not activated yet'
+  );
+  sandbox.closeStudentViewPreviewModal();
+
+  sandbox.openAdminPreviewParentPortal(stuUnactivated96.id);
+  const parentPreviewHtml96 = getOrCreateElem('view-parent-portal').innerHTML;
+  assert(
+    sandbox.APP_STATE.familyPortal &&
+    sandbox.APP_STATE.familyPortal.isAdminPreview === true &&
+    !getOrCreateElem('view-parent-portal').classList.contains('hidden') &&
+    parentPreviewHtml96.includes('id="parent-portal-admin-preview-bar"') &&
+    parentPreviewHtml96.includes('id="btn-exit-admin-parent-preview"') &&
+    parentPreviewHtml96.includes('Unactivated Student 96'),
+    'openAdminPreviewParentPortal renders live Parent Dashboard with Super Admin return banner'
+  );
+
+  sandbox.exitAdminParentPortalPreview();
+  assert(
+    sandbox.APP_STATE.familyPortal === null &&
+    sandbox.APP_STATE.currentUser &&
+    sandbox.APP_STATE.currentUser.email === 'shmueldoviduhlman@gmail.com' &&
+    getOrCreateElem('view-parent-portal').classList.contains('hidden'),
+    'exitAdminParentPortalPreview returns safely to Tutor Studio without logging out Super Admin'
+  );
+
+  // Restore Gate 96 state cleanly
+  sandbox.APP_STATE.currentUser = prevUser96;
+  sandbox.APP_STATE.students = prevStudents96;
+  sandbox.APP_STATE.familyPortal = prevFamily96;
+  sandbox.APP_STATE.previewPortalStudent = prevPreviewStu96;
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);
