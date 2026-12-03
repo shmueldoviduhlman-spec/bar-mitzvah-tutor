@@ -9168,7 +9168,8 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     tutorBody89.includes('id="student-profile-view-home" class="hidden space-y-2.5"') &&
     tutorBody89.includes('id="student-profile-panel-progress" class="space-y-4"') &&
     tutorBody89.includes('id="student-profile-panel-portal" class="hidden space-y-4"') &&
-    getOrCreateElem('lbl-drawer-nav-back').textContent === 'אבי',
+    getOrCreateElem('lbl-drawer-nav-back').textContent === '' &&
+    getOrCreateElem('lbl-drawer-nav-back').classList.contains('hidden'),
     'Tutor box opens dedicated full-screen Tutor page and hides hero header + hub'
   );
 
@@ -10177,6 +10178,81 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.activeStudentDrawerId = prevDrawer98;
   sandbox.APP_STATE.lang = prevLang98;
   sandbox.applyLanguageDirection();
+
+  // Gate 99: Arrow-only back button on sub-pages, Student access bar (Name + Access Code + Preview + Bell), enlarged unified 3-section tabs, and Settings Student Access Code controls
+  console.log('\n[Gate 99] Student Section & Settings Access Code UX...');
+  const prevStudents99 = sandbox.APP_STATE.students;
+  const prevDrawer99 = sandbox.APP_STATE.activeStudentDrawerId;
+  const prevLang99 = sandbox.APP_STATE.language;
+  const stu99 = {
+    id: 'stu_gate99',
+    name: 'אבי',
+    studentAccessCode: 'B8QX8W',
+    parentConnectCode: 'P99XYZ',
+    portalStatus: 'active',
+    enrolledCourses: ['alef_bet'],
+    completedTopics: {},
+    customGoals: [],
+    sharedNotes: [],
+    parentMessages: [],
+    ledger: { lessonsTaught: 0, balanceOwedCents: 0, openRequests: [] }
+  };
+  sandbox.APP_STATE.students = [stu99];
+  sandbox.APP_STATE.language = 'en';
+  sandbox.openStudentDrawer(stu99.id);
+  assert(
+    getOrCreateElem('lbl-drawer-nav-back').textContent === 'Students' &&
+    !getOrCreateElem('lbl-drawer-nav-back').classList.contains('hidden'),
+    'Home view shows Students label next to back arrow'
+  );
+
+  sandbox.openStudentProfileView(stu99.id, 'portal');
+  const portalHtml99 = getOrCreateElem('drawer-body-content').innerHTML;
+  const accessCardStart = portalHtml99.indexOf('id="drawer-student-portal-access-card"');
+  const accessCardEnd = portalHtml99.indexOf('id="drawer-portal-subtabs-bar"');
+  const accessCardSlice = portalHtml99.slice(accessCardStart, accessCardEnd);
+  assert(
+    getOrCreateElem('lbl-drawer-nav-back').textContent === '' &&
+    getOrCreateElem('lbl-drawer-nav-back').classList.contains('hidden'),
+    'Sub-page back button hides student name and shows only the arrow'
+  );
+  assert(
+    accessCardSlice.includes('אבי') &&
+    accessCardSlice.includes('Access Code:') &&
+    accessCardSlice.includes('B8QX8W') &&
+    accessCardSlice.includes('id="btn-preview-student-portal"') &&
+    accessCardSlice.includes('Student Profile Preview') &&
+    accessCardSlice.includes('id="btn-drawer-remind-student"') &&
+    !accessCardSlice.includes('id="btn-copy-student-invite"') &&
+    !accessCardSlice.includes('id="btn-regen-student-code"'),
+    'Student access bar shows student name, access code, Student Profile Preview button, and Bell button without Copy Link or Regenerate'
+  );
+  assert(
+    portalHtml99.includes('id="drawer-portal-subtabs-bar" class="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl') &&
+    portalHtml99.includes('id="btn-drawer-portal-sub-homework"') &&
+    portalHtml99.includes('py-2.5 sm:py-3 px-3 rounded-xl'),
+    'Portal 3-section sub-tabs bar is enlarged and neatly unified'
+  );
+
+  sandbox.openStudentProfileView(stu99.id, 'settings');
+  const settingsHtml99 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    settingsHtml99.includes('id="drawer-settings-student-access-code"') &&
+    settingsHtml99.includes('value="B8QX8W"') &&
+    settingsHtml99.includes('id="btn-copy-student-invite"') &&
+    settingsHtml99.includes('id="btn-regen-student-code"'),
+    'Student Settings contains editable Student Access Code input, Copy Link, and Regenerate controls'
+  );
+
+  sandbox.updateStudentAccessCode(stu99.id, ' ab99z2 ');
+  assert(
+    stu99.studentAccessCode === 'AB99Z2',
+    'updateStudentAccessCode normalizes and saves new uppercase alphanumeric code'
+  );
+
+  sandbox.APP_STATE.students = prevStudents99;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer99;
+  sandbox.APP_STATE.language = prevLang99;
 
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);

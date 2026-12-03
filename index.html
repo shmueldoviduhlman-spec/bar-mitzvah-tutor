@@ -31053,6 +31053,38 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       showToast(`New Student Code generated: ${student.studentAccessCode}`);
     }
 
+    function updateStudentAccessCode(studentId, rawCode) {
+      const student = (APP_STATE.students || []).find(s => s.id === studentId);
+      if (!student) return;
+      const isHe = APP_STATE.language === 'he';
+      if (typeof isStudentPortalTabUnlocked === 'function' && !isStudentPortalTabUnlocked(student)) {
+        showToast(isHe ? 'קוד התלמיד נעול עד להפעלת פורטל התלמיד.' : 'Student Code is locked until Parent activates or Super Admin unlocks Student Portals.', true);
+        return;
+      }
+      const cleaned = String(rawCode || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 12);
+      if (cleaned.length < 4) {
+        showToast(isHe ? 'קוד כניסה חייב להכיל לפחות 4 תווים (אותיות או ספרות).' : 'Access code must be at least 4 letters or digits.', true);
+        renderStudentDrawer(student.id, true);
+        return;
+      }
+      const duplicate = (APP_STATE.students || []).some(s => s.id !== student.id && String(s.studentAccessCode || '').toUpperCase() === cleaned);
+      if (duplicate) {
+        showToast(isHe ? 'קוד זה כבר בשימוש אצל תלמיד אחר.' : 'That access code is already used by another student.', true);
+        renderStudentDrawer(student.id, true);
+        return;
+      }
+      if (String(student.studentAccessCode || '').toUpperCase() === cleaned) return;
+      student.studentAccessCode = cleaned;
+      saveStudentsToStorage(true);
+      pushStudentToCloud(student);
+      renderStudentDrawer(student.id, true);
+      showToast(isHe ? `קוד הכניסה עודכן: ${cleaned}` : `Access code updated: ${cleaned}`);
+    }
+    if (typeof window !== 'undefined') {
+      window.regenerateStudentAccessCode = regenerateStudentAccessCode;
+      window.updateStudentAccessCode = updateStudentAccessCode;
+    }
+
     function addStudentSharedNote(studentId) {
       const student = (APP_STATE.students || []).find(s => s.id === studentId);
       const inp = document.getElementById('input-drawer-shared-note');
@@ -31718,7 +31750,13 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       // Update top navigation bar & sub-page breadcrumb
       const navBackLabelEl = document.getElementById('lbl-drawer-nav-back');
       if (navBackLabelEl) {
-        navBackLabelEl.textContent = activeView === 'home' ? (isHe ? 'תלמידים' : 'Students') : displayStudentName;
+        if (activeView === 'home') {
+          navBackLabelEl.textContent = isHe ? 'תלמידים' : 'Students';
+          navBackLabelEl.classList.remove('hidden');
+        } else {
+          navBackLabelEl.textContent = '';
+          navBackLabelEl.classList.add('hidden');
+        }
       }
       const subpageTitleEl = document.getElementById('drawer-subpage-title');
       if (subpageTitleEl) {
@@ -32745,6 +32783,24 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
                     </div>
                   </div>
                 ` : ''}
+                ${portalTabUnlocked ? `
+                  <div class="pt-2 border-t border-slate-800/60 flex items-center justify-between gap-2 flex-wrap">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <label for="drawer-settings-student-access-code" class="text-slate-400 font-semibold">${isHe ? 'קוד כניסה לתלמיד:' : 'Student Access Code:'}</label>
+                      <input id="drawer-settings-student-access-code" type="text" maxlength="12" value="${escapeHtml(portalCode)}" onkeydown="if(event.key==='Enter'){ event.preventDefault(); updateStudentAccessCode('${student.id}', this.value); }" onchange="updateStudentAccessCode('${student.id}', this.value)" class="w-28 bg-slate-900 border border-indigo-400/40 rounded-lg px-2.5 py-1 text-xs text-amber-300 font-mono font-bold tracking-wider uppercase focus:outline-none focus:border-indigo-400" />
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <button type="button" id="btn-copy-student-invite" onclick="copyStudentPortalInvite('${student.id}')" class="px-2.5 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white keep-white text-[11px] font-bold transition flex items-center gap-1">
+                        <i data-lucide="copy" class="w-3 h-3"></i>
+                        <span>${isHe ? 'העתק קישור' : 'Copy Link'}</span>
+                      </button>
+                      <button type="button" id="btn-regen-student-code" onclick="regenerateStudentAccessCode('${student.id}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-amber-300 border border-slate-700 text-[11px] font-semibold transition flex items-center gap-1" title="${isHe ? 'צור קוד חדש' : 'Regenerate Code'}">
+                        <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                        <span>${isHe ? 'חדש קוד' : 'Regenerate'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ` : ''}
               </div>
             </div>
           `,
@@ -32776,30 +32832,25 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
         ` : '';
 
         const portalAccessCardHtml = portalTabUnlocked ? `
-          <div id="drawer-student-portal-access-card" class="px-3.5 py-2.5 rounded-2xl bg-indigo-950/25 border border-indigo-500/30 flex items-center justify-between gap-2 flex-wrap">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="w-7 h-7 rounded-xl bg-indigo-500/20 border border-indigo-400/35 text-indigo-300 flex items-center justify-center shrink-0">
-                <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+          <div id="drawer-student-portal-access-card" class="px-4 py-3 rounded-2xl bg-indigo-950/25 border border-indigo-500/30 flex items-center justify-between gap-2.5 flex-wrap">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-8 h-8 rounded-xl bg-indigo-500/20 border border-indigo-400/35 text-indigo-300 flex items-center justify-center shrink-0">
+                <i data-lucide="key-round" class="w-4 h-4"></i>
               </span>
-              <div class="min-w-0 text-xs text-slate-300 flex items-center gap-2 flex-wrap">
-                <span class="font-semibold text-slate-300">${isHe ? 'קוד כניסה לתלמיד:' : 'Access Code:'}</span>
-                <code id="drawer-student-access-code" class="px-2 py-0.5 rounded-md bg-slate-950 border border-indigo-400/40 text-amber-300 font-mono font-bold tracking-wider">${escapeHtml(portalCode)}</code>
+              <div class="min-w-0 text-xs sm:text-sm text-slate-300 flex items-center gap-2 flex-wrap">
+                <span class="font-extrabold text-white truncate max-w-[160px] sm:max-w-[220px]">${escapeHtml(displayStudentName)}</span>
+                <span class="text-slate-600">•</span>
+                <span class="font-semibold text-slate-300">${isHe ? 'קוד כניסה:' : 'Access Code:'}</span>
+                <code id="drawer-student-access-code" class="px-2.5 py-0.5 rounded-lg bg-slate-950 border border-indigo-400/40 text-amber-300 font-mono font-bold tracking-wider">${escapeHtml(portalCode)}</code>
               </div>
             </div>
-            <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
-              <button type="button" id="btn-copy-student-invite" onclick="copyStudentPortalInvite('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white keep-white font-bold text-[11px] transition active:scale-95 flex items-center gap-1 shadow-sm">
-                <i data-lucide="copy" class="w-3 h-3"></i>
-                <span>${isHe ? 'העתק קישור' : 'Copy Link'}</span>
+            <div class="flex items-center gap-2 shrink-0 flex-wrap">
+              <button type="button" id="btn-preview-student-portal" onclick="openStudentViewPreviewModal('${student.id}')" class="px-3 py-1.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 text-teal-200 border border-teal-500/35 font-bold text-xs transition active:scale-95 flex items-center gap-1.5">
+                <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                <span>${isHe ? 'תצוגת פורטל התלמיד' : 'Student Profile Preview'}</span>
               </button>
-              <button type="button" id="btn-preview-student-portal" onclick="openStudentViewPreviewModal('${student.id}')" class="px-2.5 py-1.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 text-teal-200 border border-teal-500/35 font-bold text-[11px] transition active:scale-95 flex items-center gap-1">
-                <i data-lucide="eye" class="w-3 h-3"></i>
-                <span>${isHe ? 'תצוגה' : 'Preview'}</span>
-              </button>
-              <button type="button" id="btn-drawer-remind-student" onclick="openOutreachModal('${student.id}', 'student', 'practice_nudge')" class="p-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 transition" title="${isHe ? 'תזכורת לתלמיד' : 'Remind Student'}">
-                <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i>
-              </button>
-              <button type="button" id="btn-regen-student-code" onclick="regenerateStudentAccessCode('${student.id}')" class="p-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-amber-300 border border-slate-700 transition" title="${isHe ? 'צור קוד חדש' : 'Regenerate Code'}">
-                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <button type="button" id="btn-drawer-remind-student" onclick="openOutreachModal('${student.id}', 'student', 'practice_nudge')" class="p-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 transition" title="${isHe ? 'תזכורת לתלמיד' : 'Remind Student'}">
+                <i data-lucide="bell-ring" class="w-4 h-4"></i>
               </button>
             </div>
           </div>
@@ -33063,24 +33114,24 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
             <div id="student-profile-panel-portal" class="${activeView === 'portal' ? 'space-y-4' : 'hidden space-y-4'}">
               ${portalAccessCardHtml}
 
-              <div id="drawer-portal-subtabs-bar" class="grid ${isIndependentStudent ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-1 p-1 rounded-xl bg-slate-900/75 border border-slate-800">
-                <button type="button" id="btn-drawer-portal-sub-homework" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'homework')" class="py-2 px-2 rounded-lg text-center transition flex items-center justify-center gap-1.5 text-xs font-bold ${activePortalSubTab === 'homework' ? 'bg-slate-800 text-white shadow-sm border border-slate-700' : 'text-slate-400 hover:text-slate-200'}">
-                  <i data-lucide="clipboard-list" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+              <div id="drawer-portal-subtabs-bar" class="grid ${isIndependentStudent ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-1.5 p-1.5 rounded-2xl bg-slate-900/85 border border-slate-700/80 shadow-inner">
+                <button type="button" id="btn-drawer-portal-sub-homework" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'homework')" class="py-2.5 sm:py-3 px-3 rounded-xl text-center transition flex items-center justify-center gap-2 text-xs sm:text-sm font-bold ${activePortalSubTab === 'homework' ? 'bg-indigo-600/25 text-white border border-indigo-400/45 shadow-sm' : 'text-slate-300 hover:text-white hover:bg-slate-800/70 border border-transparent'}">
+                  <i data-lucide="clipboard-list" class="w-4 h-4 text-amber-400 shrink-0"></i>
                   <span>${isHe ? 'שיעורי בית' : 'Homework'}</span>
                 </button>
-                <button type="button" id="btn-drawer-portal-sub-goals" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'goals')" class="py-2 px-2 rounded-lg text-center transition flex items-center justify-center gap-1.5 text-xs font-bold ${activePortalSubTab === 'goals' ? 'bg-slate-800 text-white shadow-sm border border-slate-700' : 'text-slate-400 hover:text-slate-200'}">
-                  <i data-lucide="check-square" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+                <button type="button" id="btn-drawer-portal-sub-goals" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'goals')" class="py-2.5 sm:py-3 px-3 rounded-xl text-center transition flex items-center justify-center gap-2 text-xs sm:text-sm font-bold ${activePortalSubTab === 'goals' ? 'bg-indigo-600/25 text-white border border-indigo-400/45 shadow-sm' : 'text-slate-300 hover:text-white hover:bg-slate-800/70 border border-transparent'}">
+                  <i data-lucide="check-square" class="w-4 h-4 text-emerald-400 shrink-0"></i>
                   <span class="sm:hidden">${isHe ? 'יעדים' : 'Goals'}</span>
                   <span class="hidden sm:inline">${isHe ? 'יעדים אישיים' : 'Custom Student Goals'}</span>
                 </button>
-                <button type="button" id="btn-drawer-portal-sub-shared_notes" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'shared_notes')" class="py-2 px-2 rounded-lg text-center transition flex items-center justify-center gap-1.5 text-xs font-bold ${activePortalSubTab === 'shared_notes' ? 'bg-slate-800 text-white shadow-sm border border-slate-700' : 'text-slate-400 hover:text-slate-200'}">
-                  <i data-lucide="message-square-text" class="w-3.5 h-3.5 text-indigo-400 shrink-0"></i>
+                <button type="button" id="btn-drawer-portal-sub-shared_notes" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'shared_notes')" class="py-2.5 sm:py-3 px-3 rounded-xl text-center transition flex items-center justify-center gap-2 text-xs sm:text-sm font-bold ${activePortalSubTab === 'shared_notes' ? 'bg-indigo-600/25 text-white border border-indigo-400/45 shadow-sm' : 'text-slate-300 hover:text-white hover:bg-slate-800/70 border border-transparent'}">
+                  <i data-lucide="message-square-text" class="w-4 h-4 text-indigo-400 shrink-0"></i>
                   <span class="sm:hidden">${isHe ? 'משותף' : 'Shared'}</span>
                   <span class="hidden sm:inline">${isHe ? 'הערות לתלמיד' : 'Shared Notes with Student'}</span>
                 </button>
                 ${isIndependentStudent ? `
-                  <button type="button" id="btn-drawer-portal-sub-billing" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'billing')" class="py-2 px-2 rounded-lg text-center transition flex items-center justify-center gap-1.5 text-xs font-bold ${activePortalSubTab === 'billing' ? 'bg-slate-800 text-white shadow-sm border border-slate-700' : 'text-slate-400 hover:text-slate-200'}">
-                    <i data-lucide="wallet" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+                  <button type="button" id="btn-drawer-portal-sub-billing" onclick="switchStudentDrawerPortalSubTab('${student.id}', 'billing')" class="py-2.5 sm:py-3 px-3 rounded-xl text-center transition flex items-center justify-center gap-2 text-xs sm:text-sm font-bold ${activePortalSubTab === 'billing' ? 'bg-indigo-600/25 text-white border border-indigo-400/45 shadow-sm' : 'text-slate-300 hover:text-white hover:bg-slate-800/70 border border-transparent'}">
+                    <i data-lucide="wallet" class="w-4 h-4 text-emerald-400 shrink-0"></i>
                     <span>${isHe ? 'תשלומים' : 'Billing'}</span>
                   </button>
                 ` : ''}
