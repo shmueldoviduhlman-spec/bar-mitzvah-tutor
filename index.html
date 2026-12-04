@@ -1166,18 +1166,6 @@
   <div id="lock-screen" class="fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-slate-950 px-4 py-6 sm:py-10 transition-all duration-300">
     <div class="max-w-[420px] w-full my-auto bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-7 shadow-xl relative space-y-4">
 
-      <!-- Overview & Language Controls in Auth Screen -->
-      <div id="lock-screen-top-bar" class="flex items-center justify-between gap-2">
-        <button type="button" id="btn-lock-view-landing" onclick="showMarketingLanding()" class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold transition active:scale-95">
-          <i data-lucide="arrow-left" class="w-3.5 h-3.5 text-brand-400 rtl:rotate-180"></i>
-          <span id="lbl-lock-overview">Overview</span>
-        </button>
-        <button type="button" onclick="toggleLanguage()" class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold transition active:scale-95">
-          <i data-lucide="languages" class="w-3.5 h-3.5 text-brand-400"></i>
-          <span id="auth-lang-indicator">עברית</span>
-        </button>
-      </div>
-
       <!-- Brand Logo / Badge -->
       <div class="pt-1 text-center space-y-2">
         <div class="w-11 h-11 mx-auto rounded-2xl bg-gradient-to-tr from-brand-600 to-amber-500 text-white flex items-center justify-center shadow-md badge-glow">
@@ -1189,138 +1177,92 @@
         </div>
       </div>
 
-      <!-- Primary Role Switcher: Teacher vs Parent vs Adult Student vs Child Student -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 bg-slate-950 p-1 rounded-xl border border-slate-800 gap-1" id="auth-role-switcher">
-        <button
-          type="button"
-          id="tab-lock-role-teacher"
-          onclick="handleAuthRoleSwitch('teacher')"
-          class="py-2 px-1.5 text-[11px] sm:text-xs font-bold rounded-lg transition bg-brand-600 text-white shadow flex items-center justify-center gap-1"
-        >
-          <i data-lucide="graduation-cap" class="w-3.5 h-3.5 shrink-0"></i>
-          <span data-i18n-en="Teacher" data-i18n-he="מורה">Teacher</span>
-        </button>
-        <button
-          type="button"
-          id="tab-lock-role-parent"
-          onclick="handleAuthRoleSwitch('parent')"
-          class="py-2 px-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1"
-        >
-          <i data-lucide="users" class="w-3.5 h-3.5 shrink-0"></i>
-          <span data-i18n-en="Parent" data-i18n-he="הורה">Parent</span>
-        </button>
-        <button
-          type="button"
-          id="tab-lock-role-adult"
-          onclick="handleAuthRoleSwitch('adult_student')"
-          class="py-2 px-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1"
-        >
-          <i data-lucide="book-user" class="w-3.5 h-3.5 shrink-0"></i>
-          <span data-i18n-en="Adult Student" data-i18n-he="תלמיד בוגר">Adult Student</span>
-        </button>
-        <button
-          type="button"
-          id="tab-lock-role-student"
-          onclick="handleAuthRoleSwitch('student')"
-          class="py-2 px-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1"
-        >
-          <i data-lucide="user-check" class="w-3.5 h-3.5 shrink-0"></i>
-          <span data-i18n-en="Student" data-i18n-he="תלמיד">Student</span>
-        </button>
-      </div>
-
-      <!-- Parent / Adult Activation Contextual Notice (Shown when Parent or Adult Student selected) -->
-      <div id="auth-parent-adult-hint" class="hidden p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] sm:text-xs text-emerald-200 leading-relaxed">
-        <span id="auth-parent-adult-hint-text">Sign in or create your Parent account via Clerk to track lessons, approve payments, and unlock your child's Student Portal.</span>
-      </div>
-
-      <!-- Connect Code Input for Parent (PAR-XXXXXX) or Adult Student (ADU-XXXXXX) -->
-      <div id="auth-family-connect-code-panel" class="hidden p-3 rounded-2xl bg-slate-950/75 border border-sky-500/30 space-y-1.5 text-left rtl:text-right">
-        <label id="lbl-auth-family-connect-code" for="auth-family-connect-code" class="block text-xs font-bold text-sky-200">Connect Code from Tutor (Optional if Invited)</label>
-        <input
-          type="text"
-          id="auth-family-connect-code"
-          maxlength="14"
-          autocomplete="off"
-          autocapitalize="characters"
-          spellcheck="false"
-          oninput="savePendingConnectCodeInput(this.value)"
-          placeholder="PAR-XXXXXX"
-          class="w-full bg-slate-900 border border-slate-700 rounded-xl py-2 px-3 text-sm text-sky-300 font-mono uppercase tracking-wider placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
-        >
-        <p id="lbl-auth-family-connect-desc" class="text-[11px] text-slate-400">Enter the code your tutor sent you before signing in so your account links automatically.</p>
-      </div>
-
       <!-- ============================================== -->
-      <!-- TEACHER AUTH CONTAINER                         -->
+      <!-- AUTH CONTAINER (LOG IN & SIGN UP)              -->
       <!-- ============================================== -->
       <div id="auth-teacher-container" class="space-y-3">
 
-      <!-- Clean Underline Auth Tabs: Log In vs Sign Up -->
-      <div class="flex items-center border-b border-slate-800/70 gap-1">
-        <button
-          type="button"
-          id="tab-auth-signin"
-          onclick="handleAuthTabSwitch('signin')"
-          class="flex-1 py-2 text-xs font-bold border-b-2 border-brand-500 text-brand-400 transition"
-        >
-          <span data-i18n-en="Log In" data-i18n-he="התחברות" id="lbl-auth-tab-signin">Log In</span>
-        </button>
-        <button
-          type="button"
-          id="tab-auth-signup"
-          onclick="handleAuthTabSwitch('signup')"
-          class="flex-1 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition"
-        >
-          <span data-i18n-en="Sign Up" data-i18n-he="הרשמה" id="lbl-auth-tab-signup">Sign Up</span>
-        </button>
-      </div>
+        <h3 id="auth-mode-heading" class="text-base font-bold text-white text-center" data-i18n-en="Log In" data-i18n-he="התחברות">Log In</h3>
 
-      <!-- Seamless Borderless Clerk Sign-In / Sign-Up Mount Point -->
-      <div id="clerk-auth-mount" class="w-full min-h-[210px] flex items-center justify-center">
-        <div id="clerk-auth-loading" class="text-xs text-slate-400 flex items-center gap-2 py-8">
-          <i data-lucide="loader-2" class="w-4 h-4 animate-spin text-brand-400"></i>
-          <span data-i18n-en="Loading secure Clerk authentication..." data-i18n-he="טוען התחברות מאובטחת...">Loading secure Clerk authentication...</span>
+        <!-- Sign-Up Role Selector (Visible ONLY in Sign Up mode) -->
+        <div id="auth-signup-role-wrap" class="hidden space-y-1.5 text-left rtl:text-right">
+          <label for="auth-signup-role-select" id="lbl-auth-signup-role" class="block text-xs font-semibold text-slate-300" data-i18n-en="Sign up as" data-i18n-he="הרשמה בתור">Sign up as</label>
+          <select
+            id="auth-signup-role-select"
+            onchange="handleAuthRoleSwitch(this.value)"
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl py-2.5 px-3 text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+          >
+            <option value="teacher" data-i18n-en="Teacher" data-i18n-he="מורה">Teacher</option>
+            <option value="parent" data-i18n-en="Parent" data-i18n-he="הורה">Parent</option>
+            <option value="adult_student" data-i18n-en="Adult Student" data-i18n-he="תלמיד בוגר">Adult Student</option>
+          </select>
         </div>
-      </div>
 
-      <!-- Collapsible Optional School / Team Join Code -->
-      <div id="auth-school-code-disclosure" class="pt-0.5 text-center">
-        <button
-          type="button"
-          id="btn-toggle-auth-school-code"
-          onclick="toggleAuthSchoolCodePanel()"
-          class="inline-flex items-center gap-1 text-xs font-semibold text-brand-400 hover:underline transition"
-        >
-          <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
-          <span data-i18n-en="Have a school invite code?" data-i18n-he="יש לך קוד הזמנה למוסד או צוות?" id="lbl-toggle-auth-school-code">Have a school invite code?</span>
-        </button>
-        <div id="auth-school-code-panel" class="hidden mt-2.5 p-3 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-1.5 text-left rtl:text-right">
-          <label class="block text-xs font-semibold text-slate-300" data-i18n-en="School Join Code (Optional)" data-i18n-he="קוד הצטרפות לצוות (אופציונלי)" id="lbl-signup-school-code">School Join Code (Optional)</label>
+        <!-- Connect Code Input for Parent (PAR-XXXXXX) or Adult Student (ADU-XXXXXX) (Visible ONLY in Sign Up mode for Parent/Adult) -->
+        <div id="auth-family-connect-code-panel" class="hidden p-3 rounded-2xl bg-slate-950/75 border border-sky-500/30 space-y-1.5 text-left rtl:text-right">
+          <label id="lbl-auth-family-connect-code" for="auth-family-connect-code" class="block text-xs font-bold text-sky-200">Connect Code (Optional if Invited)</label>
           <input
             type="text"
-            name="school_code"
-            id="signup-school-code"
-            oninput="localStorage.setItem('tutor_pending_join_code', (this.value || '').trim().toUpperCase())"
-            placeholder="Only if invited to an existing team"
-            data-i18n-placeholder-en="Only if invited to an existing team"
-            data-i18n-placeholder-he="רק אם הוזמנת להצטרף לצוות קיים"
-            class="w-full bg-slate-900 border border-slate-700 rounded-xl py-2 px-3.5 text-sm text-white font-mono placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 uppercase"
+            id="auth-family-connect-code"
+            maxlength="14"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            oninput="savePendingConnectCodeInput(this.value)"
+            placeholder="PAR-XXXXXX"
+            class="w-full bg-slate-900 border border-slate-700 rounded-xl py-2 px-3 text-sm text-sky-300 font-mono uppercase tracking-wider placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
           >
-          <p class="text-[11px] text-slate-400" data-i18n-en="Leave blank for an independent workspace, or enter a team code before signing in." data-i18n-he="השאר ריק לפתיחת סטודיו עצמאי, או הזן קוד צוות לפני ההתחברות." id="lbl-signup-school-code-desc">
-            Leave blank for an independent workspace, or enter a team code before signing in.
-          </p>
+          <p id="lbl-auth-family-connect-desc" class="text-[11px] text-slate-400">Enter the code your tutor sent you before signing up so your account links automatically.</p>
         </div>
-      </div>
 
-      <div id="signin-error" class="hidden text-xs text-rose-400 font-medium flex items-center gap-1.5 p-2.5 rounded-xl bg-rose-950/30 border border-rose-900/40">
-        <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
-        <span data-i18n-en="Authentication error. Please try again." data-i18n-he="שגיאת התחברות. אנא נסה שוב." id="signin-error-text">Authentication error. Please try again.</span>
-      </div>
+        <!-- Seamless Borderless Clerk Sign-In / Sign-Up Mount Point -->
+        <div id="clerk-auth-mount" class="w-full min-h-[210px] flex items-center justify-center">
+          <div id="clerk-auth-loading" class="text-xs text-slate-400 flex items-center gap-2 py-8">
+            <i data-lucide="loader-2" class="w-4 h-4 animate-spin text-brand-400"></i>
+            <span data-i18n-en="Loading secure authentication..." data-i18n-he="טוען התחברות מאובטחת...">Loading secure authentication...</span>
+          </div>
+        </div>
 
-      <p dir="auto" class="text-[11px] text-slate-400 text-center" data-i18n-en="35-day full access • Free when 5+ active paying students ($1/student share)" data-i18n-he="35 ימי גישה מלאה • חינם החל מ־5 תלמידים משלמים ($1 שיתוף לתלמיד)" id="lbl-signup-subtext">
-        35-day full access • Free when 5+ active paying students ($1/student share)
-      </p>
+        <div id="signin-error" class="hidden text-xs text-rose-400 font-medium flex items-center gap-1.5 p-2.5 rounded-xl bg-rose-950/30 border border-rose-900/40">
+          <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+          <span data-i18n-en="Authentication error. Please try again." data-i18n-he="שגיאת התחברות. אנא נסה שוב." id="signin-error-text">Authentication error. Please try again.</span>
+        </div>
+
+        <!-- Initial Log In Secondary Actions: Sign Up & Student -->
+        <div id="auth-signin-actions" class="space-y-2.5 pt-2 border-t border-slate-800/70">
+          <button
+            type="button"
+            id="btn-auth-open-signup"
+            onclick="handleAuthTabSwitch('signup')"
+            class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-sm font-semibold border border-slate-700 transition active:scale-95 flex items-center justify-center gap-2"
+          >
+            <i data-lucide="user-plus" class="w-4 h-4 text-brand-400"></i>
+            <span id="lbl-auth-tab-signup" data-i18n-en="Sign Up" data-i18n-he="הרשמה">Sign Up</span>
+          </button>
+          <button
+            type="button"
+            id="tab-lock-role-student"
+            onclick="handleAuthRoleSwitch('student')"
+            class="w-full py-2.5 px-4 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 text-sm font-semibold border border-indigo-500/30 transition active:scale-95 flex items-center justify-center gap-2"
+          >
+            <i data-lucide="user-check" class="w-4 h-4 shrink-0"></i>
+            <span data-i18n-en="Student" data-i18n-he="תלמיד">Student</span>
+          </button>
+        </div>
+
+        <!-- Back to Log In (Visible ONLY in Sign Up mode) -->
+        <div id="auth-signup-back-wrap" class="hidden pt-2 border-t border-slate-800/70 text-center">
+          <button
+            type="button"
+            id="btn-auth-back-signin"
+            onclick="handleAuthTabSwitch('signin')"
+            class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300 hover:text-white transition"
+          >
+            <i data-lucide="arrow-left" class="w-3.5 h-3.5 rtl:rotate-180"></i>
+            <span id="lbl-auth-tab-signin" data-i18n-en="Back to Log In" data-i18n-he="חזרה להתחברות">Back to Log In</span>
+          </button>
+        </div>
+
       </div> <!-- End #auth-teacher-container -->
 
       <!-- ============================================== -->
@@ -1379,11 +1321,20 @@
             <span data-i18n-en="Open My Student Profile" data-i18n-he="פתח את אזור התלמיד שלי">Open My Student Profile</span>
           </button>
         </form>
+
+        <div id="student-back-signin-wrap" class="pt-1 text-center">
+          <button
+            type="button"
+            id="btn-student-back-signin"
+            onclick="handleAuthTabSwitch('signin')"
+            class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white transition"
+          >
+            <i data-lucide="arrow-left" class="w-3.5 h-3.5 rtl:rotate-180"></i>
+            <span data-i18n-en="Back to Log In" data-i18n-he="חזרה להתחברות">Back to Log In</span>
+          </button>
+        </div>
       </div>
 
-      <div data-i18n-en="Protected by Clerk • Synced with Cloudflare" data-i18n-he="מוגן ע״י Clerk • מסונכרן ב־Cloudflare" id="auth-footer-text" class="pt-2.5 text-[11px] text-slate-400 text-center border-t border-slate-800/70">
-        Protected by Clerk • Synced with Cloudflare
-      </div>
     </div>
   </div>
 
@@ -9997,80 +9948,42 @@
     }
     if (typeof window !== 'undefined') window.savePendingConnectCodeInput = savePendingConnectCodeInput;
 
-    function handleAuthRoleSwitch(role) {
-      const btnTeacher = document.getElementById('tab-lock-role-teacher');
-      const btnParent = document.getElementById('tab-lock-role-parent');
-      const btnAdult = document.getElementById('tab-lock-role-adult');
-      const btnStudent = document.getElementById('tab-lock-role-student');
-      const boxTeacher = document.getElementById('auth-teacher-container');
-      const boxStudent = document.getElementById('auth-student-container');
-      const parentHint = document.getElementById('auth-parent-adult-hint');
-      const parentHintText = document.getElementById('auth-parent-adult-hint-text');
+    function isDedicatedStudentRoute() {
+      try {
+        if (typeof window === 'undefined' || !window.location) return false;
+        return /^\/student\/?$/i.test(String(window.location.pathname || ''));
+      } catch (_) {
+        return false;
+      }
+    }
+    if (typeof window !== 'undefined') window.isDedicatedStudentRoute = isDedicatedStudentRoute;
+
+    function setAuthElemHidden(elOrId, hidden) {
+      const el = typeof elOrId === 'string' ? document.getElementById(elOrId) : elOrId;
+      if (!el || !el.classList) return;
+      if (hidden) el.classList.add('hidden');
+      else el.classList.remove('hidden');
+    }
+
+    function syncFamilyConnectCodeUi(role, showPanel) {
       const connectPanel = document.getElementById('auth-family-connect-code-panel');
       const connectLbl = document.getElementById('lbl-auth-family-connect-code');
       const connectInp = document.getElementById('auth-family-connect-code');
       const connectDesc = document.getElementById('lbl-auth-family-connect-desc');
-      const schoolDisclosure = document.getElementById('auth-school-code-disclosure');
-      const signupSub = document.getElementById('lbl-signup-subtext');
-      const isStudent = role === 'student';
       const isAdultRole = role === 'adult_student';
       const isParentRole = role === 'parent';
-      const isFamilyClerk = isParentRole || isAdultRole;
-
-      const clerkAccType = isAdultRole ? 'adult_student' : (isParentRole ? 'parent' : 'tutor');
-      APP_STATE.pendingClerkAccountType = clerkAccType;
-      if (typeof sessionStorage !== 'undefined') {
-        try {
-          if (!isStudent) sessionStorage.setItem('tp_pending_account_type', clerkAccType);
-        } catch (_) {}
-      }
-
-      if (btnTeacher) {
-        btnTeacher.className = (!isStudent && !isFamilyClerk)
-          ? 'py-2 px-1.5 text-[11px] sm:text-xs font-bold rounded-lg transition bg-brand-600 text-white shadow flex items-center justify-center gap-1'
-          : 'py-2 px-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1';
-      }
-      if (btnParent) {
-        btnParent.className = isParentRole
-          ? 'py-2 px-1.5 text-[11px] sm:text-xs font-bold rounded-lg transition bg-emerald-600 text-white shadow flex items-center justify-center gap-1'
-          : 'py-2 px-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1';
-      }
-      if (btnAdult) {
-        btnAdult.className = isAdultRole
-          ? 'py-2 px-1.5 text-[11px] sm:text-xs font-bold rounded-lg transition bg-teal-600 text-white shadow flex items-center justify-center gap-1'
-          : 'py-2 px-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1';
-      }
-      if (btnStudent) {
-        btnStudent.className = isStudent
-          ? 'py-2 px-1.5 text-[11px] sm:text-xs font-bold rounded-lg transition bg-indigo-600 text-white shadow flex items-center justify-center gap-1'
-          : 'py-2 px-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition text-slate-400 hover:text-slate-200 flex items-center justify-center gap-1';
-      }
-      if (boxTeacher) boxTeacher.classList.toggle('hidden', isStudent);
-      if (boxStudent) boxStudent.classList.toggle('hidden', !isStudent);
-      if (parentHint) parentHint.classList.toggle('hidden', !isFamilyClerk);
-      if (connectPanel) connectPanel.classList.toggle('hidden', !isFamilyClerk);
-      if (schoolDisclosure) schoolDisclosure.classList.toggle('hidden', isFamilyClerk);
-
+      const isFamilyClerk = isAdultRole || isParentRole;
       const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && (APP_STATE.lang === 'he' || APP_STATE.language === 'he');
-      if (parentHintText && isFamilyClerk) {
-        if (isAdultRole) {
-          parentHintText.textContent = isHe
-            ? 'התחבר או צור חשבון תלמיד בוגר עם קוד החיבור (ADU-XXXXXX) לפתיחת הפרופיל האחוד (למידה + תשלומים ב־0% עמלה, $5 לחודש לאחר 7 ימי ניסיון).'
-            : 'Sign in or create your Adult Student account with your Connect Code (ADU-XXXXXX) to unlock your unified Learning & Billing portal ($5/mo after 7-day trial, 0% tutor fee).';
-        } else {
-          parentHintText.textContent = isHe
-            ? 'התחבר או צור חשבון הורה עם קוד החיבור (PAR-XXXXXX) למעקב התקדמות, תשלומים ב־0% עמלה ופתיחת קוד התלמיד לילד ($5 לחודש לאחר 7 ימי ניסיון).'
-            : "Sign in or create your Parent account with your Connect Code (PAR-XXXXXX) to view lesson recaps, pay balances (0% fee), and unlock your child's 6-character Student Access Code.";
-        }
-      }
+
+      setAuthElemHidden(connectPanel, !(isFamilyClerk && showPanel));
       if (connectLbl && connectInp && connectDesc && isFamilyClerk) {
         connectLbl.textContent = isAdultRole
           ? (isHe ? 'קוד חיבור לתלמיד בוגר (מהמורה)' : 'Adult Student Connect Code (from Tutor)')
           : (isHe ? 'קוד חיבור להורה (מהמורה)' : 'Parent Connect Code (from Tutor)');
         connectInp.placeholder = isAdultRole ? 'ADU-XXXXXX' : 'PAR-XXXXXX';
         connectDesc.textContent = isAdultRole
-          ? (isHe ? 'הזן את קוד ה־ADU שקיבלת מהמורה כדי להתחבר אוטומטית עם ההרשמה.' : 'Enter the ADU code from your tutor before signing in so your unified profile links automatically.')
-          : (isHe ? 'הזן את קוד ה־PAR שקיבלת מהמורה כדי לחבר את הילד מיד עם ההרשמה.' : 'Enter the PAR code from your tutor before signing in so your child links automatically.');
+          ? (isHe ? 'הזן את קוד ה־ADU שקיבלת מהמורה כדי להתחבר אוטומטית עם ההרשמה.' : 'Enter the ADU code from your tutor before signing up so your profile links automatically.')
+          : (isHe ? 'הזן את קוד ה־PAR שקיבלת מהמורה כדי לחבר את הילד מיד עם ההרשמה.' : 'Enter the PAR code from your tutor before signing up so your child links automatically.');
         if (typeof sessionStorage !== 'undefined' && !connectInp.value) {
           try {
             const savedCode = sessionStorage.getItem('tp_pending_connect_code') || '';
@@ -10078,20 +9991,46 @@
           } catch (_) {}
         }
       }
+    }
 
-      if (signupSub) {
-        signupSub.textContent = getLocalizedAuthSignupSubtext(isFamilyClerk, isHe);
+    function handleAuthRoleSwitch(role) {
+      const boxTeacher = document.getElementById('auth-teacher-container');
+      const boxStudent = document.getElementById('auth-student-container');
+      const roleSelect = document.getElementById('auth-signup-role-select');
+      const backBtnWrap = document.getElementById('student-back-signin-wrap');
+      const isStudent = role === 'student';
+      const normalizedRole = isStudent
+        ? 'student'
+        : (role === 'adult_student' ? 'adult_student' : (role === 'parent' ? 'parent' : 'teacher'));
+      const isAdultRole = normalizedRole === 'adult_student';
+      const isParentRole = normalizedRole === 'parent';
+      const isFamilyClerk = isParentRole || isAdultRole;
+
+      const clerkAccType = isAdultRole ? 'adult_student' : (isParentRole ? 'parent' : 'tutor');
+      if (!isStudent) {
+        APP_STATE.pendingClerkAccountType = clerkAccType;
+        if (typeof sessionStorage !== 'undefined') {
+          try { sessionStorage.setItem('tp_pending_account_type', clerkAccType); } catch (_) {}
+        }
+        if (roleSelect && roleSelect.value !== normalizedRole) {
+          roleSelect.value = normalizedRole;
+        }
       }
 
       if (isStudent) {
+        setAuthElemHidden(boxTeacher, true);
+        setAuthElemHidden(boxStudent, false);
+        setAuthElemHidden(backBtnWrap, isDedicatedStudentRoute());
         if (typeof applyStudentQueryParamsPrefill === 'function') applyStudentQueryParamsPrefill();
         const nameInp = document.getElementById('student-login-name');
         const codeInp = document.getElementById('student-login-code');
         if (nameInp && !nameInp.value) setTimeout(() => nameInp.focus(), 80);
         else if (codeInp && !codeInp.value) setTimeout(() => codeInp.focus(), 80);
       } else {
-        const hasPendingAct = (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('tp_pending_activate_token') || sessionStorage.getItem('tp_pending_connect_code')));
-        handleAuthTabSwitch((isFamilyClerk && hasPendingAct) ? 'signup' : 'signin');
+        setAuthElemHidden(boxStudent, true);
+        setAuthElemHidden(boxTeacher, false);
+        const targetTab = isFamilyClerk ? 'signup' : (currentAuthTab === 'signup' ? 'signup' : 'signin');
+        handleAuthTabSwitch(targetTab, normalizedRole);
       }
       if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
     }
@@ -11499,6 +11438,8 @@
           rootBox: 'w-full',
           cardBox: 'w-full shadow-none border-0 bg-transparent',
           card: 'w-full shadow-none border-0 bg-transparent px-0 py-1',
+          headerTitle: 'hidden',
+          headerSubtitle: 'hidden',
           footer: 'bg-transparent border-0 shadow-none',
           footerAction: 'hidden',
           formButtonPrimary: 'rounded-xl py-2.5 text-sm font-semibold shadow-sm',
@@ -11555,7 +11496,7 @@
         const appearance = getClerkMountAppearance();
         const roleRedirectSuffix = (typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.pendingClerkAccountType === 'parent')
           ? '/?role=parent'
-          : '/';
+          : ((typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.pendingClerkAccountType === 'adult_student') ? '/?role=adult_student' : '/');
         const fallbackRedirectUrl = ((typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '') + roleRedirectSuffix;
         if (targetMode === 'signup' && typeof window.Clerk.mountSignUp === 'function') {
           window.Clerk.mountSignUp(host, { appearance, routing: 'hash', fallbackRedirectUrl });
@@ -11679,39 +11620,64 @@
         const urlSearch = typeof window !== 'undefined' && window.location ? String(window.location.search || '') : '';
         const urlWantsAdult = /role=adult_student/i.test(urlSearch);
         const urlWantsParent = !urlWantsAdult && /role=parent/i.test(urlSearch);
-        let savedAccType = (APP_STATE && APP_STATE.pendingClerkAccountType) || '';
-        if (!savedAccType && typeof sessionStorage !== 'undefined') {
-          try { savedAccType = sessionStorage.getItem('tp_pending_account_type') || ''; } catch (_) {}
+        const hasPendingActToken = (typeof sessionStorage !== 'undefined' && Boolean(sessionStorage.getItem('tp_pending_activate_token')));
+        if (!studentAlreadyActive && (urlWantsAdult || urlWantsParent || hasPendingActToken)) {
+          let savedAccType = (APP_STATE && APP_STATE.pendingClerkAccountType) || '';
+          if (!savedAccType && typeof sessionStorage !== 'undefined') {
+            try { savedAccType = sessionStorage.getItem('tp_pending_account_type') || ''; } catch (_) {}
+          }
+          const targetFamilyRole = urlWantsAdult || savedAccType === 'adult_student' ? 'adult_student' : 'parent';
+          if (typeof handleAuthRoleSwitch === 'function') handleAuthRoleSwitch(targetFamilyRole);
+        } else if (!studentAlreadyActive) {
+          handleAuthTabSwitch(currentAuthTab);
         }
-        const initialRole = urlWantsAdult || savedAccType === 'adult_student'
-          ? 'adult_student'
-          : (urlWantsParent || savedAccType === 'parent' ? 'parent' : 'teacher');
-        if (!studentAlreadyActive && typeof handleAuthRoleSwitch === 'function') {
-          handleAuthRoleSwitch(initialRole);
-        }
-        const savedJoinCode = (typeof localStorage !== 'undefined' ? (localStorage.getItem('tutor_pending_join_code') || '') : '').trim().toUpperCase();
-        if (savedJoinCode) {
-          const codeInput = document.getElementById('signup-school-code');
-          if (codeInput) codeInput.value = savedJoinCode;
-          toggleAuthSchoolCodePanel(true);
-        }
-        mountClerkAuthWidget(currentAuthTab);
       }
       return false;
     }
 
-    function handleAuthTabSwitch(tab) {
+    function handleAuthTabSwitch(tab, overrideSignupRole) {
       currentAuthTab = tab === 'signup' ? 'signup' : 'signin';
-      const tabSignIn = document.getElementById('tab-auth-signin');
-      const tabSignUp = document.getElementById('tab-auth-signup');
+      const isSignUp = currentAuthTab === 'signup';
+      const boxTeacher = document.getElementById('auth-teacher-container');
+      const boxStudent = document.getElementById('auth-student-container');
+      const modeHeading = document.getElementById('auth-mode-heading');
+      const signupRoleWrap = document.getElementById('auth-signup-role-wrap');
+      const signupRoleSelect = document.getElementById('auth-signup-role-select');
+      const signinActions = document.getElementById('auth-signin-actions');
+      const signupBackWrap = document.getElementById('auth-signup-back-wrap');
 
-      if (currentAuthTab === 'signin') {
-        if (tabSignIn) tabSignIn.className = "flex-1 py-2 text-xs font-bold border-b-2 border-brand-500 text-brand-400 transition";
-        if (tabSignUp) tabSignUp.className = "flex-1 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition";
-      } else {
-        if (tabSignUp) tabSignUp.className = "flex-1 py-2 text-xs font-bold border-b-2 border-brand-500 text-brand-400 transition";
-        if (tabSignIn) tabSignIn.className = "flex-1 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition";
+      setAuthElemHidden(boxTeacher, false);
+      setAuthElemHidden(boxStudent, true);
+      setAuthElemHidden(signupRoleWrap, !isSignUp);
+      setAuthElemHidden(signinActions, isSignUp);
+      setAuthElemHidden(signupBackWrap, !isSignUp);
+
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && (APP_STATE.lang === 'he' || APP_STATE.language === 'he');
+      if (modeHeading) {
+        modeHeading.textContent = isSignUp ? (isHe ? 'הרשמה' : 'Sign Up') : (isHe ? 'התחברות' : 'Log In');
       }
+
+      if (isSignUp) {
+        let activeRole = overrideSignupRole || (signupRoleSelect && signupRoleSelect.value) || '';
+        if (!activeRole) {
+          const pending = (APP_STATE && APP_STATE.pendingClerkAccountType) || '';
+          activeRole = pending === 'adult_student' ? 'adult_student' : (pending === 'parent' ? 'parent' : 'teacher');
+        }
+        if (signupRoleSelect && signupRoleSelect.value !== activeRole) {
+          signupRoleSelect.value = activeRole;
+        }
+        const clerkAccType = activeRole === 'adult_student' ? 'adult_student' : (activeRole === 'parent' ? 'parent' : 'tutor');
+        APP_STATE.pendingClerkAccountType = clerkAccType;
+        if (typeof sessionStorage !== 'undefined') {
+          try { sessionStorage.setItem('tp_pending_account_type', clerkAccType); } catch (_) {}
+        }
+        if (typeof syncFamilyConnectCodeUi === 'function') {
+          syncFamilyConnectCodeUi(activeRole, true);
+        }
+      } else if (typeof syncFamilyConnectCodeUi === 'function') {
+        syncFamilyConnectCodeUi('teacher', false);
+      }
+
       mountClerkAuthWidget(currentAuthTab);
       if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
     }
@@ -13291,7 +13257,10 @@
       const lockScreen = document.getElementById('lock-screen');
       const searchStr = typeof window !== 'undefined' ? (window.location.search || '') : '';
       const hashStr = typeof window !== 'undefined' ? (window.location.hash || '') : '';
-      const isStudentLink = searchStr.includes('student=1') || searchStr.includes('student_code=') || hashStr.includes('student-login');
+      const isStudentLink = (typeof isDedicatedStudentRoute === 'function' && isDedicatedStudentRoute())
+        || searchStr.includes('student=1')
+        || searchStr.includes('student_code=')
+        || hashStr.includes('student-login');
       const activateMatch = searchStr.match(/[?&]activate=([^&#]+)/i);
       const payMatch = searchStr.match(/[?&]pay=([^&#]+)/i);
 
@@ -13376,8 +13345,6 @@
         lockScreen.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
         if (isStudentLink && typeof handleAuthRoleSwitch === 'function') {
           handleAuthRoleSwitch('student');
-        } else if (typeof handleAuthRoleSwitch === 'function') {
-          handleAuthRoleSwitch('teacher');
         } else {
           handleAuthTabSwitch('signin');
         }
@@ -13898,102 +13865,30 @@
       const authSubtitle = document.getElementById('auth-subtitle');
       if (authSubtitle) authSubtitle.textContent = t.authSubtitle;
 
+      const authModeHeading = document.getElementById('auth-mode-heading');
+      if (authModeHeading) {
+        authModeHeading.textContent = currentAuthTab === 'signup'
+          ? (isHe ? "הרשמה" : "Sign Up")
+          : (isHe ? "התחברות" : "Log In");
+      }
+
+      const lblAuthSignupRole = document.getElementById('lbl-auth-signup-role');
+      if (lblAuthSignupRole) lblAuthSignupRole.textContent = isHe ? "הרשמה בתור" : "Sign up as";
+
+      const authSignupRoleSelect = document.getElementById('auth-signup-role-select');
+      if (authSignupRoleSelect && authSignupRoleSelect.options) {
+        Array.from(authSignupRoleSelect.options).forEach(opt => {
+          if (opt.value === 'teacher') opt.textContent = isHe ? "מורה" : "Teacher";
+          else if (opt.value === 'parent') opt.textContent = isHe ? "הורה" : "Parent";
+          else if (opt.value === 'adult_student') opt.textContent = isHe ? "תלמיד בוגר" : "Adult Student";
+        });
+      }
+
       const lblAuthTabSignin = document.getElementById('lbl-auth-tab-signin');
-      if (lblAuthTabSignin) lblAuthTabSignin.textContent = isHe ? "התחברות" : "Log In";
+      if (lblAuthTabSignin) lblAuthTabSignin.textContent = isHe ? "חזרה להתחברות" : "Back to Log In";
 
       const lblAuthTabSignup = document.getElementById('lbl-auth-tab-signup');
       if (lblAuthTabSignup) lblAuthTabSignup.textContent = isHe ? "הרשמה" : "Sign Up";
-
-      const btnGoogleLoginText = document.getElementById('btn-google-login-text');
-      if (btnGoogleLoginText) btnGoogleLoginText.textContent = isHe ? "המשך עם חשבון Google" : "Continue with Google";
-
-      const lblAuthDivider = document.getElementById('lbl-auth-divider');
-      if (lblAuthDivider) lblAuthDivider.textContent = isHe ? "או באמצעות אימייל וסיסמה" : "or with email & password";
-
-      // Tab 1: Log In
-      const lblSigninEmail = document.getElementById('lbl-signin-email');
-      if (lblSigninEmail) lblSigninEmail.textContent = isHe ? "כתובת אימייל" : "Email Address";
-
-      const signinEmail = document.getElementById('signin-email');
-      if (signinEmail) signinEmail.placeholder = "name@example.com";
-
-      const lblSigninPassword = document.getElementById('lbl-signin-password');
-      if (lblSigninPassword) lblSigninPassword.textContent = isHe ? "סיסמה" : "Password";
-
-      const signinPassword = document.getElementById('signin-password');
-      if (signinPassword) signinPassword.placeholder = "••••••••";
-
-      const lblSigninRemember = document.getElementById('lbl-signin-remember');
-      if (lblSigninRemember) lblSigninRemember.textContent = isHe ? "זכור אותי ל-30 יום" : "Remember me for 30 days";
-
-      const btnSigninText = document.getElementById('btn-signin-text');
-      if (btnSigninText) btnSigninText.textContent = isHe ? "התחבר למערכת" : "Log In to TutorPilot";
-
-      // Tab 2: Sign Up
-      const lblSignupName = document.getElementById('lbl-signup-name');
-      if (lblSignupName) lblSignupName.textContent = isHe ? "שם מלא *" : "Full Name *";
-
-      const signupName = document.getElementById('signup-name');
-      if (signupName) signupName.placeholder = isHe ? "לדוגמה: דוד כהן" : "e.g. David Cohen";
-
-      const lblSignupOrg = document.getElementById('lbl-signup-org');
-      if (lblSignupOrg) lblSignupOrg.textContent = isHe ? "קהילה / מוסד (אופציונלי)" : "Synagogue / School (Optional)";
-
-      const signupOrg = document.getElementById('signup-org');
-      if (signupOrg) signupOrg.placeholder = isHe ? "לדוגמה: קהילת בית ישראל" : "e.g. Congregation Beth Tefillah";
-
-      const lblSignupEmail = document.getElementById('lbl-signup-email');
-      if (lblSignupEmail) lblSignupEmail.textContent = isHe ? "כתובת אימייל *" : "Email Address *";
-
-      const signupEmail = document.getElementById('signup-email');
-      if (signupEmail) signupEmail.placeholder = "name@example.com";
-
-      const lblSignupPassword = document.getElementById('lbl-signup-password');
-      if (lblSignupPassword) lblSignupPassword.textContent = isHe ? "יצירת סיסמה *" : "Create Password *";
-
-      const signupPassword = document.getElementById('signup-password');
-      if (signupPassword) signupPassword.placeholder = isHe ? "לפחות 6 תווים" : "Min. 6 characters";
-
-      const lblToggleAuthSchoolCode = document.getElementById('lbl-toggle-auth-school-code');
-      if (lblToggleAuthSchoolCode) lblToggleAuthSchoolCode.textContent = isHe ? "יש לך קוד הזמנה לבית ספר?" : "Have a school invite code?";
-
-      const lblSignupSchoolCode = document.getElementById('lbl-signup-school-code');
-      if (lblSignupSchoolCode) lblSignupSchoolCode.innerHTML = isHe ? '<span>קוד הצטרפות לבית ספר (אופציונלי)</span>' : '<span>School Join Code (Optional)</span>';
-
-      const signupSchoolCode = document.getElementById('signup-school-code');
-      if (signupSchoolCode) signupSchoolCode.placeholder = isHe ? "רק אם הוזמנת לצוות קיים" : "Only if invited to an existing team";
-
-      const lblSignupSchoolCodeDesc = document.getElementById('lbl-signup-school-code-desc');
-      if (lblSignupSchoolCodeDesc) lblSignupSchoolCodeDesc.textContent = isHe ? "השאר ריק לסביבת עבודה עצמאית, או הזן קוד צוות לפני ההתחברות." : "Leave blank for an independent workspace, or enter a team code before signing in.";
-
-      const btnSignupText = document.getElementById('btn-signup-text');
-      if (btnSignupText) btnSignupText.textContent = isHe ? "צור חשבון והתחל 35 ימי ניסיון" : "Create Account & Start Trial";
-
-      const lblSignupSubtext = document.getElementById('lbl-signup-subtext');
-      if (lblSignupSubtext) {
-        const isParentSub = Boolean(APP_STATE && APP_STATE.pendingClerkAccountType === 'parent');
-        lblSignupSubtext.textContent = typeof getLocalizedAuthSignupSubtext === 'function'
-          ? getLocalizedAuthSignupSubtext(isParentSub, isHe)
-          : (isHe ? '35 ימי גישה מלאה • חינם החל מ־5 תלמידים משלמים ($1 שיתוף לתלמיד)' : '35-day full access • Free when 5+ active paying students ($1/student share)');
-      }
-
-      const lblSigninSwitchPrompt = document.getElementById('lbl-signin-switch-prompt');
-      if (lblSigninSwitchPrompt) lblSigninSwitchPrompt.textContent = isHe ? "פעם ראשונה כאן?" : "First time here?";
-
-      const lblSigninSwitchBtn = document.getElementById('lbl-signin-switch-btn');
-      if (lblSigninSwitchBtn) lblSigninSwitchBtn.textContent = isHe ? "צור חשבון חדש (הרשמה)" : "Create an Account (Sign Up)";
-
-      const lblSignupSwitchPrompt = document.getElementById('lbl-signup-switch-prompt');
-      if (lblSignupSwitchPrompt) lblSignupSwitchPrompt.textContent = isHe ? "כבר יש לך חשבון?" : "Already have an account?";
-
-      const lblSignupSwitchBtn = document.getElementById('lbl-signup-switch-btn');
-      if (lblSignupSwitchBtn) lblSignupSwitchBtn.textContent = isHe ? "התחבר למערכת" : "Log In";
-
-      const authFooterText = document.getElementById('auth-footer-text');
-      if (authFooterText) authFooterText.textContent = isHe ? "מאובטח באמצעות Clerk • מסונכרן בענן Cloudflare" : "Protected by Clerk • Synced with Cloudflare";
-
-      const authLangIndicator = document.getElementById('auth-lang-indicator');
-      if (authLangIndicator) authLangIndicator.textContent = isHe ? "English" : "עברית";
 
       const btnLogoutLabel = document.getElementById('btn-logout-label');
       if (btnLogoutLabel) btnLogoutLabel.textContent = t.authLogout;
@@ -31282,12 +31177,13 @@ Set fields to null/empty array unless the tutor asked to set or add them. Preser
       const baseOrigin = (typeof window !== 'undefined' && window.location && window.location.origin && !window.location.origin.startsWith('file:') && window.location.origin !== 'null')
         ? window.location.origin
         : 'https://tutorpilot.us';
-      if (!student) return `${baseOrigin}/?student=1${(APP_STATE && APP_STATE.lang === 'he') ? '&lang=he' : ''}`;
+      const isHe = Boolean(typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he');
+      if (!student) return `${baseOrigin}/student${isHe ? '?lang=he' : ''}`;
       const sName = String(student.name || '').trim();
       const sCode = String(student.studentAccessCode || '').toUpperCase().trim();
-      const langSuffix = (APP_STATE && APP_STATE.lang === 'he') ? '&lang=he' : '';
-      if (!sName || !sCode) return `${baseOrigin}/?student=1${langSuffix}`;
-      return `${baseOrigin}/?student=1&student_name=${encodeURIComponent(sName)}&student_code=${encodeURIComponent(sCode)}${langSuffix}`;
+      const langSuffix = isHe ? '&lang=he' : '';
+      if (!sName || !sCode) return `${baseOrigin}/student${isHe ? '?lang=he' : ''}`;
+      return `${baseOrigin}/student?student_name=${encodeURIComponent(sName)}&student_code=${encodeURIComponent(sCode)}${langSuffix}`;
     }
 
     function copyStudentPortalInvite(studentId) {
@@ -41168,6 +41064,7 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
     };
 
     function shouldBypassMarketingLanding() {
+      if (typeof isDedicatedStudentRoute === 'function' && isDedicatedStudentRoute()) return true;
       if (typeof isStudentPortalActive === 'function' && isStudentPortalActive()) return true;
       try {
         if (typeof localStorage !== 'undefined') {

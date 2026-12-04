@@ -756,7 +756,7 @@ assert(typeof sandbox.checkUrlJoinCode === 'function', 'checkUrlJoinCode is a fu
 // 8. HTML Components & Modals
 assert(indexHtml.includes('id="modal-school-workspace"'), 'HTML contains modal-school-workspace');
 assert(indexHtml.includes('id="modal-join-school"'), 'HTML contains modal-join-school');
-assert(indexHtml.includes('id="signup-school-code"'), 'HTML contains signup-school-code input field');
+assert(indexHtml.includes('id="input-join-school-code"'), 'HTML contains input-join-school-code field inside Join School modal');
 assert(indexHtml.includes('id="btn-open-school-workspace"'), 'HTML contains btn-open-school-workspace in profile menu');
 assert(indexHtml.includes('id="btn-open-join-school"'), 'HTML contains btn-open-join-school in profile menu');
 assert(indexHtml.includes('id="school-join-code-value"'), 'HTML contains school-join-code-value element');
@@ -3792,7 +3792,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
 
   // --- GATE 40: Dual Login Gate, Student Codes & Strictly Isolated Student Portal ---
   console.log('\n--- Running Gate 40: Dual Login Gate, Student Codes & Isolated Student Portal ---');
-  assert(indexHtml.includes('id="tab-lock-role-teacher"') && indexHtml.includes('id="tab-lock-role-student"'), 'Lock screen exposes both Teacher Login and Student Login tabs');
+  assert(indexHtml.includes('id="btn-auth-open-signup"') && indexHtml.includes('id="tab-lock-role-student"'), 'Lock screen exposes clean Sign Up and Student entry actions');
   assert(indexHtml.includes('id="student-login-name"') && indexHtml.includes('id="student-login-code"'), 'Student Login form includes Exact Name and Access Code inputs');
   assert(typeof sandbox.generateStudentAccessCode === 'function', 'generateStudentAccessCode is a function');
   assert(typeof sandbox.handleStudentPortalLogin === 'function', 'handleStudentPortalLogin is a function');
@@ -7009,7 +7009,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.ensureStudentSkills(sampleStu72);
   const directUrl72 = sandbox.getStudentPortalDirectUrl(sampleStu72);
   assert(
-    directUrl72.includes('?student=1') &&
+    directUrl72.includes('/student?') &&
     directUrl72.includes('student_name=') &&
     directUrl72.includes('student_code=' + sampleStu72.studentAccessCode),
     'getStudentPortalDirectUrl produces 1-tap pre-filled Student Portal link'
@@ -9958,9 +9958,9 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     !html95.includes('maximum-scale=1.0') &&
     html95.includes('html.theme-daylight #toast') &&
     html95.includes('html[dir="rtl"] .tracking-wider') &&
-    html95.includes('id="lock-screen-top-bar" class="flex items-center justify-between gap-2"') &&
+    html95.includes('id="auth-mode-heading"') &&
     html95.includes('_clerkSignInInFlight'),
-    'index.html restores pinch-zoom viewport, fixes Daylight #toast contrast, resets RTL tracking, aligns lock-screen top bar, and guards Clerk sign-in race'
+    'index.html restores pinch-zoom viewport, fixes Daylight #toast contrast, resets RTL tracking, renders clean auth heading, and guards Clerk sign-in race'
   );
 
   const prevLang95 = sandbox.APP_STATE.lang;
@@ -9979,15 +9979,15 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   );
 
   sandbox.handleAuthRoleSwitch('parent');
-  const parentSubHe95 = getOrCreateElem('lbl-signup-subtext').textContent;
-  sandbox.handleAuthRoleSwitch('teacher');
-  const teacherSubHe95 = getOrCreateElem('lbl-signup-subtext').textContent;
+  const parentHeadingHe95 = getOrCreateElem('auth-mode-heading').textContent;
+  const parentConnectLblHe95 = getOrCreateElem('lbl-auth-family-connect-code').textContent;
+  sandbox.handleAuthTabSwitch('signin');
+  const signinHeadingHe95 = getOrCreateElem('auth-mode-heading').textContent;
   assert(
-    parentSubHe95.includes('7 ימי ניסיון') &&
-    parentSubHe95.includes('0% עמלת פלטפורמה') &&
-    teacherSubHe95.includes('35 ימי גישה מלאה') &&
-    !teacherSubHe95.includes('day full access'),
-    'handleAuthRoleSwitch renders clean Hebrew pricing subtext for both Parent/Adult and Teacher modes'
+    parentHeadingHe95 === 'הרשמה' &&
+    parentConnectLblHe95.includes('הורה') &&
+    signinHeadingHe95 === 'התחברות',
+    'Auth mode heading and Connect Code label localize cleanly in Hebrew across Sign Up and Log In'
   );
 
   sandbox.APP_STATE.lang = prevLang95;
@@ -10461,14 +10461,15 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   const prevLang101 = sandbox.APP_STATE.language;
   const prevFetch101 = sandbox.fetch;
 
-  // 1. 4 explicit login role tabs + sessionStorage persistence across OAuth redirects + pre-login Connect Code field
+  // 1. Sign-Up 3-role dropdown + Student button + sessionStorage persistence across OAuth redirects + pre-login Connect Code field
   assert(
-    indexHtml.includes('id="tab-lock-role-teacher"') &&
-    indexHtml.includes('id="tab-lock-role-parent"') &&
-    indexHtml.includes('id="tab-lock-role-adult"') &&
+    indexHtml.includes('id="auth-signup-role-select"') &&
+    indexHtml.includes('value="teacher"') &&
+    indexHtml.includes('value="parent"') &&
+    indexHtml.includes('value="adult_student"') &&
     indexHtml.includes('id="tab-lock-role-student"') &&
     indexHtml.includes('id="auth-family-connect-code"'),
-    'Lock screen renders all 4 login role tabs (Teacher, Parent, Adult Student, Student) and Connect Code input'
+    'Lock screen renders Sign-Up 3-role dropdown (Teacher, Parent, Adult Student), Student button, and Connect Code input'
   );
   sandbox.APP_STATE.language = 'en';
   sandbox.APP_STATE.lang = 'en';
@@ -10692,6 +10693,104 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.lang = prevLang101;
   sandbox.fetch = prevFetch101;
   sandbox.sessionStorage.clear();
+
+  // Gate 102: M176 Streamlined Login Page, Sign-Up 3-Role Dropdown & Dedicated /student Route
+  console.log('\n[Gate 102] Streamlined Login Page, Sign-Up 3-Role Dropdown & /student Route...');
+  const redirectsPath102 = path.join(__dirname, '_redirects');
+  assert(fs.existsSync(redirectsPath102), '_redirects file exists for Cloudflare Pages /student SPA routing');
+  const redirectsContent102 = fs.readFileSync(redirectsPath102, 'utf8');
+  assert(
+    redirectsContent102.includes('/student /index.html 200'),
+    '_redirects maps /student to /index.html with HTTP 200'
+  );
+
+  const lockSlice102 = indexHtml.slice(indexHtml.indexOf('id="lock-screen"'), indexHtml.indexOf('id="btn-sidebar-scroll-toggle"'));
+  assert(
+    !lockSlice102.includes('id="lock-screen-top-bar"') &&
+    !lockSlice102.includes('id="auth-role-switcher"') &&
+    !lockSlice102.includes('id="auth-parent-adult-hint"') &&
+    !lockSlice102.includes('id="auth-school-code-disclosure"') &&
+    !lockSlice102.includes('id="lbl-signup-subtext"') &&
+    !lockSlice102.includes('id="auth-footer-text"'),
+    'Removed all requested top-bar, role-tab, green hint, school-code, pricing, and footer clutter from #lock-screen'
+  );
+
+  assert(
+    lockSlice102.includes('id="auth-mode-heading"') &&
+    lockSlice102.includes('id="btn-auth-open-signup"') &&
+    lockSlice102.includes('id="tab-lock-role-student"') &&
+    lockSlice102.includes('id="auth-signup-role-select"') &&
+    lockSlice102.includes('id="btn-auth-back-signin"') &&
+    lockSlice102.includes('id="btn-student-back-signin"'),
+    'Lock screen includes clean Log In heading, Sign Up button, Student button, Sign-Up 3-role dropdown, and Back links'
+  );
+
+  // Check initial Log In state vs Sign Up state visibility
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.APP_STATE.language = 'en';
+  sandbox.handleAuthTabSwitch('signin');
+  assert(
+    getOrCreateElem('auth-mode-heading').textContent === 'Log In' &&
+    getOrCreateElem('auth-signup-role-wrap').classList.contains('hidden') &&
+    getOrCreateElem('auth-family-connect-code-panel').classList.contains('hidden') &&
+    !getOrCreateElem('auth-signin-actions').classList.contains('hidden') &&
+    getOrCreateElem('auth-signup-back-wrap').classList.contains('hidden'),
+    'Default Log In screen hides Sign-Up role dropdown & Connect Code while displaying Sign Up and Student buttons'
+  );
+
+  sandbox.handleAuthTabSwitch('signup');
+  assert(
+    getOrCreateElem('auth-mode-heading').textContent === 'Sign Up' &&
+    !getOrCreateElem('auth-signup-role-wrap').classList.contains('hidden') &&
+    getOrCreateElem('auth-signin-actions').classList.contains('hidden') &&
+    !getOrCreateElem('auth-signup-back-wrap').classList.contains('hidden'),
+    'Sign Up screen reveals role dropdown & Back to Log In while hiding Log In footer buttons'
+  );
+
+  sandbox.handleAuthRoleSwitch('teacher');
+  assert(
+    getOrCreateElem('auth-family-connect-code-panel').classList.contains('hidden'),
+    'Teacher selection in Sign Up keeps Connect Code input hidden'
+  );
+  sandbox.handleAuthRoleSwitch('parent');
+  assert(
+    !getOrCreateElem('auth-family-connect-code-panel').classList.contains('hidden'),
+    'Parent selection in Sign Up reveals Connect Code input'
+  );
+
+  // Check Student Portal URL generation and dedicated /student pathname routing
+  const prevWin102 = {
+    origin: sandbox.window.location.origin,
+    pathname: sandbox.window.location.pathname
+  };
+  sandbox.window.location.origin = 'https://tutorpilot.us';
+  sandbox.window.location.pathname = '/student';
+  assert(sandbox.isDedicatedStudentRoute() === true, 'isDedicatedStudentRoute detects /student path');
+  assert(sandbox.shouldBypassMarketingLanding() === true, '/student route bypasses marketing landing automatically');
+  sandbox.handleAuthRoleSwitch('student');
+  assert(
+    !getOrCreateElem('auth-student-container').classList.contains('hidden') &&
+    getOrCreateElem('student-back-signin-wrap').classList.contains('hidden'),
+    'On dedicated /student route, Student login opens directly without Back to Log In clutter'
+  );
+
+  sandbox.window.location.pathname = '/';
+  sandbox.handleAuthRoleSwitch('student');
+  assert(
+    !getOrCreateElem('student-back-signin-wrap').classList.contains('hidden'),
+    'When opened via Student button on /, Back to Log In remains available'
+  );
+
+  const studentUrl102 = sandbox.getStudentPortalDirectUrl({ name: 'Ari Levi', studentAccessCode: 'K7M9P2' });
+  assert(
+    studentUrl102.startsWith('https://tutorpilot.us/student?') &&
+    studentUrl102.includes('student_name=Ari%20Levi') &&
+    studentUrl102.includes('student_code=K7M9P2'),
+    'getStudentPortalDirectUrl builds clean https://tutorpilot.us/student link'
+  );
+  sandbox.window.location.origin = prevWin102.origin;
+  sandbox.window.location.pathname = prevWin102.pathname;
+  sandbox.handleAuthTabSwitch('signin');
 
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
