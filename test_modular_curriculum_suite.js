@@ -10791,6 +10791,141 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.window.location.pathname = prevWin102.pathname;
   sandbox.handleAuthTabSwitch('signin');
 
+  // Gate 103: M177 Single-Screen Email + Password + Google + Forgot Password Headless Clerk Auth
+  console.log('\n[Gate 103] Standard Single-Screen Email + Password + Google + Forgot Password Auth...');
+  const lockSlice103 = indexHtml.slice(indexHtml.indexOf('id="lock-screen"'), indexHtml.indexOf('id="btn-sidebar-scroll-toggle"'));
+  assert(
+    lockSlice103.includes('id="btn-auth-google"') &&
+    lockSlice103.includes('id="form-auth-credentials"') &&
+    lockSlice103.includes('id="auth-email-input"') &&
+    lockSlice103.includes('id="auth-password-input"') &&
+    lockSlice103.includes('id="btn-auth-submit"') &&
+    lockSlice103.includes('id="btn-auth-forgot-password"') &&
+    lockSlice103.includes('id="auth-forgot-password-panel"') &&
+    lockSlice103.includes('id="auth-verify-email-panel"'),
+    'Lock screen includes single-screen Google button, Email & Password form, Forgot Password panel, and Email Verify panel'
+  );
+
+  assert(
+    typeof sandbox.handleCustomEmailPasswordAuth === 'function' &&
+    typeof sandbox.handleCustomGoogleAuth === 'function' &&
+    typeof sandbox.openAuthForgotPasswordView === 'function' &&
+    typeof sandbox.closeAuthForgotPasswordView === 'function' &&
+    typeof sandbox.handleForgotPasswordSend === 'function' &&
+    typeof sandbox.handleForgotPasswordConfirm === 'function' &&
+    typeof sandbox.toggleAuthPasswordVisibility === 'function',
+    'All headless Clerk email/password, Google, and Forgot Password handlers are exported'
+  );
+
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.APP_STATE.language = 'en';
+  sandbox.handleAuthTabSwitch('signin');
+  assert(
+    getOrCreateElem('lbl-auth-submit').textContent === 'Log In' &&
+    !getOrCreateElem('btn-auth-forgot-password').classList.contains('hidden') &&
+    getOrCreateElem('auth-password-input').autocomplete === 'current-password',
+    'Sign-in mode renders Log In submit label, Forgot password link, and current-password autocomplete'
+  );
+
+  sandbox.handleAuthTabSwitch('signup');
+  assert(
+    getOrCreateElem('lbl-auth-submit').textContent === 'Create Account' &&
+    getOrCreateElem('btn-auth-forgot-password').classList.contains('hidden') &&
+    getOrCreateElem('auth-password-input').autocomplete === 'new-password',
+    'Sign-up mode updates submit label to Create Account, hides Forgot password link, and uses new-password autocomplete'
+  );
+
+  sandbox.handleAuthTabSwitch('signin');
+  getOrCreateElem('auth-email-input').value = 'teacher@example.com';
+  sandbox.openAuthForgotPasswordView();
+  assert(
+    getOrCreateElem('form-auth-credentials').classList.contains('hidden') &&
+    !getOrCreateElem('auth-forgot-password-panel').classList.contains('hidden') &&
+    !getOrCreateElem('auth-forgot-step-email').classList.contains('hidden') &&
+    getOrCreateElem('auth-forgot-email-input').value === 'teacher@example.com',
+    'Opening Forgot Password hides credentials form, reveals reset email step, and prefills email'
+  );
+  sandbox.closeAuthForgotPasswordView();
+  assert(
+    !getOrCreateElem('form-auth-credentials').classList.contains('hidden') &&
+    getOrCreateElem('auth-forgot-password-panel').classList.contains('hidden'),
+    'Closing Forgot Password restores Log In credentials form cleanly'
+  );
+
+  // Mock Clerk SDK client to confirm direct password sign-in & sign-up (no email-code-first sign-in!)
+  const prevClerk103 = sandbox.window.Clerk;
+  let capturedSignInArgs103 = null;
+  let capturedSignUpArgs103 = null;
+  let capturedSetActive103 = null;
+  let capturedResetArgs103 = null;
+  sandbox.window.Clerk = {
+    loaded: true,
+    user: null,
+    client: {
+      signIn: {
+        create: async (args) => {
+          if (args && args.strategy === 'reset_password_email_code') {
+            capturedResetArgs103 = args;
+            return { status: 'needs_first_factor' };
+          }
+          capturedSignInArgs103 = args;
+          return { status: 'complete', createdSessionId: 'sess_pw_103' };
+        },
+        authenticateWithRedirect: async () => {}
+      },
+      signUp: {
+        create: async (args) => {
+          capturedSignUpArgs103 = args;
+          return { status: 'complete', createdSessionId: 'sess_signup_103' };
+        },
+        authenticateWithRedirect: async () => {}
+      }
+    },
+    setActive: async (args) => { capturedSetActive103 = args; }
+  };
+
+  getOrCreateElem('auth-email-input').value = 'teacher@example.com';
+  getOrCreateElem('auth-password-input').value = 'MyStrongPass12345';
+  sandbox.handleAuthTabSwitch('signin');
+  const signInOk103 = await sandbox.handleCustomEmailPasswordAuth({ preventDefault: () => {} });
+  assert(
+    signInOk103 === true &&
+    capturedSignInArgs103 &&
+    capturedSignInArgs103.identifier === 'teacher@example.com' &&
+    capturedSignInArgs103.password === 'MyStrongPass12345' &&
+    capturedSetActive103 &&
+    capturedSetActive103.session === 'sess_pw_103',
+    'Log In submits email + password directly via Clerk client.signIn.create without email verification code'
+  );
+
+  sandbox.handleAuthTabSwitch('signup');
+  const signUpOk103 = await sandbox.handleCustomEmailPasswordAuth({ preventDefault: () => {} });
+  assert(
+    signUpOk103 === true &&
+    capturedSignUpArgs103 &&
+    capturedSignUpArgs103.emailAddress === 'teacher@example.com' &&
+    capturedSignUpArgs103.password === 'MyStrongPass12345' &&
+    capturedSetActive103 &&
+    capturedSetActive103.session === 'sess_signup_103',
+    'Sign Up submits email + password directly via Clerk client.signUp.create'
+  );
+
+  sandbox.openAuthForgotPasswordView();
+  getOrCreateElem('auth-forgot-email-input').value = 'teacher@example.com';
+  const forgotSendOk103 = await sandbox.handleForgotPasswordSend({ preventDefault: () => {} });
+  assert(
+    forgotSendOk103 === true &&
+    capturedResetArgs103 &&
+    capturedResetArgs103.strategy === 'reset_password_email_code' &&
+    capturedResetArgs103.identifier === 'teacher@example.com' &&
+    !getOrCreateElem('auth-forgot-step-reset').classList.contains('hidden'),
+    'Forgot Password triggers reset_password_email_code and transitions to code + new password step'
+  );
+
+  sandbox.window.Clerk = prevClerk103;
+  sandbox.closeAuthForgotPasswordView();
+  sandbox.handleAuthTabSwitch('signin');
+
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);
   console.log(`========================================\n`);

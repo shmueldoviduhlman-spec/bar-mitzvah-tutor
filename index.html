@@ -1215,11 +1215,187 @@
           <p id="lbl-auth-family-connect-desc" class="text-[11px] text-slate-400">Enter the code your tutor sent you before signing up so your account links automatically.</p>
         </div>
 
-        <!-- Seamless Borderless Clerk Sign-In / Sign-Up Mount Point -->
-        <div id="clerk-auth-mount" class="w-full min-h-[210px] flex items-center justify-center">
-          <div id="clerk-auth-loading" class="text-xs text-slate-400 flex items-center gap-2 py-8">
-            <i data-lucide="loader-2" class="w-4 h-4 animate-spin text-brand-400"></i>
-            <span data-i18n-en="Loading secure authentication..." data-i18n-he="טוען התחברות מאובטחת...">Loading secure authentication...</span>
+        <!-- Standard Single-Screen Google + Email & Password Auth (Powered by Clerk Headless SDK) -->
+        <div id="clerk-auth-mount" class="w-full space-y-3">
+          <button
+            type="button"
+            id="btn-auth-google"
+            onclick="handleCustomGoogleAuth()"
+            class="w-full py-2.5 px-4 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-sm font-semibold border border-slate-700 transition active:scale-95 flex items-center justify-center gap-2.5 shadow-sm"
+          >
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#EA4335" d="M12 10.2v3.92h5.45c-.24 1.26-.96 2.33-2.04 3.04l3.3 2.56c1.92-1.77 3.03-4.38 3.03-7.48 0-.72-.06-1.41-.19-2.04H12z"/>
+              <path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.62-2.44l-3.3-2.56c-.91.61-2.08.98-3.32.98-2.55 0-4.71-1.72-5.48-4.04H3.11v2.64C4.76 19.86 8.12 22 12 22z"/>
+              <path fill="#4A90E2" d="M6.52 13.94A5.99 5.99 0 0 1 6.2 12c0-.67.12-1.33.32-1.94V7.42H3.11A9.97 9.97 0 0 0 2 12c0 1.61.39 3.13 1.11 4.58l3.41-2.64z"/>
+              <path fill="#FBBC05" d="M12 6.02c1.47 0 2.79.51 3.83 1.5l2.87-2.87C16.95 3.03 14.7 2 12 2 8.12 2 4.76 4.14 3.11 7.42l3.41 2.64C7.29 7.74 9.45 6.02 12 6.02z"/>
+            </svg>
+            <span id="btn-google-login-text" data-i18n-en="Continue with Google" data-i18n-he="המשך עם Google">Continue with Google</span>
+          </button>
+
+          <div id="auth-or-divider" class="flex items-center gap-3">
+            <div class="h-px flex-1 bg-slate-800"></div>
+            <span id="lbl-auth-divider" data-i18n-en="or" data-i18n-he="או" class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">or</span>
+            <div class="h-px flex-1 bg-slate-800"></div>
+          </div>
+
+          <form id="form-auth-credentials" onsubmit="handleCustomEmailPasswordAuth(event)" class="space-y-3 text-left rtl:text-right">
+            <div>
+              <label for="auth-email-input" id="lbl-auth-email" class="block text-xs font-semibold text-slate-300 mb-1" data-i18n-en="Email Address" data-i18n-he="כתובת אימייל">Email Address</label>
+              <input
+                type="email"
+                id="auth-email-input"
+                required
+                autocomplete="email"
+                placeholder="you@example.com"
+                class="w-full bg-slate-950 border border-slate-700 rounded-xl py-2.5 px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
+              >
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <label for="auth-password-input" id="lbl-auth-password" class="block text-xs font-semibold text-slate-300" data-i18n-en="Password" data-i18n-he="סיסמה">Password</label>
+                <button
+                  type="button"
+                  id="btn-auth-forgot-password"
+                  onclick="openAuthForgotPasswordView()"
+                  class="text-[11px] font-semibold text-brand-400 hover:underline transition"
+                  data-i18n-en="Forgot password?"
+                  data-i18n-he="שכחת סיסמה?"
+                >Forgot password?</button>
+              </div>
+              <div class="relative">
+                <input
+                  type="password"
+                  id="auth-password-input"
+                  required
+                  autocomplete="current-password"
+                  placeholder="••••••••"
+                  class="w-full bg-slate-950 border border-slate-700 rounded-xl py-2.5 pl-3.5 pr-10 rtl:pl-10 rtl:pr-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                <button
+                  type="button"
+                  id="btn-toggle-auth-password"
+                  onclick="toggleAuthPasswordVisibility()"
+                  aria-label="Toggle password visibility"
+                  class="absolute inset-y-0 right-0 rtl:right-auto rtl:left-0 px-3 flex items-center text-slate-400 hover:text-slate-200"
+                >
+                  <i id="icon-auth-password-eye" data-lucide="eye" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              id="btn-auth-submit"
+              class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-brand-600 to-amber-500 hover:from-brand-500 hover:to-amber-400 text-white text-sm font-bold shadow-md transition active:scale-95 flex items-center justify-center gap-2"
+            >
+              <span id="lbl-auth-submit" data-i18n-en="Log In" data-i18n-he="התחברות">Log In</span>
+            </button>
+          </form>
+
+          <!-- Sign-Up One-Time Email Verification Panel (Hidden unless Clerk requires email verification on new registration) -->
+          <form id="auth-verify-email-panel" onsubmit="handleCustomEmailVerifySubmit(event)" class="hidden space-y-3 text-left rtl:text-right">
+            <p id="lbl-auth-verify-desc" class="text-xs text-slate-300" data-i18n-en="Enter the verification code sent to your email to finish creating your account." data-i18n-he="הזן את קוד האימות שנשלח לאימייל שלך כדי להשלים את יצירת החשבון.">
+              Enter the verification code sent to your email to finish creating your account.
+            </p>
+            <div>
+              <label for="auth-verify-code-input" class="block text-xs font-semibold text-slate-300 mb-1" data-i18n-en="Verification Code" data-i18n-he="קוד אימות">Verification Code</label>
+              <input
+                type="text"
+                id="auth-verify-code-input"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="10"
+                placeholder="123456"
+                class="w-full bg-slate-950 border border-slate-700 rounded-xl py-2.5 px-3.5 text-sm font-mono tracking-widest text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
+              >
+            </div>
+            <button
+              type="submit"
+              id="btn-auth-verify-submit"
+              class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-brand-600 to-amber-500 hover:from-brand-500 hover:to-amber-400 text-white text-sm font-bold shadow-md transition active:scale-95"
+              data-i18n-en="Verify &amp; Continue"
+              data-i18n-he="אמת והמשך"
+            >Verify &amp; Continue</button>
+            <div class="text-center">
+              <button type="button" onclick="handleAuthTabSwitch('signup')" class="text-xs font-semibold text-slate-400 hover:text-white transition" data-i18n-en="Cancel" data-i18n-he="ביטול">Cancel</button>
+            </div>
+          </form>
+
+          <!-- Forgot Password Panel -->
+          <div id="auth-forgot-password-panel" class="hidden space-y-3 text-left rtl:text-right">
+            <form id="auth-forgot-step-email" onsubmit="handleForgotPasswordSend(event)" class="space-y-3">
+              <p class="text-xs text-slate-300" data-i18n-en="Enter your account email and we will send you a password reset code." data-i18n-he="הזן את כתובת האימייל שלך ונשלח אליך קוד לאיפוס הסיסמה.">
+                Enter your account email and we will send you a password reset code.
+              </p>
+              <div>
+                <label for="auth-forgot-email-input" class="block text-xs font-semibold text-slate-300 mb-1" data-i18n-en="Email Address" data-i18n-he="כתובת אימייל">Email Address</label>
+                <input
+                  type="email"
+                  id="auth-forgot-email-input"
+                  required
+                  autocomplete="email"
+                  placeholder="you@example.com"
+                  class="w-full bg-slate-950 border border-slate-700 rounded-xl py-2.5 px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+              </div>
+              <button
+                type="submit"
+                id="btn-auth-forgot-send"
+                class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-brand-600 to-amber-500 hover:from-brand-500 hover:to-amber-400 text-white text-sm font-bold shadow-md transition active:scale-95"
+                data-i18n-en="Send Reset Code"
+                data-i18n-he="שלח קוד איפוס"
+              >Send Reset Code</button>
+            </form>
+
+            <form id="auth-forgot-step-reset" onsubmit="handleForgotPasswordConfirm(event)" class="hidden space-y-3">
+              <p class="text-xs text-slate-300" data-i18n-en="Enter the reset code from your email and choose a new password." data-i18n-he="הזן את קוד האיפוס מהאימייל ובחר סיסמה חדשה.">
+                Enter the reset code from your email and choose a new password.
+              </p>
+              <div>
+                <label for="auth-forgot-code-input" class="block text-xs font-semibold text-slate-300 mb-1" data-i18n-en="Reset Code" data-i18n-he="קוד איפוס">Reset Code</label>
+                <input
+                  type="text"
+                  id="auth-forgot-code-input"
+                  required
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  maxlength="10"
+                  placeholder="123456"
+                  class="w-full bg-slate-950 border border-slate-700 rounded-xl py-2.5 px-3.5 text-sm font-mono tracking-widest text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+              </div>
+              <div>
+                <label for="auth-forgot-new-password-input" class="block text-xs font-semibold text-slate-300 mb-1" data-i18n-en="New Password" data-i18n-he="סיסמה חדשה">New Password</label>
+                <input
+                  type="password"
+                  id="auth-forgot-new-password-input"
+                  required
+                  autocomplete="new-password"
+                  placeholder="••••••••"
+                  class="w-full bg-slate-950 border border-slate-700 rounded-xl py-2.5 px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+              </div>
+              <button
+                type="submit"
+                id="btn-auth-forgot-confirm"
+                class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-brand-600 to-amber-500 hover:from-brand-500 hover:to-amber-400 text-white text-sm font-bold shadow-md transition active:scale-95"
+                data-i18n-en="Reset Password &amp; Log In"
+                data-i18n-he="אפס סיסמה והתחבר"
+              >Reset Password &amp; Log In</button>
+            </form>
+
+            <div class="pt-1 text-center">
+              <button
+                type="button"
+                id="btn-auth-forgot-back"
+                onclick="closeAuthForgotPasswordView()"
+                class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300 hover:text-white transition"
+              >
+                <i data-lucide="arrow-left" class="w-3.5 h-3.5 rtl:rotate-180"></i>
+                <span data-i18n-en="Back to Log In" data-i18n-he="חזרה להתחברות">Back to Log In</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -11463,61 +11639,329 @@
     }
     if (typeof window !== 'undefined') window.toggleAuthSchoolCodePanel = toggleAuthSchoolCodePanel;
 
+    let _pendingClerkSignUpAttempt = null;
+    let _authSubmitInFlight = false;
+
+    function showAuthError(msg) {
+      const box = document.getElementById('signin-error');
+      const txt = document.getElementById('signin-error-text');
+      if (txt && msg) txt.textContent = String(msg);
+      setAuthElemHidden(box, false);
+    }
+
+    function clearAuthError() {
+      setAuthElemHidden('signin-error', true);
+    }
+
+    function extractClerkErrorMessage(err) {
+      const firstErr = Array.isArray(err?.errors) && err.errors[0] ? err.errors[0] : null;
+      const code = String(firstErr?.code || err?.code || '').trim();
+      const rawMsg = String(firstErr?.longMessage || firstErr?.message || err?.message || '').trim();
+      if (code === 'strategy_for_user_invalid' || /password.*not allowed|strategy.*invalid|use email_code/i.test(rawMsg)) {
+        return 'Password login is currently turned off in Clerk settings. Enable "Sign-in with password" in Clerk Dashboard (User & Authentication -> Email, phone, username), or use Continue with Google.';
+      }
+      return rawMsg || 'Authentication error. Please check your email and password and try again.';
+    }
+
+    function toggleAuthPasswordVisibility() {
+      const inp = document.getElementById('auth-password-input');
+      const icon = document.getElementById('icon-auth-password-eye');
+      if (!inp) return;
+      const reveal = inp.type === 'password';
+      inp.type = reveal ? 'text' : 'password';
+      if (icon && typeof icon.setAttribute === 'function') {
+        icon.setAttribute('data-lucide', reveal ? 'eye-off' : 'eye');
+      }
+      if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+    }
+    if (typeof window !== 'undefined') window.toggleAuthPasswordVisibility = toggleAuthPasswordVisibility;
+
     function mountClerkAuthWidget(mode = 'signin') {
       const targetMode = mode === 'signup' ? 'signup' : 'signin';
-      const mountEl = document.getElementById('clerk-auth-mount');
-      if (!mountEl) return;
-      if (typeof window === 'undefined' || !window.Clerk || !window.Clerk.loaded || window.Clerk.user) return;
-      if (_clerkActiveMount && _clerkActiveMount.mode === targetMode && _clerkActiveMount.node && _clerkActiveMount.node.isConnected) {
-        return;
-      }
-      try {
-        const loadingEl = document.getElementById('clerk-auth-loading');
-        if (loadingEl) loadingEl.classList.add('hidden');
+      const isSignUp = targetMode === 'signup';
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && (APP_STATE.lang === 'he' || APP_STATE.language === 'he');
 
-        const prev = _clerkActiveMount;
-        _clerkActiveMount = null;
-        if (prev && prev.node) {
-          prev.node.classList.add('hidden');
-          if (prev.mode === 'signin' && typeof window.Clerk.unmountSignIn === 'function') {
-            try { window.Clerk.unmountSignIn(prev.node); } catch (_) {}
-          } else if (prev.mode === 'signup' && typeof window.Clerk.unmountSignUp === 'function') {
-            try { window.Clerk.unmountSignUp(prev.node); } catch (_) {}
-          }
-          setTimeout(() => {
-            try { prev.node.remove(); } catch (_) {}
-          }, 1500);
-        }
+      clearAuthError();
+      setAuthElemHidden('btn-auth-google', false);
+      setAuthElemHidden('auth-or-divider', false);
+      setAuthElemHidden('form-auth-credentials', false);
+      setAuthElemHidden('auth-verify-email-panel', true);
+      setAuthElemHidden('auth-forgot-password-panel', true);
+      setAuthElemHidden('btn-auth-forgot-password', isSignUp);
 
-        const host = document.createElement('div');
-        host.className = 'w-full flex justify-center';
-        mountEl.appendChild(host);
+      const pwInp = document.getElementById('auth-password-input');
+      if (pwInp) pwInp.autocomplete = isSignUp ? 'new-password' : 'current-password';
 
-        const appearance = getClerkMountAppearance();
-        const roleRedirectSuffix = (typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.pendingClerkAccountType === 'parent')
-          ? '/?role=parent'
-          : ((typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.pendingClerkAccountType === 'adult_student') ? '/?role=adult_student' : '/');
-        const fallbackRedirectUrl = ((typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null') ? window.location.origin : '') + roleRedirectSuffix;
-        if (targetMode === 'signup' && typeof window.Clerk.mountSignUp === 'function') {
-          window.Clerk.mountSignUp(host, { appearance, routing: 'hash', fallbackRedirectUrl });
-          _clerkActiveMount = { mode: 'signup', node: host };
-        } else if (typeof window.Clerk.mountSignIn === 'function') {
-          window.Clerk.mountSignIn(host, { appearance, routing: 'hash', fallbackRedirectUrl });
-          _clerkActiveMount = { mode: 'signin', node: host };
-        }
-      } catch (err) {
-        console.warn('Clerk widget mount notice:', err);
+      const submitLbl = document.getElementById('lbl-auth-submit');
+      if (submitLbl) {
+        submitLbl.textContent = isSignUp ? (isHe ? 'צור חשבון' : 'Create Account') : (isHe ? 'התחברות' : 'Log In');
       }
     }
 
     async function waitForClerkSdk(timeoutMs = 10000) {
       if (typeof window === 'undefined') return null;
       const start = Date.now();
-      while ((!window.Clerk || !window.__internal_ClerkUICtor) && (Date.now() - start) < timeoutMs) {
-        await new Promise(r => setTimeout(r, 120));
+      while (!window.Clerk && (Date.now() - start) < timeoutMs) {
+        await new Promise(r => setTimeout(r, 100));
       }
       return window.Clerk || null;
     }
+
+    async function ensureClerkClientReady() {
+      const clerk = await waitForClerkSdk(10000);
+      if (!clerk) return null;
+      if (!clerk.loaded && typeof clerk.load === 'function') {
+        const loadOpts = window.__internal_ClerkUICtor
+          ? { ui: { ClerkUI: window.__internal_ClerkUICtor } }
+          : {};
+        await clerk.load(loadOpts);
+      }
+      return clerk;
+    }
+
+    async function handleCustomGoogleAuth() {
+      clearAuthError();
+      const clerk = await ensureClerkClientReady();
+      if (!clerk || !clerk.client) {
+        showAuthError('Authentication service is still loading. Please try again in a moment.');
+        return false;
+      }
+      try {
+        const origin = (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null')
+          ? window.location.origin
+          : 'https://tutorpilot.us';
+        const roleRedirectSuffix = (typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.pendingClerkAccountType === 'parent')
+          ? '/?role=parent'
+          : ((typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.pendingClerkAccountType === 'adult_student') ? '/?role=adult_student' : '/');
+        const target = currentAuthTab === 'signup' && clerk.client.signUp && typeof clerk.client.signUp.authenticateWithRedirect === 'function'
+          ? clerk.client.signUp
+          : clerk.client.signIn;
+        if (!target || typeof target.authenticateWithRedirect !== 'function') {
+          showAuthError('Google sign-in is currently unavailable. Please use email and password.');
+          return false;
+        }
+        await target.authenticateWithRedirect({
+          strategy: 'oauth_google',
+          redirectUrl: origin + '/?sso_callback=1',
+          redirectUrlComplete: origin + roleRedirectSuffix
+        });
+        return true;
+      } catch (err) {
+        showAuthError(extractClerkErrorMessage(err));
+        return false;
+      }
+    }
+    if (typeof window !== 'undefined') window.handleCustomGoogleAuth = handleCustomGoogleAuth;
+
+    async function handleCustomEmailPasswordAuth(e) {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      if (_authSubmitInFlight) return false;
+      clearAuthError();
+
+      const emailEl = document.getElementById('auth-email-input');
+      const pwEl = document.getElementById('auth-password-input');
+      const submitBtn = document.getElementById('btn-auth-submit');
+      const email = String((emailEl && emailEl.value) || '').trim();
+      const password = String((pwEl && pwEl.value) || '');
+
+      if (!email || !password) {
+        showAuthError('Please enter both your email address and password.');
+        return false;
+      }
+
+      _authSubmitInFlight = true;
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const clerk = await ensureClerkClientReady();
+        if (!clerk || !clerk.client) {
+          showAuthError('Unable to reach authentication service. Please check your connection and try again.');
+          return false;
+        }
+
+        if (currentAuthTab === 'signup') {
+          let attempt = await clerk.client.signUp.create({ emailAddress: email, password });
+          if (attempt && attempt.status === 'complete' && attempt.createdSessionId) {
+            await clerk.setActive({ session: attempt.createdSessionId });
+            if (clerk.user) await completeClerkSignInFlow(clerk.user);
+            return true;
+          }
+          if (attempt && attempt.status === 'missing_requirements') {
+            _pendingClerkSignUpAttempt = attempt;
+            if (typeof attempt.prepareEmailAddressVerification === 'function') {
+              await attempt.prepareEmailAddressVerification({ strategy: 'email_code' });
+            }
+            setAuthElemHidden('btn-auth-google', true);
+            setAuthElemHidden('auth-or-divider', true);
+            setAuthElemHidden('form-auth-credentials', true);
+            setAuthElemHidden('auth-verify-email-panel', false);
+            const codeInp = document.getElementById('auth-verify-code-input');
+            if (codeInp) setTimeout(() => codeInp.focus(), 60);
+            return true;
+          }
+          showAuthError('Please complete all required fields to finish signing up.');
+          return false;
+        }
+
+        let attempt = await clerk.client.signIn.create({ identifier: email, password });
+        if (attempt && attempt.status === 'needs_first_factor') {
+          const supportsPw = Array.isArray(attempt.supportedFirstFactors)
+            && attempt.supportedFirstFactors.some(f => f && f.strategy === 'password');
+          if (!supportsPw) {
+            showAuthError('Password login is currently turned off in Clerk settings. Enable "Sign-in with password" in Clerk Dashboard (User & Authentication -> Email, phone, username), or use Continue with Google.');
+            return false;
+          }
+          if (typeof attempt.attemptFirstFactor === 'function') {
+            attempt = await attempt.attemptFirstFactor({ strategy: 'password', password });
+          }
+        }
+
+        if (attempt && attempt.status === 'complete' && attempt.createdSessionId) {
+          await clerk.setActive({ session: attempt.createdSessionId });
+          if (clerk.user) await completeClerkSignInFlow(clerk.user);
+          return true;
+        }
+
+        showAuthError('Could not sign in with that email and password.');
+        return false;
+      } catch (err) {
+        showAuthError(extractClerkErrorMessage(err));
+        return false;
+      } finally {
+        _authSubmitInFlight = false;
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    }
+    if (typeof window !== 'undefined') window.handleCustomEmailPasswordAuth = handleCustomEmailPasswordAuth;
+
+    async function handleCustomEmailVerifySubmit(e) {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      clearAuthError();
+      const code = String((document.getElementById('auth-verify-code-input') || {}).value || '').trim();
+      if (!code) {
+        showAuthError('Please enter the verification code from your email.');
+        return false;
+      }
+      try {
+        const clerk = await ensureClerkClientReady();
+        const attemptObj = _pendingClerkSignUpAttempt || (clerk && clerk.client && clerk.client.signUp);
+        if (!clerk || !attemptObj || typeof attemptObj.attemptEmailAddressVerification !== 'function') {
+          showAuthError('Verification session expired. Please try creating your account again.');
+          return false;
+        }
+        const res = await attemptObj.attemptEmailAddressVerification({ code });
+        if (res && res.status === 'complete' && res.createdSessionId) {
+          _pendingClerkSignUpAttempt = null;
+          await clerk.setActive({ session: res.createdSessionId });
+          if (clerk.user) await completeClerkSignInFlow(clerk.user);
+          return true;
+        }
+        showAuthError('Verification code did not match. Please double-check and try again.');
+        return false;
+      } catch (err) {
+        showAuthError(extractClerkErrorMessage(err));
+        return false;
+      }
+    }
+    if (typeof window !== 'undefined') window.handleCustomEmailVerifySubmit = handleCustomEmailVerifySubmit;
+
+    function openAuthForgotPasswordView() {
+      clearAuthError();
+      const modeHeading = document.getElementById('auth-mode-heading');
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && (APP_STATE.lang === 'he' || APP_STATE.language === 'he');
+      if (modeHeading) modeHeading.textContent = isHe ? 'איפוס סיסמה' : 'Reset Password';
+
+      setAuthElemHidden('btn-auth-google', true);
+      setAuthElemHidden('auth-or-divider', true);
+      setAuthElemHidden('form-auth-credentials', true);
+      setAuthElemHidden('auth-verify-email-panel', true);
+      setAuthElemHidden('auth-signin-actions', true);
+      setAuthElemHidden('auth-signup-role-wrap', true);
+      setAuthElemHidden('auth-family-connect-code-panel', true);
+      setAuthElemHidden('auth-signup-back-wrap', true);
+
+      setAuthElemHidden('auth-forgot-password-panel', false);
+      setAuthElemHidden('auth-forgot-step-email', false);
+      setAuthElemHidden('auth-forgot-step-reset', true);
+
+      const loginEmail = String((document.getElementById('auth-email-input') || {}).value || '').trim();
+      const forgotEmailInp = document.getElementById('auth-forgot-email-input');
+      if (forgotEmailInp && loginEmail && !forgotEmailInp.value) {
+        forgotEmailInp.value = loginEmail;
+      }
+      if (forgotEmailInp) setTimeout(() => forgotEmailInp.focus(), 60);
+    }
+    if (typeof window !== 'undefined') window.openAuthForgotPasswordView = openAuthForgotPasswordView;
+
+    function closeAuthForgotPasswordView() {
+      setAuthElemHidden('auth-forgot-password-panel', true);
+      handleAuthTabSwitch('signin');
+    }
+    if (typeof window !== 'undefined') window.closeAuthForgotPasswordView = closeAuthForgotPasswordView;
+
+    async function handleForgotPasswordSend(e) {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      clearAuthError();
+      const email = String((document.getElementById('auth-forgot-email-input') || {}).value || '').trim();
+      if (!email) {
+        showAuthError('Please enter your email address.');
+        return false;
+      }
+      try {
+        const clerk = await ensureClerkClientReady();
+        if (!clerk || !clerk.client || !clerk.client.signIn) {
+          showAuthError('Authentication service is unavailable. Please try again.');
+          return false;
+        }
+        await clerk.client.signIn.create({
+          strategy: 'reset_password_email_code',
+          identifier: email
+        });
+        setAuthElemHidden('auth-forgot-step-email', true);
+        setAuthElemHidden('auth-forgot-step-reset', false);
+        const codeInp = document.getElementById('auth-forgot-code-input');
+        if (codeInp) setTimeout(() => codeInp.focus(), 60);
+        return true;
+      } catch (err) {
+        showAuthError(extractClerkErrorMessage(err));
+        return false;
+      }
+    }
+    if (typeof window !== 'undefined') window.handleForgotPasswordSend = handleForgotPasswordSend;
+
+    async function handleForgotPasswordConfirm(e) {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      clearAuthError();
+      const code = String((document.getElementById('auth-forgot-code-input') || {}).value || '').trim();
+      const newPassword = String((document.getElementById('auth-forgot-new-password-input') || {}).value || '');
+      if (!code || !newPassword) {
+        showAuthError('Please enter the reset code and your new password.');
+        return false;
+      }
+      try {
+        const clerk = await ensureClerkClientReady();
+        if (!clerk || !clerk.client || !clerk.client.signIn) {
+          showAuthError('Authentication service is unavailable. Please try again.');
+          return false;
+        }
+        const res = await clerk.client.signIn.attemptFirstFactor({
+          strategy: 'reset_password_email_code',
+          code,
+          password: newPassword
+        });
+        if (res && res.status === 'complete' && res.createdSessionId) {
+          setAuthElemHidden('auth-forgot-password-panel', true);
+          await clerk.setActive({ session: res.createdSessionId });
+          if (clerk.user) await completeClerkSignInFlow(clerk.user);
+          return true;
+        }
+        showAuthError('Could not reset password. Please check the code and try again.');
+        return false;
+      } catch (err) {
+        showAuthError(extractClerkErrorMessage(err));
+        return false;
+      }
+    }
+    if (typeof window !== 'undefined') window.handleForgotPasswordConfirm = handleForgotPasswordConfirm;
 
     function buildUserRecordFromClerkUser(cu) {
       const primaryEmail = (
@@ -11558,7 +12002,6 @@
 
     async function initClerkAuth() {
       const lockScreen = document.getElementById('lock-screen');
-      const mountEl = document.getElementById('clerk-auth-mount');
       if (typeof fetch === 'function' && isHttpRuntime()) {
         fetch('/api/config').then(r => r.ok ? r.json() : null).then(cfg => {
           if (cfg && typeof cfg === 'object') Object.assign(APP_CONFIG, cfg);
@@ -11568,12 +12011,7 @@
       const clerk = await waitForClerkSdk(10000);
       if (!clerk) {
         if (lockScreen) lockScreen.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
-        if (mountEl) {
-          mountEl.innerHTML = `<div class="p-4 text-center text-xs text-rose-300 space-y-2">
-            <div>Unable to reach Clerk authentication SDK. Check connection and refresh.</div>
-            <button type="button" onclick="window.location.reload()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold">Reload</button>
-          </div>`;
-        }
+        showAuthError('Unable to reach authentication service. Check your connection and reload.');
         return false;
       }
 
@@ -11587,10 +12025,23 @@
       } catch (err) {
         console.warn('Clerk load error:', err);
         if (lockScreen) lockScreen.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
-        if (mountEl) {
-          mountEl.innerHTML = `<div class="p-4 text-center text-xs text-rose-300">Authentication initialization failed. Please reload the page.</div>`;
-        }
+        showAuthError('Authentication initialization failed. Please reload the page.');
         return false;
+      }
+
+      if (typeof window !== 'undefined' && window.location && String(window.location.search || '').includes('sso_callback=1')) {
+        try {
+          if (typeof clerk.handleRedirectCallback === 'function') {
+            await clerk.handleRedirectCallback();
+          }
+          if (window.history && typeof window.history.replaceState === 'function') {
+            const cleanUrl = new URL(window.location.href);
+            cleanUrl.searchParams.delete('sso_callback');
+            window.history.replaceState({}, document.title, cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+          }
+        } catch (cbErr) {
+          console.warn('Clerk OAuth callback notice:', cbErr);
+        }
       }
 
       if (!window.__tpClerkListenerRegistered && typeof clerk.addListener === 'function') {
@@ -13889,6 +14340,22 @@
 
       const lblAuthTabSignup = document.getElementById('lbl-auth-tab-signup');
       if (lblAuthTabSignup) lblAuthTabSignup.textContent = isHe ? "הרשמה" : "Sign Up";
+
+      const btnGoogleLoginText = document.getElementById('btn-google-login-text');
+      if (btnGoogleLoginText) btnGoogleLoginText.textContent = isHe ? "המשך עם Google" : "Continue with Google";
+
+      const lblAuthDivider = document.getElementById('lbl-auth-divider');
+      if (lblAuthDivider) lblAuthDivider.textContent = isHe ? "או" : "or";
+
+      const lblAuthSubmit = document.getElementById('lbl-auth-submit');
+      if (lblAuthSubmit) {
+        lblAuthSubmit.textContent = currentAuthTab === 'signup'
+          ? (isHe ? "צור חשבון" : "Create Account")
+          : (isHe ? "התחברות" : "Log In");
+      }
+
+      const btnAuthForgot = document.getElementById('btn-auth-forgot-password');
+      if (btnAuthForgot) btnAuthForgot.textContent = isHe ? "שכחת סיסמה?" : "Forgot password?";
 
       const btnLogoutLabel = document.getElementById('btn-logout-label');
       if (btnLogoutLabel) btnLogoutLabel.textContent = t.authLogout;
