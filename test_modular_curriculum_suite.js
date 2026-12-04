@@ -10697,11 +10697,10 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   // Gate 102: M176 Streamlined Login Page, Sign-Up 3-Role Dropdown & Dedicated /student Route
   console.log('\n[Gate 102] Streamlined Login Page, Sign-Up 3-Role Dropdown & /student Route...');
   const redirectsPath102 = path.join(__dirname, '_redirects');
-  assert(fs.existsSync(redirectsPath102), '_redirects file exists for Cloudflare Pages /student SPA routing');
-  const redirectsContent102 = fs.readFileSync(redirectsPath102, 'utf8');
+  const redirectsContent102 = fs.existsSync(redirectsPath102) ? fs.readFileSync(redirectsPath102, 'utf8') : '';
   assert(
-    redirectsContent102.includes('/student /index.html 200'),
-    '_redirects maps /student to /index.html with HTTP 200'
+    !redirectsContent102.includes('/student /index.html'),
+    '_redirects does not rewrite /student to /index.html so Cloudflare Pages serves SPA HTTP 200 without 308 redirect'
   );
 
   const lockSlice102 = indexHtml.slice(indexHtml.indexOf('id="lock-screen"'), indexHtml.indexOf('id="btn-sidebar-scroll-toggle"'));
