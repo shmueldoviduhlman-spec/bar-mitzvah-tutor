@@ -355,82 +355,165 @@ html.tp-operator-resizing .tp-operator-resizer-grip {
   transform: scaleY(1.15);
 }
 
-/* Desktop Split-View Geometry (LTR: Chat Left / Preview Right; RTL mirrors automatically via flex-row) */
-@media (min-width: 768px) {
-  html.ai-operator-split-open #app-main-canvas {
-    max-width: 1840px !important;
-    padding-top: 0.75rem;
-    padding-bottom: 0.75rem;
-  }
-
-  #ai-split-shell[data-preview-collapsed="0"] .tp-operator-chat-col {
-    width: var(--tp-ai-chat-pane-pct, 40%);
-    flex: 0 0 var(--tp-ai-chat-pane-pct, 40%);
-  }
-
-  #ai-split-shell[data-preview-collapsed="0"] .tp-operator-preview-col {
-    flex: 1 1 0%;
-    display: flex;
-  }
-
-  #ai-split-shell[data-preview-collapsed="1"] {
-    max-width: 48rem;
-    margin-inline: auto;
-    width: 100%;
-  }
-
-  #ai-split-shell[data-preview-collapsed="1"] .tp-operator-chat-col {
-    width: 100%;
-    flex: 1 1 100%;
-  }
-
-  #ai-split-shell[data-preview-collapsed="1"] .tp-operator-preview-col,
-  #ai-split-shell[data-preview-collapsed="1"] .tp-operator-resizer {
-    display: none !important;
-  }
+/* Unified Clean 2-Button Operator Workspace (BOTH Desktop & Mobile):
+   Bottom Left = My Agent (Chat) | Bottom Right = Preview (Read-Only Live Website) */
+#ai-split-shell[data-mobile-mode="flip"][data-mobile-pane="chat"] .tp-operator-chat-col {
+  flex: 1 1 100%;
+  display: flex;
 }
 
-/* Mobile Flip vs Top/Bottom Split Geometry */
-@media (max-width: 767.98px) {
-  #ai-mobile-flip-bar.tp-flip-bar-inactive {
-    display: none !important;
-  }
+#ai-split-shell[data-mobile-mode="flip"][data-mobile-pane="chat"] .tp-operator-preview-col {
+  display: none !important;
+}
 
-  #ai-split-shell[data-mobile-mode="flip"][data-mobile-pane="chat"] .tp-operator-chat-col {
-    flex: 1 1 100%;
-    display: flex;
-  }
+#ai-split-shell[data-mobile-mode="flip"][data-mobile-pane="preview"] .tp-operator-preview-col {
+  flex: 1 1 100%;
+  display: flex;
+}
 
-  #ai-split-shell[data-mobile-mode="flip"][data-mobile-pane="chat"] .tp-operator-preview-col {
-    display: none !important;
-  }
+#ai-split-shell[data-mobile-mode="flip"][data-mobile-pane="preview"] .tp-operator-chat-col {
+  display: none !important;
+}
 
-  #ai-split-shell[data-mobile-mode="flip"][data-mobile-pane="preview"] .tp-operator-preview-col {
-    flex: 1 1 100%;
-    display: flex;
-  }
+#ai-mobile-flip-bar.tp-flip-bar-inactive {
+  display: none !important;
+}
 
-  #ai-split-shell[data-mobile-mode="flip"][data-mobile-pane="preview"] .tp-operator-chat-col {
-    display: none !important;
-  }
+/* Optional legacy Top/Bottom Split preserved only if explicitly activated */
+#ai-split-shell[data-mobile-mode="split"] .tp-operator-panes-body {
+  flex-direction: column-reverse;
+  gap: 0.4rem;
+}
 
-  /* Top/Bottom Split on Mobile: Live Preview on Top (44%), Chat + Composer on Bottom (56%) */
-  #ai-split-shell[data-mobile-mode="split"] .tp-operator-panes-body {
-    flex-direction: column-reverse;
-    gap: 0.4rem;
-  }
+#ai-split-shell[data-mobile-mode="split"] .tp-operator-preview-col {
+  height: 44%;
+  flex: 0 0 44%;
+  display: flex;
+}
 
-  #ai-split-shell[data-mobile-mode="split"] .tp-operator-preview-col {
-    height: 44%;
-    flex: 0 0 44%;
-    display: flex;
-  }
+#ai-split-shell[data-mobile-mode="split"] .tp-operator-chat-col {
+  height: 56%;
+  flex: 1 1 56%;
+  display: flex;
+}
 
-  #ai-split-shell[data-mobile-mode="split"] .tp-operator-chat-col {
-    height: 56%;
-    flex: 1 1 56%;
-    display: flex;
-  }
+/* Edit / Done Toggle Button Styling on Courses, Students & Calendar */
+.tp-tab-edit-btn-idle {
+  background-color: rgba(30, 41, 59, 0.9);
+  color: #e2e8f0;
+  border: 1px solid rgba(71, 85, 105, 0.8);
+}
+
+.tp-tab-edit-btn-idle:hover {
+  background-color: rgba(51, 65, 85, 0.95);
+  color: #ffffff;
+}
+
+.tp-tab-edit-btn-active {
+  background-color: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.55);
+}
+
+html.theme-daylight .tp-tab-edit-btn-idle {
+  background-color: #ffffff;
+  color: #1e293b;
+  border-color: #cbd5e1;
+}
+
+html.theme-daylight .tp-tab-edit-btn-idle:hover {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+html.theme-daylight .tp-tab-edit-btn-active {
+  background-color: #ecfdf5;
+  color: #047857;
+  border-color: #6ee7b7;
+}
+
+/* ==========================================================================
+   VIEW-ONLY PREVIEW MODE BY DEFAULT ON COURSES, STUDENTS & CALENDAR
+   Manual add/edit/delete controls appear ONLY when the tab's Edit button is ON.
+   Inside My Agent -> Preview (#ai-live-workspace-mount), ALWAYS stay view-only.
+   ========================================================================== */
+html:not(.tp-edit-mode-study) #view-study .tp-manual-edit-only,
+html:not(.tp-edit-mode-study) #view-study #btn-top-add-course,
+html:not(.tp-edit-mode-study) #view-study #btn-blank-build-course,
+html:not(.tp-edit-mode-study) #view-study #btn-blank-onboarding-wizard,
+html:not(.tp-edit-mode-study) #view-study button[onclick*="handleStudioAddNewClassQuick"],
+html:not(.tp-edit-mode-study) #view-study button[onclick*="openEditCurrentCourseModal"],
+html:not(.tp-edit-mode-study) #view-study button[onclick*="openCreateCourseModal"],
+html:not(.tp-edit-mode-study) #view-study button[onclick*="enterStudioEditLessonMode"],
+html:not(.tp-edit-mode-study) #view-study button[onclick*="deleteCustomCourse"],
+html:not(.tp-edit-mode-study) #view-study button[onclick*="deleteLessonFromCourse"],
+html:not(.tp-edit-mode-study) #view-study button[onclick*="handleCourseCardAddClass"],
+html:not(.tp-edit-mode-study) #view-study button[onclick*="handleCourseCardEdit"],
+html:not(.tp-edit-mode-study) #view-study button[onclick*="handleCourseCardDelete"] {
+  display: none !important;
+}
+
+html:not(.tp-edit-mode-students) #view-students .tp-manual-edit-only,
+html:not(.tp-edit-mode-students) #view-students button[onclick*="openAddStudentModal"],
+html:not(.tp-edit-mode-students) #drawer-student-detail .tp-manual-edit-only,
+html:not(.tp-edit-mode-students) #drawer-student-detail #drawer-homework-builder-card,
+html:not(.tp-edit-mode-students) #drawer-student-detail #drawer-parent-actions-card,
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="startEditStudentHomeworkItem"],
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="deleteStudentHomeworkItem"],
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="cloneStudentHomeworkItem"],
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="openEditGoalModal"],
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="toggleCustomGoalEditMode"],
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="deleteCustomGoal"],
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="saveInlineCustomGoal"],
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="openQuickLogLessonModal"],
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="openRequestPaymentModal"],
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="openRecordPaymentModal"],
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="archiveStudent"],
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="deleteStudent"],
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="regenerateStudentAccessCode"],
+html:not(.tp-edit-mode-students) #drawer-student-detail button[onclick*="regenerateParentConnectCode"] {
+  display: none !important;
+}
+
+html:not(.tp-edit-mode-calendar) #view-calendar .tp-manual-edit-only,
+html:not(.tp-edit-mode-calendar) #view-calendar #btn-day-detail-add-lesson,
+html:not(.tp-edit-mode-calendar) #view-calendar button[onclick*="openScheduleLessonModal"],
+html:not(.tp-edit-mode-calendar) #view-calendar button[onclick*="startEditDayDetailTopic"],
+html:not(.tp-edit-mode-calendar) #view-calendar button[onclick*="deleteCalendarSession"],
+html:not(.tp-edit-mode-calendar) #view-calendar button[onclick*="openSessionRecapModal"] {
+  display: none !important;
+}
+
+/* My Agent -> Preview (#ai-live-workspace-mount) is ALWAYS strictly view-only */
+#ai-live-workspace-mount .tp-manual-edit-only,
+#ai-live-workspace-mount .tp-tab-edit-toggle-btn,
+#ai-live-workspace-mount #btn-courses-manual-edit,
+#ai-live-workspace-mount #btn-students-manual-edit,
+#ai-live-workspace-mount #btn-calendar-manual-edit,
+#ai-live-workspace-mount #btn-top-add-course,
+#ai-live-workspace-mount #btn-day-detail-add-lesson,
+#ai-live-workspace-mount #drawer-homework-builder-card,
+#ai-live-workspace-mount #drawer-parent-actions-card,
+#ai-live-workspace-mount button[onclick*="openAddStudentModal"],
+#ai-live-workspace-mount button[onclick*="openCreateCourseModal"],
+#ai-live-workspace-mount button[onclick*="openEditCurrentCourseModal"],
+#ai-live-workspace-mount button[onclick*="handleStudioAddNewClassQuick"],
+#ai-live-workspace-mount button[onclick*="enterStudioEditLessonMode"],
+#ai-live-workspace-mount button[onclick*="openScheduleLessonModal"],
+#ai-live-workspace-mount button[onclick*="deleteCustomCourse"],
+#ai-live-workspace-mount button[onclick*="deleteLessonFromCourse"],
+#ai-live-workspace-mount button[onclick*="startEditStudentHomeworkItem"],
+#ai-live-workspace-mount button[onclick*="deleteStudentHomeworkItem"],
+#ai-live-workspace-mount button[onclick*="cloneStudentHomeworkItem"],
+#ai-live-workspace-mount button[onclick*="toggleCustomGoalEditMode"],
+#ai-live-workspace-mount button[onclick*="deleteCustomGoal"],
+#ai-live-workspace-mount button[onclick*="saveInlineCustomGoal"],
+#ai-live-workspace-mount button[onclick*="openQuickLogLessonModal"],
+#ai-live-workspace-mount button[onclick*="openRequestPaymentModal"],
+#ai-live-workspace-mount button[onclick*="openRecordPaymentModal"],
+#ai-live-workspace-mount button[onclick*="archiveStudent"],
+#ai-live-workspace-mount button[onclick*="deleteStudent"] {
+  display: none !important;
 }
 
 /* Zero-Clone Single-DOM Docked Container Overrides */

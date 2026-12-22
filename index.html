@@ -87,7 +87,7 @@
   </style>
 
   <!-- Precompiled Tailwind CSS (Zero Runtime Overhead) -->
-  <link rel="stylesheet" href="src/tailwind.generated.css?v=19">
+  <link rel="stylesheet" href="src/tailwind.generated.css?v=20">
   <script defer src="/legal-config.js?v=1"></script>
   <!-- Lucide Icons CDN (Pinned & Deferred) -->
   <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
@@ -1933,11 +1933,14 @@
               </div>
               <div id="courses-directory-top-actions" class="flex items-center gap-2.5 shrink-0 flex-wrap">
                 <button onclick="openExtensionBridgeModal()" id="btn-open-extension-bridge" class="hidden" aria-hidden="true">Web Clipper</button>
-                <button type="button" onclick="openCurrentCourseInMyAgent()" id="btn-courses-dir-open-in-agent" class="flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-bold transition active:scale-95" data-i18n-title-en="Open Courses in My Agent Split View" data-i18n-title-he="פתח קורסים בתצוגה מפוצלת בסוכן שלי" title="Open Courses in My Agent Split View">
-                  <i data-lucide="bot" class="w-4 h-4 text-brand-400"></i>
+                <button type="button" onclick="openCurrentCourseInMyAgent()" id="btn-courses-dir-open-in-agent" class="hidden" aria-hidden="true">
                   <span data-i18n-en="Open in My Agent" data-i18n-he="פתח בסוכן שלי">Open in My Agent</span>
                 </button>
-                <button onclick="openCreateCourseModal('ai')" id="btn-top-add-course" class="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-500 hover:from-indigo-500 hover:to-cyan-400 text-white text-xs sm:text-sm font-bold transition active:scale-95 shadow-lg shadow-cyan-500/20 keep-white">
+                <button type="button" id="btn-courses-manual-edit" onclick="toggleTabManualEditMode('study')" aria-pressed="false" class="tp-tab-edit-toggle-btn tp-tab-edit-btn-idle flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition active:scale-95">
+                  <i id="icon-courses-manual-edit" data-lucide="pencil" class="w-4 h-4"></i>
+                  <span id="lbl-courses-manual-edit" data-i18n-en="Edit" data-i18n-he="עריכה">Edit</span>
+                </button>
+                <button onclick="openCreateCourseModal('ai')" id="btn-top-add-course" class="tp-manual-edit-only flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-500 hover:from-indigo-500 hover:to-cyan-400 text-white text-xs sm:text-sm font-bold transition active:scale-95 shadow-lg shadow-cyan-500/20 keep-white">
                   <i data-lucide="plus-circle" class="w-4 h-4"></i>
                   <span data-i18n-en="Add a New Course" data-i18n-he="הוסף קורס חדש">Add a New Course</span>
                   <span class="sr-only">+ Add a New Course</span>
@@ -1988,17 +1991,16 @@
                 <button onclick="openStudioAiCoPilotModal()" class="hidden" aria-hidden="true">AI Co-Pilot</button>
                 <button onclick="openAddCustomLessonModal()" class="hidden" aria-hidden="true">Legacy Add Class</button>
                 <button onclick="openAiCreateClassModal()" class="hidden" aria-hidden="true">AI Create Class</button>
-                <button onclick="handleStudioAddNewClassQuick()" class="flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-500 hover:from-indigo-500 hover:to-cyan-400 text-white text-xs font-bold transition active:scale-95 shadow-md shadow-cyan-500/20 keep-white">
+                <button onclick="handleStudioAddNewClassQuick()" class="tp-manual-edit-only flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-500 hover:from-indigo-500 hover:to-cyan-400 text-white text-xs font-bold transition active:scale-95 shadow-md shadow-cyan-500/20 keep-white">
                   <i data-lucide="plus" class="w-4 h-4"></i>
                   <span data-i18n-en="New Lesson" data-i18n-he="שיעור חדש">New Lesson</span>
                 </button>
-                <button type="button" id="btn-course-open-in-agent" onclick="openCurrentCourseInMyAgent()" class="flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition active:scale-95" data-i18n-title-en="Open this Course live in My Agent" data-i18n-title-he="פתח קורס זה בתצוגה חיה בסוכן שלי" title="Open this Course live in My Agent">
-                  <i data-lucide="bot" class="w-3.5 h-3.5 text-brand-400"></i>
+                <button type="button" id="btn-course-open-in-agent" onclick="openCurrentCourseInMyAgent()" class="hidden" aria-hidden="true">
                   <span data-i18n-en="Open in My Agent" data-i18n-he="פתח בסוכן שלי">Open in My Agent</span>
                 </button>
-                <button onclick="openEditCurrentCourseModal()" class="flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition active:scale-95" data-i18n-title-en="Edit Course Architecture, AI Playbook, or Delete Course" data-i18n-title-he="עריכת מבנה הקורס, הנחיות AI או מחיקת קורס" title="Edit Course Architecture, AI Playbook, or Delete Course">
-                  <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-400"></i>
-                  <span data-i18n-en="Edit Course with AI" data-i18n-he="עריכת קורס עם AI">Edit Course with AI</span>
+                <button onclick="openEditCurrentCourseModal()" class="tp-manual-edit-only flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition active:scale-95" data-i18n-title-en="Course Settings" data-i18n-title-he="הגדרות קורס" title="Course Settings">
+                  <i data-lucide="settings" class="w-3.5 h-3.5 text-slate-300"></i>
+                  <span data-i18n-en="Course Settings" data-i18n-he="הגדרות קורס">Course Settings</span>
                 </button>
               </div>
             </div>
@@ -2442,11 +2444,17 @@
           </p>
         </div>
 
-        <!-- Add Student Button -->
-        <button onclick="openAddStudentModal()" class="flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold transition active:scale-95 shadow-md">
-          <i data-lucide="user-plus" class="w-4 h-4"></i>
-          <span id="btn-add-student">+ Add New Student</span>
-        </button>
+        <!-- Students Header Actions: Edit Toggle + Add Student (Manual Edit Only) -->
+        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+          <button type="button" id="btn-students-manual-edit" onclick="toggleTabManualEditMode('students')" aria-pressed="false" class="tp-tab-edit-toggle-btn tp-tab-edit-btn-idle flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition active:scale-95">
+            <i id="icon-students-manual-edit" data-lucide="pencil" class="w-3.5 h-3.5"></i>
+            <span id="lbl-students-manual-edit" data-i18n-en="Edit" data-i18n-he="עריכה">Edit</span>
+          </button>
+          <button onclick="openAddStudentModal()" class="tp-manual-edit-only flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold transition active:scale-95 shadow-md">
+            <i data-lucide="user-plus" class="w-4 h-4"></i>
+            <span id="btn-add-student">+ Add New Student</span>
+          </button>
+        </div>
       </div>
 
       <!-- Active Student Selector & Overview -->
@@ -2518,17 +2526,12 @@
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            id="btn-calendar-open-in-agent"
-            onclick="openCurrentCalendarInMyAgent()"
-            class="px-3 py-1.5 rounded-xl bg-slate-800/85 hover:bg-slate-700 text-slate-200 border border-slate-700/70 text-xs font-bold transition active:scale-95 flex items-center gap-1.5"
-            data-i18n-title-en="Open Calendar live in My Agent"
-            data-i18n-title-he="פתח יומן בתצוגה חיה בסוכן שלי"
-            title="Open Calendar live in My Agent"
-          >
-            <i data-lucide="bot" class="w-3.5 h-3.5 text-brand-400"></i>
+          <button type="button" id="btn-calendar-open-in-agent" onclick="openCurrentCalendarInMyAgent()" class="hidden" aria-hidden="true">
             <span data-i18n-en="Open in My Agent" data-i18n-he="פתח בסוכן שלי">Open in My Agent</span>
+          </button>
+          <button type="button" id="btn-calendar-manual-edit" onclick="toggleTabManualEditMode('calendar')" aria-pressed="false" class="tp-tab-edit-toggle-btn tp-tab-edit-btn-idle flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95">
+            <i id="icon-calendar-manual-edit" data-lucide="pencil" class="w-3.5 h-3.5"></i>
+            <span id="lbl-calendar-manual-edit" data-i18n-en="Edit" data-i18n-he="עריכה">Edit</span>
           </button>
           <!-- Calendar View Mode Switcher (Month vs Week) -->
           <div class="flex items-center p-1 rounded-xl bg-slate-800/80 border border-slate-700/60 shrink-0">
@@ -2601,14 +2604,15 @@
         <span id="lbl-ai-btn-external" data-i18n-en="Connect External AI" data-i18n-he="חיבור AI חיצוני">Connect External AI</span>
       </button>
 
-      <!-- Unified Operator Split-View Shell (Chat Pane + Resizer + Live TutorPilot Workspace) -->
+      <!-- Clean Two-View Operator Shell: Minimal Top Bar + Single Active Pane + 2 Bottom Buttons (My Agent | Preview) -->
       <div id="ai-split-shell" data-mobile-mode="flip" data-mobile-pane="chat" data-preview-collapsed="0" class="tp-operator-split-shell flex flex-col h-full md:h-[calc(100dvh-3.5rem)]">
 
-        <!-- Calm Top Operator Header Bar (Shared Across Mobile & Desktop) -->
-        <div id="ai-operator-top-bar" class="shrink-0 flex items-center justify-between gap-2 px-2 sm:px-3.5 py-2 border-b border-slate-800/70 tp-op-topbar">
+        <!-- Minimal Top Operator Header Bar (Context Pill + Undo + My Rules Only) -->
+        <div id="ai-operator-top-bar" class="shrink-0 flex items-center justify-between gap-2 px-2 sm:px-4 py-2 border-b border-slate-800/70 tp-op-topbar">
           <div class="flex items-center gap-2 min-w-0">
             <i data-lucide="bot" class="w-4 h-4 text-brand-400 shrink-0"></i>
-            <span class="text-xs sm:text-sm font-bold text-slate-200 truncate" data-i18n-en="My Agent" data-i18n-he="הסוכן שלי">My Agent</span>
+            <span class="text-xs sm:text-sm font-bold text-slate-200 shrink-0" data-i18n-en="My Agent" data-i18n-he="הסוכן שלי">My Agent</span>
+            <span id="ai-operator-active-context-label" class="px-2 py-0.5 rounded-full tp-op-pill text-[11px] font-semibold truncate max-w-[160px] sm:max-w-[260px]">Students</span>
           </div>
           <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <!-- Session Multi-Step Undo Button -->
@@ -2625,31 +2629,11 @@
               <span id="ai-operator-undo-count" class="hidden px-1.5 py-0.5 rounded-md bg-brand-500/20 text-brand-300 text-[10px] font-bold leading-none">0</span>
             </button>
 
-            <!-- Mobile Layout Mode Switcher (Flip vs Top/Bottom Split) -->
-            <button
-              type="button"
-              id="btn-ai-mobile-layout-toggle"
-              onclick="toggleAiMobileLayoutMode()"
-              class="md:hidden px-2.5 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs font-semibold flex items-center gap-1 transition active:scale-95"
-              data-i18n-title-en="Switch between 1-Tap Flip and Top/Bottom Split"
-              data-i18n-title-he="החלף בין מעבר בלחיצה לפיצול עליון/תחתון"
-              title="Switch between 1-Tap Flip and Top/Bottom Split"
-            >
-              <i data-lucide="rows-2" class="w-3.5 h-3.5 text-sky-400"></i>
-              <span id="lbl-ai-mobile-layout-mode" class="text-[11px]">Flip</span>
+            <!-- Legacy Layout Controls Kept Hidden for Zero Missing DOM IDs -->
+            <button type="button" id="btn-ai-mobile-layout-toggle" onclick="toggleAiMobileLayoutMode()" class="hidden" aria-hidden="true">
+              <span id="lbl-ai-mobile-layout-mode">Flip</span>
             </button>
-
-            <!-- Desktop Collapse / Expand Live Preview Toggle -->
-            <button
-              type="button"
-              id="btn-ai-toggle-live-preview"
-              onclick="toggleAiLivePreviewPane()"
-              class="hidden md:inline-flex px-2.5 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs font-semibold items-center gap-1.5 transition active:scale-95"
-              data-i18n-title-en="Show or hide the live TutorPilot side preview"
-              data-i18n-title-he="הצג או הסתר את חלונית התצוגה החיה"
-              title="Show or hide the live TutorPilot side preview"
-            >
-              <i data-lucide="panel-right" class="w-3.5 h-3.5 text-sky-400 rtl:rotate-180"></i>
+            <button type="button" id="btn-ai-toggle-live-preview" onclick="toggleAiLivePreviewPane()" class="hidden" aria-hidden="true">
               <span id="lbl-ai-toggle-live-preview" data-i18n-en="Hide Preview" data-i18n-he="הסתר תצוגה">Hide Preview</span>
             </button>
 
@@ -2667,34 +2651,11 @@
           </div>
         </div>
 
-        <!-- Mobile 1-Tap Chat / Live Preview Flip Bar (Visible on mobile when mode === 'flip') -->
-        <div id="ai-mobile-flip-bar" class="md:hidden shrink-0 px-2 pt-1.5 pb-1 flex items-center gap-1.5 border-b border-slate-800/60 tp-op-flipbar">
-          <button
-            type="button"
-            id="btn-ai-mobile-tab-chat"
-            onclick="switchAiMobileActivePane('chat')"
-            class="flex-1 py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition tp-op-dock-tab-active"
-          >
-            <i data-lucide="message-square" class="w-3.5 h-3.5"></i>
-            <span data-i18n-en="Chat" data-i18n-he="צ׳אט">Chat</span>
-          </button>
-          <button
-            type="button"
-            id="btn-ai-mobile-tab-preview"
-            onclick="switchAiMobileActivePane('preview')"
-            class="flex-1 py-1.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition tp-op-dock-tab-idle relative"
-          >
-            <i data-lucide="layout-panel-left" class="w-3.5 h-3.5"></i>
-            <span data-i18n-en="Live Preview" data-i18n-he="תצוגה חיה">Live Preview</span>
-            <span id="ai-mobile-preview-dot" class="hidden w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          </button>
-        </div>
+        <!-- Single Clean Pane Body (Full Width My Agent Chat OR Full Width Read-Only Live Preview) -->
+        <div id="ai-split-panes-body" class="tp-operator-panes-body flex-1 min-h-0 flex flex-col overflow-hidden py-1.5 sm:py-2">
 
-        <!-- Split Workspace Body (Desktop Side-by-Side / Mobile Flip or Top-Bottom Split) -->
-        <div id="ai-split-panes-body" class="tp-operator-panes-body flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-
-          <!-- PANE A: CHAT DISCUSSION & COMPOSER -->
-          <div id="ai-chat-pane-col" class="tp-operator-chat-col flex flex-col min-h-0 min-w-0 overflow-hidden">
+          <!-- PANE A: CHAT DISCUSSION & COMPOSER (Left Bottom Button: My Agent) -->
+          <div id="ai-chat-pane-col" class="tp-operator-chat-col flex flex-col min-h-0 min-w-0 overflow-hidden max-w-3xl mx-auto w-full flex-1">
             <div class="flex-1 min-h-0 flex flex-col overflow-hidden">
               <div id="ai-chat-messages" class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-1 sm:px-3.5 py-3 space-y-4">
                 <!-- Rendered dynamically -->
@@ -2706,7 +2667,7 @@
               </div>
             </div>
 
-            <!-- Scoped Smart Context Pill (Visible when launched via Open in My Agent) -->
+            <!-- Scoped Smart Context Pill (Visible when launched with pinned focus) -->
             <div id="ai-pinned-context-bar" class="hidden shrink-0 px-2 sm:px-3.5 pb-1"></div>
 
             <!-- SPACIOUS WHATSAPP / GEMINI STYLE COMPOSER -->
@@ -2763,45 +2724,61 @@
             </div>
           </div>
 
-          <!-- DESKTOP DRAGGABLE RESIZER DIVIDER -->
-          <div
-            id="ai-split-resizer"
-            role="separator"
-            aria-orientation="vertical"
-            title="Drag to resize Chat and Live Workspace"
-            class="hidden md:flex tp-operator-resizer shrink-0 items-center justify-center select-none"
-          >
+          <!-- Hidden Legacy Resizer (Preserved for Zero Missing DOM IDs) -->
+          <div id="ai-split-resizer" role="separator" aria-hidden="true" class="hidden">
             <div class="tp-operator-resizer-grip"></div>
           </div>
 
-          <!-- PANE B: LIVE TUTORPILOT WORKSPACE (ZERO-CLONE SINGLE-DOM DOCK) -->
-          <div id="ai-live-workspace-pane" class="tp-operator-preview-col flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden rounded-2xl border border-slate-800/80 bg-slate-950/60">
+          <!-- PANE B: CLEAN VIEW-ONLY LIVE PREVIEW (Right Bottom Button: Preview) -->
+          <div id="ai-live-workspace-pane" class="tp-operator-preview-col flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden rounded-2xl border border-slate-800/80 bg-slate-950/60 max-w-5xl mx-auto w-full">
             <div id="ai-live-workspace-header" class="shrink-0 px-3 py-2 border-b border-slate-800/80 flex items-center justify-between gap-2 flex-wrap tp-op-preview-header">
               <div class="flex items-center gap-2 min-w-0">
                 <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
-                <span id="ai-live-workspace-title" class="text-xs font-bold text-slate-200 truncate">Live Students Workspace</span>
+                <span id="ai-live-workspace-title" class="text-xs font-bold text-slate-200 truncate">Students</span>
               </div>
               <div class="flex items-center gap-1 shrink-0">
+                <button type="button" id="btn-ai-dock-switch-course" onclick="switchOperatorDockedTab('course')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition tp-op-dock-tab-idle">
+                  <span data-i18n-en="Courses" data-i18n-he="קורסים">Courses</span>
+                </button>
                 <button type="button" id="btn-ai-dock-switch-students" onclick="switchOperatorDockedTab('students')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition tp-op-dock-tab-active">
                   <span data-i18n-en="Students" data-i18n-he="תלמידים">Students</span>
                 </button>
                 <button type="button" id="btn-ai-dock-switch-calendar" onclick="switchOperatorDockedTab('calendar')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition tp-op-dock-tab-idle">
                   <span data-i18n-en="Calendar" data-i18n-he="יומן">Calendar</span>
                 </button>
-                <button type="button" id="btn-ai-dock-switch-course" onclick="switchOperatorDockedTab('course')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition tp-op-dock-tab-idle">
-                  <span data-i18n-en="Courses" data-i18n-he="קורסים">Courses</span>
-                </button>
-                <button type="button" id="btn-ai-open-full-tab" onclick="openDockedViewInFullTab()" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition" data-i18n-title-en="Open Full Screen Tab" data-i18n-title-he="פתח בלשונית מלאה" title="Open Full Screen Tab">
-                  <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
-                </button>
+                <button type="button" id="btn-ai-open-full-tab" onclick="openDockedViewInFullTab()" class="hidden" aria-hidden="true"></button>
               </div>
             </div>
             <div id="ai-live-workspace-mount" class="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-2 sm:p-3 relative">
-              <!-- Live single-DOM view (#drawer-student-detail, #view-students, #view-calendar, or #view-study) docks here -->
+              <!-- Live view-only single-DOM container (#drawer-student-detail, #view-students, #view-calendar, or #view-study) docks here -->
             </div>
           </div>
 
         </div>
+
+        <!-- TWO CLEAN BOTTOM SWITCHER BUTTONS (Visible on BOTH Mobile & Desktop): Left = My Agent | Right = Preview -->
+        <div id="ai-mobile-flip-bar" class="shrink-0 px-2 sm:px-4 pt-2 pb-1.5 flex items-center gap-2 border-t border-slate-800/70 tp-op-flipbar max-w-3xl mx-auto w-full rounded-t-2xl">
+          <button
+            type="button"
+            id="btn-ai-mobile-tab-chat"
+            onclick="switchAiMobileActivePane('chat')"
+            class="flex-1 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition tp-op-dock-tab-active"
+          >
+            <i data-lucide="bot" class="w-4 h-4"></i>
+            <span data-i18n-en="My Agent" data-i18n-he="הסוכן שלי">My Agent</span>
+          </button>
+          <button
+            type="button"
+            id="btn-ai-mobile-tab-preview"
+            onclick="switchAiMobileActivePane('preview')"
+            class="flex-1 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition tp-op-dock-tab-idle relative"
+          >
+            <i data-lucide="eye" class="w-4 h-4"></i>
+            <span data-i18n-en="Preview" data-i18n-he="תצוגה מקדימה">Preview</span>
+            <span id="ai-mobile-preview-dot" class="hidden w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          </button>
+        </div>
+
       </div>
 
     </section>
@@ -5392,12 +5369,10 @@
           <button type="button" id="btn-drawer-outreach" onclick="if(APP_STATE.activeStudentDrawerId) openOutreachModal(APP_STATE.activeStudentDrawerId, 'parent')" class="hidden" aria-hidden="true">
             <span data-i18n-en="Update" data-i18n-he="עדכון">Update</span>
           </button>
-          <button type="button" id="btn-drawer-open-in-agent" onclick="openCurrentStudentInMyAgent()" class="tp-hide-when-docked flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs rounded-xl font-bold transition" data-i18n-title-en="Open Student live in My Agent" data-i18n-title-he="פתח תלמיד זה בתצוגה חיה בסוכן שלי" title="Open Student live in My Agent">
-            <i data-lucide="bot" class="w-3.5 h-3.5 text-brand-400"></i>
+          <button type="button" id="btn-drawer-open-in-agent" onclick="openCurrentStudentInMyAgent()" class="hidden" aria-hidden="true">
             <span data-i18n-en="My Agent" data-i18n-he="בסוכן שלי">My Agent</span>
           </button>
-          <button type="button" id="btn-drawer-toggle-ai" onclick="toggleStudentDrawerAi()" class="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs rounded-xl font-bold transition" data-i18n-title-en="AI Profile Assistant" data-i18n-title-he="עוזר AI לפרופיל" title="AI Profile Assistant">
-            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-brand-400"></i>
+          <button type="button" id="btn-drawer-toggle-ai" onclick="toggleStudentDrawerAi()" class="hidden" aria-hidden="true">
             <span data-i18n-en="AI" data-i18n-he="עוזר AI">AI</span>
           </button>
           <button type="button" onclick="switchTab('study'); closeStudentDrawer();" class="hidden" aria-hidden="true">
@@ -18872,6 +18847,9 @@
       APP_STATE.insideCourseId = null;
       if (typeof studioScreenMode !== 'undefined') studioScreenMode = 'list';
       renderLessonsCategoryView();
+      if (typeof TP_OPERATOR_WORKSPACE !== 'undefined' && TP_OPERATOR_WORKSPACE && typeof TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi === 'function') {
+        TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi();
+      }
     }
 
     function openCourseClassesView(courseId) {
@@ -18879,6 +18857,9 @@
       APP_STATE.activeCourseId = courseId;
       studioScreenMode = 'list';
       renderLessonsCategoryView();
+      if (typeof TP_OPERATOR_WORKSPACE !== 'undefined' && TP_OPERATOR_WORKSPACE && typeof TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi === 'function') {
+        TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi();
+      }
     }
 
     function handleSelectCoursePill(courseId) {
@@ -19475,6 +19456,9 @@
       APP_STATE.expandedCustomLessonIds[lessonId] = true;
       studioScreenMode = 'read';
       renderCourseStudio(APP_STATE.insideCourseId || APP_STATE.activeCourseId, lessonId);
+      if (typeof TP_OPERATOR_WORKSPACE !== 'undefined' && TP_OPERATOR_WORKSPACE && typeof TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi === 'function') {
+        TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi();
+      }
     }
 
     function enterStudioEditLessonMode(courseId, lessonId) {
@@ -21638,8 +21622,8 @@ Return ONLY the updated value matching the Format Requirement cleanly. Write nat
             ${statusBadgeHtml}
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" onclick="event.stopPropagation(); toggleLessonSectionCollapse('edit', '${lId}', '${sec.id}', true); toggleSectionTweakBar('${sec.id}', true);" class="text-[11px] px-2.5 py-1 rounded-xl bg-slate-800/80 hover:bg-indigo-500/20 text-indigo-300 border border-slate-700 hover:border-indigo-400/50 flex items-center gap-1 font-semibold transition">
-              <i data-lucide="wand-2" class="w-3 h-3"></i> ${isHe ? 'דיוק עם AI' : 'AI Refine'}
+            <button type="button" onclick="event.stopPropagation(); toggleLessonSectionCollapse('edit', '${lId}', '${sec.id}', true); toggleSectionTweakBar('${sec.id}', true);" class="hidden" aria-hidden="true">
+              <span class="sr-only">${isHe ? 'דיוק עם AI' : 'AI Refine'}</span>
             </button>
             <span class="p-1.5 rounded-xl bg-slate-950/80 group-hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition inline-flex items-center justify-center" title="${isExpanded ? (isHe ? 'כווץ חלק' : 'Collapse section') : (isHe ? 'הרחב חלק' : 'Expand section')}">
               <i id="sec-chev-edit-${sec.id}" data-lucide="chevron-down" class="w-3.5 h-3.5 transition-transform duration-150" style="${isExpanded ? 'transform:rotate(180deg);' : ''}"></i>
@@ -40168,12 +40152,10 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
         }
       }
 
-      // Update top sticky header button states
+      // Keep legacy AI drawer toggle permanently hidden so manual editing pages have zero AI buttons
       const aiToggleBtn = document.getElementById('btn-drawer-toggle-ai');
       if (aiToggleBtn) {
-        aiToggleBtn.className = drawerAiOpenMap[student.id]
-          ? 'flex items-center gap-1.5 px-2.5 py-1.5 bg-brand-600 text-white keep-white text-xs rounded-xl font-bold shadow transition'
-          : 'flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs rounded-xl font-bold transition';
+        aiToggleBtn.className = 'hidden';
       }
 
       // Render Clean Hero Overview Header (visible on Hub Home Page; hidden inside sub-pages for full screen focus)
@@ -42715,12 +42697,18 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
       if (!studentId) return;
       drawerParentSubTabMap[studentId] = sectionName === 'messages' ? 'messages' : 'billing';
       renderStudentDrawer(studentId, true);
+      if (typeof TP_OPERATOR_WORKSPACE !== 'undefined' && TP_OPERATOR_WORKSPACE && typeof TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi === 'function') {
+        TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi();
+      }
     }
 
     function switchStudentDrawerSettingsSubTab(studentId, sectionName) {
       if (!studentId) return;
       drawerSettingsSubTabMap[studentId] = (sectionName === 'contacts' || sectionName === 'access') ? sectionName : 'profile';
       renderStudentDrawer(studentId, true);
+      if (typeof TP_OPERATOR_WORKSPACE !== 'undefined' && TP_OPERATOR_WORKSPACE && typeof TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi === 'function') {
+        TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi();
+      }
     }
 
     function toggleStudentSettingsSection(studentId, sectionKey) {
@@ -42758,6 +42746,9 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
       renderStudentDrawer(studentId, true);
       const bodyEl = document.getElementById('drawer-body-content');
       if (bodyEl) bodyEl.scrollTop = 0;
+      if (typeof TP_OPERATOR_WORKSPACE !== 'undefined' && TP_OPERATOR_WORKSPACE && typeof TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi === 'function') {
+        TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi();
+      }
     }
 
     function handleStudentDrawerBackAction() {
@@ -42798,6 +42789,9 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
       if (!studentId) return;
       drawerProgressSubTabMap[studentId] = (sectionName === 'courses' || sectionName === 'notes') ? sectionName : 'continuity';
       renderStudentDrawer(studentId, true);
+      if (typeof TP_OPERATOR_WORKSPACE !== 'undefined' && TP_OPERATOR_WORKSPACE && typeof TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi === 'function') {
+        TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi();
+      }
     }
 
     function switchStudentDrawerPortalSubTab(studentId, sectionName) {
@@ -42809,6 +42803,9 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
       }
       drawerPortalSubTabMap[studentId] = (sectionName === 'goals' || sectionName === 'shared_notes') ? sectionName : 'homework';
       renderStudentDrawer(studentId, true);
+      if (typeof TP_OPERATOR_WORKSPACE !== 'undefined' && TP_OPERATOR_WORKSPACE && typeof TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi === 'function') {
+        TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi();
+      }
     }
 
     let drawerSavedStatusTimer = null;
@@ -44400,12 +44397,18 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
       APP_STATE.calendar.isDayViewOpen = true;
       APP_STATE.calendar.selectedSessionId = null;
       renderCalendar();
+      if (typeof TP_OPERATOR_WORKSPACE !== 'undefined' && TP_OPERATOR_WORKSPACE && typeof TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi === 'function') {
+        TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi();
+      }
     }
 
     function closeCalendarDateView() {
       APP_STATE.calendar.isDayViewOpen = false;
       APP_STATE.calendar.selectedSessionId = null;
       renderCalendar();
+      if (typeof TP_OPERATOR_WORKSPACE !== 'undefined' && TP_OPERATOR_WORKSPACE && typeof TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi === 'function') {
+        TP_OPERATOR_WORKSPACE.syncLivePreviewContextFromUi();
+      }
     }
 
     function toggleCalendarDayDetailStudent(sessionId) {
@@ -44479,11 +44482,7 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
             </div>
           </div>
           <div class="flex items-center gap-2 flex-wrap">
-            <button type="button" onclick="openCurrentCalendarInMyAgent('${escapeHtml(dateStr)}')" class="px-3.5 py-2 rounded-2xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-xs flex items-center gap-1.5 transition active:scale-95">
-              <i data-lucide="bot" class="w-3.5 h-3.5 text-brand-400"></i>
-              <span>${isHe ? 'פתח בסוכן שלי' : 'Open in My Agent'}</span>
-            </button>
-            <button type="button" id="btn-day-detail-add-lesson" onclick="openScheduleLessonModal('${escapeHtml(dateStr)}', null, '4:30 PM')" class="px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition active:scale-95 shadow-sm">
+            <button type="button" id="btn-day-detail-add-lesson" onclick="openScheduleLessonModal('${escapeHtml(dateStr)}', null, '4:30 PM')" class="tp-manual-edit-only px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition active:scale-95 shadow-sm">
               <i data-lucide="plus" class="w-3.5 h-3.5"></i>
               <span>${isHe ? 'קבע שיעור' : 'Schedule Lesson'}</span>
             </button>
@@ -48577,7 +48576,7 @@ Your primary jobs are:
 Current Website Layout & How To Guide (Accurate Reference):
 - Left Sidebar Navigation: Circular parchment scroll logo at top-left collapses or unrolls the sidebar. Below it are 4 main sections: Courses, Students, Schedule, and My Agent, plus Today's Overview.
 - Profile & Settings: Click the circular profile letter avatar (S) at top-right of the sidebar for Settings (Light Warm Daylight vs Dark Mode, English/Hebrew, Billing/Rules/Payouts, and Connect External AI).
-- Courses: Click a course to view lessons, booklet practice pages, + New Lesson, or Edit Course with AI.
+- Courses: Click a course to view lessons and booklet practice pages (tap Edit to add a New Lesson or open Course Settings).
 - Students: Tutor view is a single scrollable page with Teaching Continuity (Next to Teach & Last Taught), Enrolled Courses checklist, and Private Teacher Notes. Student view (visible once unlocked) holds Homework, Custom Student Goals, and Shared Notes with Student.
 - Schedule: Full-width Month or Week calendar; clicking a date shows scheduled students, attendance status, and AI Recap.
 

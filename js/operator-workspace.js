@@ -553,7 +553,18 @@
       }
     }
 
-    // Mark unread update dot on Mobile Flip mode if tutor is currently viewing Chat
+    // Keep livePreviewContext synchronized whenever target docks
+    if (desiredView === 'student') {
+      st.aiLivePreviewContext = { kind: 'student', studentId: resolvedStudentId, subTab: String(t.subTab || '') };
+    } else if (desiredView === 'calendar') {
+      st.aiLivePreviewContext = { kind: 'calendar', dateStr: String(t.dateStr || ''), openDayView: Boolean(t.dateStr && t.openDayView !== false) };
+    } else if (desiredView === 'course') {
+      st.aiLivePreviewContext = { kind: 'course', courseId: String(t.courseId || ''), lessonId: String(t.lessonId || '') };
+    } else {
+      st.aiLivePreviewContext = { kind: 'students' };
+    }
+
+    // Mark unread update dot on Preview button if tutor is currently viewing Chat
     if (opts.fromAgent && st.aiMobileLayoutMode === 'flip' && st.aiMobileActivePane === 'chat') {
       st.aiMobilePreviewHasUnreadUpdate = true;
     }
@@ -624,25 +635,160 @@
     }
   }
 
-  function formatDockedBreadcrumbTitle() {
+  function ensureManualEditModeState() {
+    const st = getAppState();
+    if (!st.manualEditMode || typeof st.manualEditMode !== 'object') {
+      st.manualEditMode = { study: false, students: false, calendar: false };
+    }
+    ['study', 'students', 'calendar'].forEach(k => {
+      if (typeof st.manualEditMode[k] !== 'boolean') st.manualEditMode[k] = false;
+    });
+    return st.manualEditMode;
+  }
+
+  function syncManualEditModeClasses() {
+    const modes = ensureManualEditModeState();
+    const doc = getDoc();
+    const htmlEl = doc && doc.documentElement;
+    const isHe = isHebrewUi();
+
+    const btnMap = {
+      study: { btnId: 'btn-courses-manual-edit', lblId: 'lbl-courses-manual-edit', iconId: 'icon-courses-manual-edit' },
+      students: { btnId: 'btn-students-manual-edit', lblId: 'lbl-students-manual-edit', iconId: 'icon-students-manual-edit' },
+      calendar: { btnId: 'btn-calendar-manual-edit', lblId: 'lbl-calendar-manual-edit', iconId: 'icon-calendar-manual-edit' }
+    };
+
+    ['study', 'students', 'calendar'].forEach(tabKey => {
+      const active = Boolean(modes[tabKey]);
+      if (htmlEl && htmlEl.classList) {
+        const cls = `tp-edit-mode-${tabKey}`;
+        if (active) htmlEl.classList.add(cls);
+        else htmlEl.classList.remove(cls);
+      }
+      const meta = btnMap[tabKey];
+      const btn = byId(meta.btnId);
+      const lbl = byId(meta.lblId);
+      const iconEl = byId(meta.iconId);
+      if (lbl) lbl.textContent = active ? (isHe ? 'סיום' : 'Done') : (isHe ? 'עריכה' : 'Edit');
+      if (btn && btn.classList) {
+        if (active) {
+          btn.classList.add('tp-tab-edit-btn-active');
+          btn.classList.remove('tp-tab-edit-btn-idle');
+          if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-pressed', 'true');
+        } else {
+          btn.classList.remove('tp-tab-edit-btn-active');
+          btn.classList.add('tp-tab-edit-btn-idle');
+          if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-pressed', 'false');
+        }
+      }
+      if (iconEl && typeof iconEl.setAttribute === 'function') {
+        iconEl.setAttribute('data-lucide', active ? 'check' : 'pencil');
+      }
+    });
+
+    if (root.lucide && typeof root.lucide.createIcons === 'function') {
+      try { root.lucide.createIcons(); } catch (_) {}
+    }
+  }
+
+  function toggleTabManualEditMode(tabKey, explicitState) {
+    const k = String(tabKey || '').toLowerCase();
+    const normKey = k === 'courses' ? 'study' : k;
+    if (!['study', 'students', 'calendar'].includes(normKey)) return false;
+    const modes = ensureManualEditModeState();
+    const nextVal = typeof explicitState === 'boolean' ? explicitState : !modes[normKey];
+    modes[normKey] = nextVal;
+    syncManualEditModeClasses();
+    return nextVal;
+  }
+
+  function computeCurrentUiContextLabel() {
     const st = getAppState();
     const isHe = isHebrewUi();
     if (activeDockedView === 'student' && activeDockedMeta && activeDockedMeta.studentId) {
       const stu = (Array.isArray(st.students) ? st.students : []).find(s => s && String(s.id) === String(activeDockedMeta.studentId));
       const stuName = stu ? ((isHe && stu.nameHe) ? stu.nameHe : stu.name) : (isHe ? 'תלמיד' : 'Student');
-      return isHe ? `תיק חי: ${stuName}` : `Live Profile: ${stuName}`;
+      const subMap = {
+        homework: isHe ? 'שיעורי בית' : 'Homework',
+        goals: isHe ? 'יעדים' : 'Goals',
+        shared_notes: isHe ? 'הערות משותפות' : 'Shared Notes',
+        notes: isHe ? 'הערות' : 'Notes',
+        courses: isHe ? 'קורסים' : 'Courses',
+        continuity: isHe ? 'רצף' : 'Continuity',
+        billing: isHe ? 'תשלומים' : 'Billing',
+        messages: isHe ? 'הודעות' : 'Messages',
+        settings: isHe ? 'הגדרות' : 'Settings',
+        profile: isHe ? 'פרופיל' : 'Profile',
+        contacts: isHe ? 'אנשי קשר' : 'Contacts',
+        access: isHe ? 'גישה' : 'Access'
+      };
+      const subRaw = String(activeDockedMeta.subTab || '').toLowerCase();
+      const subLabel = subMap[subRaw] || '';
+      return subLabel ? `${stuName} · ${subLabel}` : stuName;
     }
     if (activeDockedView === 'calendar') {
-      const d = (activeDockedMeta && activeDockedMeta.dateStr) || (st.calendar && st.calendar.selectedDateStr) || '';
-      return isHe ? `יומן חי${d ? ' · ' + d : ''}` : `Live Calendar${d ? ' · ' + d : ''}`;
+      const d = (activeDockedMeta && activeDockedMeta.dateStr) || (st.calendar && st.calendar.isDayViewOpen && st.calendar.selectedDateStr) || '';
+      return d ? `${isHe ? 'יומן' : 'Calendar'} · ${d}` : (isHe ? 'יומן' : 'Calendar');
     }
     if (activeDockedView === 'course') {
       const cid = (activeDockedMeta && activeDockedMeta.courseId) || st.insideCourseId || st.activeCourseId || '';
       const c = cid ? (Array.isArray(st.customCourses) ? st.customCourses : []).find(x => x && String(x.id) === String(cid)) : null;
       const cName = c ? (isHe ? (c.title_he || c.title_en || c.title) : (c.title_en || c.title_he || c.title)) : '';
-      return isHe ? `סטודיו קורסים${cName ? ' · ' + cName : ''}` : `Live Courses${cName ? ' · ' + cName : ''}`;
+      const lid = (activeDockedMeta && activeDockedMeta.lessonId) || st.studioSelectedLessonId || '';
+      const les = (c && lid && Array.isArray(c.lessons)) ? c.lessons.find(l => l && String(l.id) === String(lid)) : null;
+      const lName = les ? (isHe ? (les.title_he || les.title_en || les.title) : (les.title_en || les.title_he || les.title)) : '';
+      if (cName && lName) return `${cName} · ${lName}`;
+      return cName || (isHe ? 'קורסים' : 'Courses');
     }
-    return isHe ? 'רשימת תלמידים חיה' : 'Live Students Workspace';
+    return isHe ? 'תלמידים' : 'Students';
+  }
+
+  function syncLivePreviewContextFromUi() {
+    const st = getAppState();
+    if (st.activeTab !== 'ai') return null;
+
+    if (activeDockedView === 'student' && st.activeStudentDrawerId) {
+      const sid = String(st.activeStudentDrawerId);
+      let subTab = '';
+      const pvMap = (typeof root.studentProfileViewMap === 'object' && root.studentProfileViewMap) ? root.studentProfileViewMap : null;
+      const pv = pvMap ? String(pvMap[sid] || 'home') : 'home';
+      if (pv === 'portal' && typeof root.drawerPortalSubTabMap === 'object' && root.drawerPortalSubTabMap) {
+        subTab = String(root.drawerPortalSubTabMap[sid] || 'homework');
+      } else if (pv === 'tutor' && typeof root.drawerProgressSubTabMap === 'object' && root.drawerProgressSubTabMap) {
+        subTab = String(root.drawerProgressSubTabMap[sid] || 'continuity');
+      } else if (pv === 'parent' && typeof root.drawerParentSubTabMap === 'object' && root.drawerParentSubTabMap) {
+        subTab = String(root.drawerParentSubTabMap[sid] || 'billing');
+      } else if (pv === 'settings' && typeof root.drawerSettingsSubTabMap === 'object' && root.drawerSettingsSubTabMap) {
+        subTab = String(root.drawerSettingsSubTabMap[sid] || 'profile');
+      }
+      activeDockedMeta = { view: 'student', studentId: sid, subTab };
+      st.aiLivePreviewContext = { kind: 'student', studentId: sid, subTab };
+    } else if (activeDockedView === 'calendar') {
+      const isDayOpen = Boolean(st.calendar && st.calendar.isDayViewOpen);
+      const dateStr = isDayOpen ? String((st.calendar && st.calendar.selectedDateStr) || '') : '';
+      activeDockedMeta = { view: 'calendar', dateStr, openDayView: isDayOpen };
+      st.aiLivePreviewContext = { kind: 'calendar', dateStr, openDayView: isDayOpen };
+    } else if (activeDockedView === 'course') {
+      const courseId = String(st.insideCourseId || '');
+      const lessonId = courseId ? String(st.studioSelectedLessonId || '') : '';
+      activeDockedMeta = { view: 'course', courseId, lessonId };
+      st.aiLivePreviewContext = { kind: 'course', courseId, lessonId };
+    } else {
+      st.aiLivePreviewContext = { kind: 'students' };
+    }
+
+    const ctxLabel = computeCurrentUiContextLabel();
+    const topLbl = byId('ai-operator-active-context-label');
+    if (topLbl) topLbl.textContent = ctxLabel;
+    const prevLbl = byId('ai-live-workspace-title');
+    if (prevLbl) prevLbl.textContent = formatDockedBreadcrumbTitle();
+    return st.aiLivePreviewContext;
+  }
+
+  function formatDockedBreadcrumbTitle() {
+    const isHe = isHebrewUi();
+    const lbl = computeCurrentUiContextLabel();
+    return isHe ? `תצוגה: ${lbl}` : lbl;
   }
 
   function renderPinnedContextPill() {
@@ -729,9 +875,13 @@
     const st = ensureOperatorPreferencesLoaded();
     const isHe = isHebrewUi();
 
-    // 1. Live Workspace Header Breadcrumb & Quick Switcher Pills
+    // 1. Live Workspace Header Breadcrumb, Top Context Label & Quick Switcher Pills
+    const topCtxEl = byId('ai-operator-active-context-label');
+    if (topCtxEl) topCtxEl.textContent = computeCurrentUiContextLabel();
     const titleEl = byId('ai-live-workspace-title');
     if (titleEl) titleEl.textContent = formatDockedBreadcrumbTitle();
+
+    syncManualEditModeClasses();
 
     const activePillKey = (activeDockedView === 'student' || activeDockedView === 'students')
       ? 'students'
@@ -1272,12 +1422,17 @@
     notifyAgentFocusTarget,
     updateUndoBadgeUi,
     renderOperatorWorkspaceChrome,
+    toggleTabManualEditMode,
+    syncManualEditModeClasses,
+    syncLivePreviewContextFromUi,
+    computeCurrentUiContextLabel,
     isOperatorSplitActive,
     shouldInterceptDrawerOpenInSplit,
     getOperatorStateSnapshot
   };
 
   root.TP_OPERATOR_WORKSPACE = api;
+  root.toggleTabManualEditMode = toggleTabManualEditMode;
   root.toggleAiLivePreviewPane = toggleAiLivePreviewPane;
   root.toggleAiMobileLayoutMode = toggleAiMobileLayoutMode;
   root.switchAiMobileActivePane = switchAiMobileActivePane;
@@ -1292,6 +1447,7 @@
 
   if (typeof window !== 'undefined') {
     window.TP_OPERATOR_WORKSPACE = api;
+    window.toggleTabManualEditMode = toggleTabManualEditMode;
     window.toggleAiLivePreviewPane = toggleAiLivePreviewPane;
     window.toggleAiMobileLayoutMode = toggleAiMobileLayoutMode;
     window.switchAiMobileActivePane = switchAiMobileActivePane;

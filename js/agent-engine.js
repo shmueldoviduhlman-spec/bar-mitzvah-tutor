@@ -288,6 +288,19 @@
       }
     }
 
+    const livePrev = (st.aiLivePreviewContext && typeof st.aiLivePreviewContext === 'object') ? st.aiLivePreviewContext : null;
+    if (livePrev) {
+      if (livePrev.kind === 'student' && livePrev.studentId) {
+        openStudentId = String(livePrev.studentId);
+        if (livePrev.subTab) openStudentSubTab = String(livePrev.subTab);
+      } else if (livePrev.kind === 'course' && livePrev.courseId) {
+        activeCourseId = String(livePrev.courseId);
+        if (livePrev.lessonId) activeLessonId = String(livePrev.lessonId);
+      } else if (livePrev.kind === 'calendar' && livePrev.dateStr) {
+        selectedCalendarDate = String(livePrev.dateStr);
+      }
+    }
+
     if (pinned) {
       if (pinned.kind === 'student' && pinned.studentId) {
         openStudentId = String(pinned.studentId);

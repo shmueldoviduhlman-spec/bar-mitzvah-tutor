@@ -7296,7 +7296,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v14') &&
+    sw74.includes('tutorpilot-pwa-v15') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
@@ -18264,6 +18264,156 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
       globalThis.fetch = prevFetch141;
       sandbox.fetch = prevSandboxFetch141;
       if (sandbox.window) sandbox.window.fetch = prevSandboxFetch141;
+    }
+  }
+
+  // =========================================================================
+  // GATE 142: VIEW-ONLY PREVIEW + EDIT TOGGLE, ZERO EXTERNAL AI BUTTONS & 2-BUTTON MY AGENT
+  // =========================================================================
+  console.log('\n--- GATE 142: Clean View-Only Preview, Zero AI Buttons & 2-Button My Agent ---');
+  {
+    const prevTab142 = sandbox.APP_STATE.activeTab;
+    const prevLang142 = sandbox.APP_STATE.lang;
+    const prevStudents142 = JSON.parse(JSON.stringify(sandbox.APP_STATE.students || []));
+    const prevCourses142 = JSON.parse(JSON.stringify(sandbox.APP_STATE.customCourses || []));
+    try {
+      const html142 = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
+      const css142 = fs.readFileSync(path.resolve(__dirname, 'src/tailwind.input.css'), 'utf8');
+
+      // 1. Zero visible AI buttons on Courses, Students, Student Profile, and Calendar
+      const hasHiddenBtn = (id) => {
+        const re = new RegExp(`id="${id}"[^>]*class="hidden"|class="hidden"[^>]*id="${id}"`, 'i');
+        return re.test(html142);
+      };
+      assert(
+        hasHiddenBtn('btn-courses-dir-open-in-agent') &&
+        hasHiddenBtn('btn-course-open-in-agent') &&
+        hasHiddenBtn('btn-calendar-open-in-agent') &&
+        hasHiddenBtn('btn-drawer-open-in-agent') &&
+        hasHiddenBtn('btn-drawer-toggle-ai') &&
+        !html142.includes('openCurrentCalendarInMyAgent(\'${escapeHtml(dateStr)}\')') &&
+        !html142.includes('Edit Course with AI'),
+        'Gate 142.1: Zero visible AI buttons remain on Courses, Students, Student Profile, or Calendar (legacy IDs preserved hidden)'
+      );
+
+      // 2. Clean View-Only Preview by default + Edit / Done toggle on Courses, Students, Calendar
+      sandbox.APP_STATE.lang = 'en';
+      const defaultEditStudy = sandbox.toggleTabManualEditMode('study', false);
+      const defaultEditStu = sandbox.toggleTabManualEditMode('students', false);
+      const defaultEditCal = sandbox.toggleTabManualEditMode('calendar', false);
+
+      const studyOffClean = !sandbox.document.documentElement.classList.contains('tp-edit-mode-study') &&
+        getOrCreateElem('lbl-courses-manual-edit').textContent === 'Edit';
+      const stuOffClean = !sandbox.document.documentElement.classList.contains('tp-edit-mode-students') &&
+        getOrCreateElem('lbl-students-manual-edit').textContent === 'Edit';
+      const calOffClean = !sandbox.document.documentElement.classList.contains('tp-edit-mode-calendar') &&
+        getOrCreateElem('lbl-calendar-manual-edit').textContent === 'Edit';
+
+      sandbox.toggleTabManualEditMode('study');
+      sandbox.toggleTabManualEditMode('students');
+      sandbox.toggleTabManualEditMode('calendar');
+
+      const allOnClean =
+        sandbox.document.documentElement.classList.contains('tp-edit-mode-study') &&
+        sandbox.document.documentElement.classList.contains('tp-edit-mode-students') &&
+        sandbox.document.documentElement.classList.contains('tp-edit-mode-calendar') &&
+        getOrCreateElem('lbl-courses-manual-edit').textContent === 'Done' &&
+        getOrCreateElem('lbl-students-manual-edit').textContent === 'Done' &&
+        getOrCreateElem('lbl-calendar-manual-edit').textContent === 'Done';
+
+      sandbox.toggleTabManualEditMode('study', false);
+      sandbox.toggleTabManualEditMode('students', false);
+      sandbox.toggleTabManualEditMode('calendar', false);
+
+      assert(
+        defaultEditStudy === false && defaultEditStu === false && defaultEditCal === false &&
+        studyOffClean && stuOffClean && calOffClean && allOnClean &&
+        css142.includes('html:not(.tp-edit-mode-study) #view-study .tp-manual-edit-only') &&
+        css142.includes('html:not(.tp-edit-mode-students) #drawer-student-detail') &&
+        css142.includes('html:not(.tp-edit-mode-calendar) #view-calendar') &&
+        css142.includes('#ai-live-workspace-mount .tp-manual-edit-only'),
+        'Gate 142.2: Courses, Students, and Calendar default to View-Only Preview, toggle Edit/Done cleanly, and My Agent Preview stays strictly view-only'
+      );
+
+      // 3. Two bottom buttons (My Agent Left | Preview Right) cleanly positioned at bottom on desktop & mobile
+      const idxPanesBody = html142.indexOf('id="ai-split-panes-body"');
+      const idxFlipBar = html142.indexOf('id="ai-mobile-flip-bar"');
+      const idxLeftBtn = html142.indexOf('id="btn-ai-mobile-tab-chat"');
+      const idxRightBtn = html142.indexOf('id="btn-ai-mobile-tab-preview"');
+      const flipBarMarkup = html142.slice(idxFlipBar, idxFlipBar + 350);
+
+      const chatInp142 = getOrCreateElem('ai-chat-input');
+      chatInp142.value = 'Update Avi homework to 10 minutes';
+      sandbox.switchTab('ai');
+      sandbox.switchAiMobileActivePane('preview');
+      sandbox.switchAiMobileActivePane('chat');
+
+      assert(
+        idxPanesBody > 0 && idxFlipBar > idxPanesBody &&
+        idxLeftBtn > idxFlipBar && idxRightBtn > idxLeftBtn &&
+        !flipBarMarkup.includes('md:hidden') &&
+        chatInp142.value === 'Update Avi homework to 10 minutes',
+        'Gate 142.3: My Agent places the 2 clean switcher buttons (My Agent left, Preview right) at the bottom for both desktop and mobile while preserving chat draft text'
+      );
+
+      // 4. Two-way live awareness: browsing inside Preview updates context sent to Gemini
+      const stu142 = {
+        id: 'stu_142_avi',
+        name: 'Avi Cohen',
+        nameHe: 'אבי כהן',
+        status: 'active',
+        learnerType: 'adult_student',
+        portalUnlocked: true,
+        skills: { homework: { task: '', assignedDate: '', completed: false }, homeworkItems: [], customGoals: [] }
+      };
+      const crs142 = {
+        id: 'crs_142_chumash',
+        title_en: 'Chumash Bereishit',
+        title_he: 'חומש בראשית',
+        lessons: [{ id: 'les_142_1', lesson_num: 1, title_en: 'Lech Lecha', title_he: 'לך לך', sections: {} }]
+      };
+      sandbox.APP_STATE.students = [stu142];
+      sandbox.APP_STATE.customCourses = [crs142];
+
+      sandbox.switchTab('ai');
+      sandbox.switchOperatorDockedTab('students');
+      sandbox.TP_OPERATOR_WORKSPACE.dockOperatorTarget({ view: 'student', studentId: 'stu_142_avi', subTab: 'homework' });
+      sandbox.switchStudentDrawerPortalSubTab('stu_142_avi', 'goals');
+      const uiCtxGoal = sandbox.TP_AGENT_ENGINE.getLeanAgentContextIndex().uiContext;
+      const topPillGoal = getOrCreateElem('ai-operator-active-context-label').textContent;
+
+      sandbox.switchOperatorDockedTab('calendar');
+      sandbox.openCalendarDateView('2026-12-25');
+      const uiCtxCal = sandbox.TP_AGENT_ENGINE.getLeanAgentContextIndex().uiContext;
+
+      sandbox.switchOperatorDockedTab('course');
+      sandbox.openCourseClassesView('crs_142_chumash');
+      sandbox.selectStudioClass('les_142_1');
+      const uiCtxCourse = sandbox.TP_AGENT_ENGINE.getLeanAgentContextIndex().uiContext;
+
+      sandbox.switchAiMobileActivePane('chat');
+      sandbox.TP_OPERATOR_WORKSPACE.notifyAgentFocusTarget({ view: 'calendar', dateStr: '2026-12-28', openDayView: true });
+      const unreadDotLit = !getOrCreateElem('ai-mobile-preview-dot').classList.contains('hidden');
+
+      assert(
+        uiCtxGoal.openStudentId === 'stu_142_avi' &&
+        uiCtxGoal.openStudentSubTab === 'goals' &&
+        topPillGoal.includes('Goals') &&
+        uiCtxCal.selectedCalendarDate === '2026-12-25' &&
+        uiCtxCourse.activeCourseId === 'crs_142_chumash' &&
+        uiCtxCourse.activeLessonId === 'les_142_1' &&
+        unreadDotLit,
+        'Gate 142.4: Two-way live awareness tracks every navigated page/sub-tab inside Preview into Gemini uiContext and lights the Preview dot when My Agent updates a view'
+      );
+    } finally {
+      sandbox.TP_OPERATOR_WORKSPACE.undockAllOperatorViews({ nextTab: prevTab142 || 'study' });
+      sandbox.toggleTabManualEditMode('study', false);
+      sandbox.toggleTabManualEditMode('students', false);
+      sandbox.toggleTabManualEditMode('calendar', false);
+      sandbox.APP_STATE.students = prevStudents142;
+      sandbox.APP_STATE.customCourses = prevCourses142;
+      sandbox.APP_STATE.activeTab = prevTab142;
+      sandbox.APP_STATE.lang = prevLang142;
     }
   }
 
