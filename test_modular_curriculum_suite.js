@@ -7296,7 +7296,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v17') &&
+    sw74.includes('tutorpilot-pwa-v18') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'

@@ -87,7 +87,7 @@
   </style>
 
   <!-- Precompiled Tailwind CSS (Zero Runtime Overhead) -->
-  <link rel="stylesheet" href="src/tailwind.generated.css?v=22">
+  <link rel="stylesheet" href="src/tailwind.generated.css?v=23">
   <script defer src="/legal-config.js?v=1"></script>
   <!-- Lucide Icons CDN (Pinned & Deferred) -->
   <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
@@ -41488,7 +41488,7 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
                       <div class="flex items-start gap-2.5 min-w-0 flex-1">
                         <input type="checkbox" ${g.completed ? 'checked' : ''} onchange="toggleStudentCustomGoal('${student.id}', '${escGid}')" class="mt-0.5 rounded border-slate-700 text-brand-600 focus:ring-brand-500 bg-slate-950 w-4 h-4 shrink-0 cursor-pointer" />
                         <div class="min-w-0 flex-1 space-y-2">
-                          <div dir="auto" class="text-xs sm:text-sm font-semibold leading-snug break-words ${g.completed ? 'line-through text-slate-500' : 'text-slate-100'}">${escapeHtml(goalDisplayTitle)}</div>
+                          <div dir="auto" onclick="if(document.documentElement.classList.contains('tp-edit-mode-students') && !(document.getElementById('ai-live-workspace-mount') && document.getElementById('ai-live-workspace-mount').contains(this))){ toggleSavedGoalAddBar('${student.id}', '${escGid}'); }" class="tp-goal-title-clickable text-xs sm:text-sm font-semibold leading-snug break-words ${g.completed ? 'line-through text-slate-500' : 'text-slate-100'}">${escapeHtml(goalDisplayTitle)}</div>
                           ${readonlyPreviewHtml}
                           ${!isEditOpen && typeof TP_TOOLBOX !== 'undefined' ? TP_TOOLBOX.renderGoalBlocksReadOnlyHtml(student.id, g, { portal: 'tutor', isHe }) : ''}
                         </div>
