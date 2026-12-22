@@ -7296,7 +7296,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v15') &&
+    sw74.includes('tutorpilot-pwa-v16') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
@@ -14365,6 +14365,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   const origScrollTo128 = sandbox.window.scrollTo;
   const origBody128 = sandbox.document.body;
   sandbox.document.body = sandbox.document.body || { style: {}, scrollTop: 0 };
+  sandbox.switchTab('students');
   sandbox.window.scrollY = 420;
   sandbox.window.scrollTo = (arg1, arg2) => {
     restoredScrollY128 = typeof arg1 === 'object' && arg1 !== null ? arg1.top : arg2;
@@ -18404,6 +18405,26 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
         uiCtxCourse.activeLessonId === 'les_142_1' &&
         unreadDotLit,
         'Gate 142.4: Two-way live awareness tracks every navigated page/sub-tab inside Preview into Gemini uiContext and lights the Preview dot when My Agent updates a view'
+      );
+
+      // 5. openStudentDrawer() inside My Agent ALWAYS docks inside Preview (never full-screen overlay covering bottom buttons) & hides Student/Parent Preview buttons
+      sandbox.switchTab('ai');
+      sandbox.switchAiMobileActivePane('preview');
+      sandbox.switchOperatorDockedTab('students');
+      sandbox.openStudentDrawer('stu_142_avi'); // NO { dockInAi: true } option passed!
+      const snapAlwaysDocked = sandbox.TP_OPERATOR_WORKSPACE.getOperatorStateSnapshot();
+      const drawerEl142 = getOrCreateElem('drawer-student-detail');
+      const flipBarEl142 = getOrCreateElem('ai-mobile-flip-bar');
+      assert(
+        snapAlwaysDocked.activeDockedView === 'student' &&
+        snapAlwaysDocked.activeDockedMeta.studentId === 'stu_142_avi' &&
+        drawerEl142.classList.contains('tp-docked-in-operator') &&
+        !sandbox.document.documentElement.classList.contains('student-drawer-open') &&
+        !flipBarEl142.classList.contains('tp-flip-bar-inactive') &&
+        css142.includes('#ai-live-workspace-mount #btn-preview-student-portal') &&
+        css142.includes('#ai-live-workspace-mount #btn-drawer-view-parent') &&
+        css142.includes('#ai-live-workspace-mount #drawer-header-contextual-actions'),
+        'Gate 142.5: openStudentDrawer() inside My Agent always docks inside Preview (keeping bottom My Agent | Preview buttons visible), and hides Student/Parent Preview buttons inside Preview'
       );
     } finally {
       sandbox.TP_OPERATOR_WORKSPACE.undockAllOperatorViews({ nextTab: prevTab142 || 'study' });

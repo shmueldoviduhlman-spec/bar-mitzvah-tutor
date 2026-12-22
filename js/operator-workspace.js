@@ -1367,8 +1367,8 @@
   }
 
   function shouldInterceptDrawerOpenInSplit(options) {
-    if (options && options.dockInAi) return isOperatorSplitActive();
-    return Boolean(inAiClickCapture && isOperatorSplitActive());
+    if (options && options.forceModal === true) return false;
+    return isOperatorSplitActive();
   }
 
   function isOperatorSplitActive() {
