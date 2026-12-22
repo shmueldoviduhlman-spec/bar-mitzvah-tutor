@@ -2,6 +2,7 @@ import { handleOptions, jsonResponse } from '../_lib/cors.js';
 import { verifyStudentToken } from '../_lib/crypto.js';
 import { ensureM142Schema } from '../_lib/billing_config.js';
 import { evaluateStudentPortalAccess } from '../_lib/reconcile_billing.js';
+import { verifyPortalDeviceActive } from '../_lib/devices.js';
 import { sanitizeStudentForPortal } from './login.js';
 
 export function extractStudentToken(request) {
@@ -30,6 +31,15 @@ export async function onRequestGet(context) {
   }
 
   await ensureM142Schema(env.DB);
+  if (claims.deviceId) {
+    const devCheck = await verifyPortalDeviceActive(env.DB, claims.deviceId, claims.studentId);
+    if (!devCheck.ok) {
+      return jsonResponse({
+        error: 'This device was signed out by your tutor. Ask your tutor for a new Student Code.',
+        code: 'DEVICE_REVOKED'
+      }, 401, request, env);
+    }
+  }
   const row = await env.DB.prepare(
     'SELECT * FROM students WHERE id = ? AND school_id = ? AND archived = 0'
   ).bind(claims.studentId, claims.schoolId).first();

@@ -13,6 +13,7 @@ const EXT_FROM_MIME = {
   'audio/ogg': 'ogg',
   'audio/mp4': 'm4a',
   'audio/x-m4a': 'm4a',
+  'audio/aac': 'aac',
   'audio/mpeg': 'mp3',
   'audio/wav': 'wav',
   'application/pdf': 'pdf'
@@ -20,9 +21,9 @@ const EXT_FROM_MIME = {
 
 function isAllowedMime(mime) {
   const clean = String(mime || '').split(';')[0].trim().toLowerCase();
-  if (clean.startsWith('image/') || clean.startsWith('audio/') || clean === 'application/pdf') {
-    return clean;
-  }
+  if (!clean || clean === 'image/svg+xml') return '';
+  if (Object.prototype.hasOwnProperty.call(EXT_FROM_MIME, clean)) return clean;
+  if (clean.startsWith('audio/')) return clean;
   return '';
 }
 
@@ -113,19 +114,24 @@ export async function onRequestPost(context) {
     }
   });
 
-  await env.DB.prepare(
-    `INSERT INTO media_objects (key, school_id, student_id, uploaded_by, content_type, byte_size, original_name, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).bind(
-    mediaKey,
-    auth.user.school_id,
-    studentId,
-    auth.user.id,
-    contentType,
-    bytes.byteLength,
-    originalName,
-    nowIso
-  ).run();
+  try {
+    await env.DB.prepare(
+      `INSERT INTO media_objects (key, school_id, student_id, uploaded_by, content_type, byte_size, original_name, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      mediaKey,
+      auth.user.school_id,
+      studentId,
+      auth.user.id,
+      contentType,
+      bytes.byteLength,
+      originalName,
+      nowIso
+    ).run();
+  } catch (err) {
+    await env.MEDIA_BUCKET.delete(mediaKey).catch(() => {});
+    throw err;
+  }
 
   return jsonResponse({
     ok: true,

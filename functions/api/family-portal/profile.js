@@ -1,6 +1,7 @@
 import { handleOptions, jsonResponse } from '../_lib/cors.js';
-import { requireTutorAuth } from '../_lib/auth.js';
+import { requireClerkAuth } from '../_lib/auth.js';
 import { ensureM142Schema, safeJsonParse } from '../_lib/billing_config.js';
+import { extractClientDeviceId, verifyFamilyDeviceIfEnrolled } from '../_lib/devices.js';
 
 export async function applyParentProfileSyncToDb(db, user, body) {
   await ensureM142Schema(db);
@@ -9,19 +10,22 @@ export async function applyParentProfileSyncToDb(db, user, body) {
     return { status: 400, data: { error: 'studentId is required' } };
   }
 
-  // Verify the authenticated Parent or Adult Self-Payer is linked to this student
-  const stuRow = await db.prepare(
-    `SELECT DISTINCT s.*
-     FROM students s
-     LEFT JOIN student_guardians sg ON sg.student_id = s.id
-     WHERE s.id = ?
-       AND s.archived = 0
-       AND (
-         s.adult_user_id = ?
-         OR sg.guardian_user_id = ?
-         OR (lower(sg.guardian_email) = lower(?) AND sg.guardian_email != '')
-       )`
-  ).bind(studentId, user.id, user.id, user.email || '').first();
+  // Verify the authenticated Parent, Adult Self-Payer, or Super Admin is authorized for this student
+  const isSuperAdmin = String((user && user.role) || '').toLowerCase() === 'super_admin';
+  const stuRow = isSuperAdmin
+    ? await db.prepare('SELECT * FROM students WHERE id = ? AND archived = 0').bind(studentId).first()
+    : await db.prepare(
+        `SELECT DISTINCT s.*
+         FROM students s
+         LEFT JOIN student_guardians sg ON sg.student_id = s.id
+         WHERE s.id = ?
+           AND s.archived = 0
+           AND (
+             s.adult_user_id = ?
+             OR sg.guardian_user_id = ?
+             OR (lower(sg.guardian_email) = lower(?) AND sg.guardian_email != '')
+           )`
+      ).bind(studentId, user.id, user.id, user.email || '').first();
 
   if (!stuRow) {
     return { status: 403, data: { error: 'Forbidden: student is not linked to your account' } };
@@ -41,14 +45,17 @@ export async function applyParentProfileSyncToDb(db, user, body) {
     return String(val).trim().slice(0, maxLen);
   };
 
+  const reqChannel = body.preferredChannel === 'sms' ? 'sms' : (body.preferredChannel === 'whatsapp' ? 'whatsapp' : '');
   const nextPc = {
     name: pickStr(body.parentName, curPc.name, 120),
     phone: pickStr(body.parentPhone, curPc.phone, 60),
-    email: pickStr(body.parentEmail, curPc.email || user.email || '', 160).toLowerCase()
+    email: pickStr(body.parentEmail, curPc.email || user.email || '', 160).toLowerCase(),
+    preferredChannel: reqChannel || curPc.preferredChannel || 'whatsapp'
   };
   const nextSc = {
     phone: pickStr(body.studentPhone, curSc.phone, 60),
-    email: pickStr(body.studentEmail, curSc.email, 160).toLowerCase()
+    email: pickStr(body.studentEmail, curSc.email, 160).toLowerCase(),
+    preferredChannel: reqChannel || curSc.preferredChannel || 'whatsapp'
   };
 
   const nextNameHe = body.studentNameHe !== undefined
@@ -127,7 +134,7 @@ export async function onRequestOptions(context) {
 }
 
 export async function onRequestPut(context) {
-  const auth = await requireTutorAuth(context);
+  const auth = await requireClerkAuth(context);
   if (auth.errorResponse) return auth.errorResponse;
   const { request, env } = context;
 
@@ -136,6 +143,17 @@ export async function onRequestPut(context) {
     body = await request.json();
   } catch (_) {
     return jsonResponse({ error: 'Invalid JSON body' }, 400, request, env);
+  }
+
+  const targetStuId = String((body && body.studentId) || '').trim();
+  if (targetStuId) {
+    const devRes = await verifyFamilyDeviceIfEnrolled(env.DB, targetStuId, extractClientDeviceId(request, body));
+    if (!devRes.ok) {
+      return jsonResponse({
+        error: 'This device is not authorized or was signed out. Ask your tutor for the current Connect Code.',
+        code: 'DEVICE_REVOKED'
+      }, 401, request, env);
+    }
   }
 
   const res = await applyParentProfileSyncToDb(env.DB, auth.user, body);

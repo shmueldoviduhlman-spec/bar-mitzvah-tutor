@@ -1,5 +1,7 @@
 import { ensureM142Schema, normalizeSessionStatus, safeJsonParse } from '../_lib/billing_config.js';
-import { sha256Hex } from '../_lib/crypto.js';
+import { timingSafeEqualStr } from '../_lib/crypto.js';
+
+const icsTextEncoder = new TextEncoder();
 
 function escapeIcsText(str) {
   return String(str || '')
@@ -40,8 +42,17 @@ function formatIcsLocalStamp(dateStr, timeStr, offsetMinutes = 0) {
 }
 
 export async function buildUserCalendarFeedSignature(userId, secret) {
-  const raw = `${userId || ''}:ics:${secret || 'tutorpilot-ics-fallback'}`;
-  return (await sha256Hex(raw)).slice(0, 32);
+  const cleanSecret = String(secret || '').trim();
+  if (!cleanSecret) return '';
+  const key = await crypto.subtle.importKey(
+    'raw',
+    icsTextEncoder.encode(cleanSecret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sigBuf = await crypto.subtle.sign('HMAC', key, icsTextEncoder.encode(`${userId || ''}:ics`));
+  return Array.from(new Uint8Array(sigBuf)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
 }
 
 export async function onRequestGet(context) {
@@ -50,19 +61,26 @@ export async function onRequestGet(context) {
     return new Response('Database unavailable', { status: 500 });
   }
   await ensureM142Schema(env.DB);
+  const feedSecret = String((env && (env.STUDENT_TOKEN_SECRET || env.API_KEY_ENCRYPTION_SECRET)) || '').trim();
+  if (!feedSecret) {
+    return new Response('Calendar feed signing secret is not configured', { status: 503 });
+  }
   const u = new URL(request.url);
   const uid = String(u.searchParams.get('u') || '').trim();
   const sig = String(u.searchParams.get('sig') || '').trim();
   if (!uid || !sig) {
     return new Response('Calendar feed signature required', { status: 401 });
   }
-  const expected = await buildUserCalendarFeedSignature(uid, env.STUDENT_TOKEN_SECRET || env.API_KEY_ENCRYPTION_SECRET || '');
-  if (sig !== expected) {
+  const expected = await buildUserCalendarFeedSignature(uid, feedSecret);
+  if (!expected || !timingSafeEqualStr(sig.toLowerCase(), expected.toLowerCase())) {
     return new Response('Invalid calendar feed signature', { status: 403 });
   }
 
-  const user = await env.DB.prepare('SELECT id, school_id, full_name FROM users WHERE id = ?').bind(uid).first();
+  const user = await env.DB.prepare('SELECT id, school_id, full_name, account_status FROM users WHERE id = ?').bind(uid).first();
   if (!user) return new Response('Workspace not found', { status: 404 });
+  if (user.account_status === 'suspended') {
+    return new Response('Account suspended', { status: 403 });
+  }
 
   const [studentsRes, sessionsRes] = await Promise.all([
     env.DB.prepare('SELECT id, name, schedule_json FROM students WHERE school_id = ? AND archived = 0').bind(user.school_id).all(),

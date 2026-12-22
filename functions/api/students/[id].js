@@ -5,6 +5,7 @@ import { loadStudentBillingSnapshot } from '../_lib/ledger_ops.js';
 import { evaluateStudentPortalAccess } from '../_lib/reconcile_billing.js';
 import { mapStudentRowToClient } from '../workspace/bootstrap.js';
 import { buildStudentDbFields, prepareStudentSaveForDb, syncStudentTypeSideEffects } from './index.js';
+import { collectMediaKeysFromStudentRow, cleanupSupersededMediaKeys } from '../_lib/r2_cleanup.js';
 
 export async function onRequestOptions(context) {
   return handleOptions(context, 'GET, PUT, DELETE, OPTIONS');
@@ -32,7 +33,7 @@ export async function onRequestGet(context) {
       portalUnlocked,
       parentConnectCode: row.parent_connect_code || '',
       studentAccessCode: portalUnlocked ? mapped.studentAccessCode : '',
-      ...(snap ? { ledger: snap.ledger, sessionInstances: snap.sessions.slice(0, 60) } : {})
+      ...(snap ? { ledger: snap.ledger, sessionInstances: snap.sessions.slice(0, 250), recentPayments: (snap.payments || []).slice(0, 50) } : {})
     }
   }, 200, context.request, context.env);
 }
@@ -109,6 +110,16 @@ export async function onRequestPut(context) {
 
   await syncStudentTypeSideEffects(env.DB, f, anyExisting);
 
+  if (anyExisting) {
+    await cleanupSupersededMediaKeys(
+      env,
+      env.DB,
+      auth.user.school_id,
+      collectMediaKeysFromStudentRow(anyExisting),
+      collectMediaKeysFromStudentRow(f)
+    );
+  }
+
   const saved = await env.DB.prepare('SELECT * FROM students WHERE id = ? AND school_id = ?').bind(studentId, auth.user.school_id).first();
   let studentOut = saved ? mapStudentRowToClient(saved) : null;
   if (studentOut && saved) {
@@ -121,7 +132,7 @@ export async function onRequestPut(context) {
       portalUnlocked,
       parentConnectCode: saved.parent_connect_code || f.parent_connect_code || '',
       studentAccessCode: portalUnlocked ? studentOut.studentAccessCode : '',
-      ...(snap ? { ledger: snap.ledger, sessionInstances: snap.sessions.slice(0, 60) } : {})
+      ...(snap ? { ledger: snap.ledger, sessionInstances: snap.sessions.slice(0, 250), recentPayments: (snap.payments || []).slice(0, 50) } : {})
     };
   }
   return jsonResponse({ ok: true, student: studentOut }, 200, request, env);

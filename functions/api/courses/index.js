@@ -1,9 +1,13 @@
 import { handleOptions, jsonResponse } from '../_lib/cors.js';
 import { requireTutorAuth, requireTutorWriteAccess } from '../_lib/auth.js';
+import { collectMediaKeysFromCourseRow, cleanupSupersededMediaKeys } from '../_lib/r2_cleanup.js';
 
 function mapCourseRow(row) {
   let parsed = {};
   try { parsed = row.data_json ? JSON.parse(row.data_json) : {}; } catch (_) {}
+  const rawSort = typeof parsed.sortOrder === 'number'
+    ? parsed.sortOrder
+    : (typeof parsed.sort_order === 'number' ? parsed.sort_order : null);
   return {
     ...parsed,
     id: row.id,
@@ -11,8 +15,25 @@ function mapCourseRow(row) {
     archived: !!row.archived,
     archivedAt: row.archived_at || '',
     school_id: row.school_id,
-    updatedAt: row.updated_at
+    updatedAt: row.updated_at,
+    ...(rawSort !== null ? { sortOrder: rawSort } : {})
   };
+}
+
+export function sortCoursesByOrder(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((c, idx) => ({ c, idx }))
+    .sort((a, b) => {
+      const ao = typeof a.c.sortOrder === 'number'
+        ? a.c.sortOrder
+        : (typeof a.c.sort_order === 'number' ? a.c.sort_order : Number.MAX_SAFE_INTEGER);
+      const bo = typeof b.c.sortOrder === 'number'
+        ? b.c.sortOrder
+        : (typeof b.c.sort_order === 'number' ? b.c.sort_order : Number.MAX_SAFE_INTEGER);
+      if (ao !== bo) return ao - bo;
+      return a.idx - b.idx;
+    })
+    .map(entry => entry.c);
 }
 
 export async function onRequestOptions(context) {
@@ -26,7 +47,7 @@ export async function onRequestGet(context) {
     "SELECT * FROM courses WHERE school_id = ? AND (deleted_at IS NULL OR deleted_at = '') ORDER BY created_at ASC"
   ).bind(auth.user.school_id).all();
   return jsonResponse({
-    courses: ((rows && rows.results) || []).map(mapCourseRow)
+    courses: sortCoursesByOrder(((rows && rows.results) || []).map(mapCourseRow))
   }, 200, context.request, context.env);
 }
 
@@ -46,10 +67,12 @@ export async function onRequestPut(context) {
   const deletedCourseIds = Array.isArray(body && body.deletedCourseIds) ? body.deletedCourseIds : [];
   const nowIso = new Date().toISOString();
 
-  const existingRowsRes = await env.DB.prepare('SELECT id, school_id FROM courses WHERE school_id = ?').bind(auth.user.school_id).all();
+  const existingRowsRes = await env.DB.prepare('SELECT id, school_id, data_json FROM courses WHERE school_id = ?').bind(auth.user.school_id).all();
   const existingMap = new Map();
+  const oldKeys = new Set();
   for (const r of ((existingRowsRes && existingRowsRes.results) || [])) {
     existingMap.set(r.id, r.school_id);
+    collectMediaKeysFromCourseRow(r, oldKeys);
   }
 
   const stmts = [];
@@ -100,5 +123,13 @@ export async function onRequestPut(context) {
   const rows = await env.DB.prepare(
     "SELECT * FROM courses WHERE school_id = ? AND (deleted_at IS NULL OR deleted_at = '') ORDER BY created_at ASC"
   ).bind(auth.user.school_id).all();
-  return jsonResponse({ ok: true, courses: ((rows && rows.results) || []).map(mapCourseRow) }, 200, request, env);
+
+  if (oldKeys.size > 0) {
+    const keepKeys = new Set();
+    for (const r of ((rows && rows.results) || [])) {
+      collectMediaKeysFromCourseRow(r, keepKeys);
+    }
+    await cleanupSupersededMediaKeys(env, env.DB, auth.user.school_id, oldKeys, keepKeys);
+  }
+  return jsonResponse({ ok: true, courses: sortCoursesByOrder(((rows && rows.results) || []).map(mapCourseRow)) }, 200, request, env);
 }

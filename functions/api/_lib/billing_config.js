@@ -156,6 +156,86 @@ export function normalizeSessionStatus(rawStatus) {
   return 'scheduled';
 }
 
+function parseSessionTimeParts(rawTime) {
+  let s = String(rawTime || '').trim();
+  if (!s) return null;
+  const rangeMatch = s.match(/^(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?)\s*(?:-|–|—|\bto\b)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?)$/i);
+  let inheritedMeridiem = '';
+  if (rangeMatch) {
+    s = rangeMatch[1].trim();
+    const endPart = rangeMatch[2].trim();
+    const endMer = endPart.match(/(am|pm|a\.?m\.?|p\.?m\.?)/i);
+    if (endMer && !/(am|pm|a\.?m\.?|p\.?m\.?)/i.test(s)) {
+      inheritedMeridiem = endMer[1].replace(/\./g, '').toLowerCase();
+    }
+  }
+  const clean = s.toLowerCase().replace(/\./g, '').replace(/\s+/g, '');
+  let h = NaN;
+  let m = 0;
+  let mer = inheritedMeridiem;
+  let hasExplicitLeadingZero = false;
+
+  const ampmMatch = clean.match(/^(\d{1,4})(?::(\d{2}))?(am|pm)$/);
+  if (ampmMatch) {
+    const dig = ampmMatch[1];
+    mer = ampmMatch[3];
+    if (ampmMatch[2] !== undefined) {
+      h = parseInt(dig, 10);
+      m = parseInt(ampmMatch[2], 10);
+    } else if (dig.length >= 3) {
+      m = parseInt(dig.slice(-2), 10);
+      h = parseInt(dig.slice(0, -2), 10);
+    } else {
+      h = parseInt(dig, 10);
+    }
+  } else {
+    const plainMatch = clean.match(/^(\d{1,4})(?::(\d{2}))?$/);
+    if (!plainMatch) return null;
+    const dig = plainMatch[1];
+    hasExplicitLeadingZero = dig.length === 2 && dig.startsWith('0');
+    if (plainMatch[2] !== undefined) {
+      h = parseInt(dig, 10);
+      m = parseInt(plainMatch[2], 10);
+    } else if (dig.length >= 3) {
+      m = parseInt(dig.slice(-2), 10);
+      h = parseInt(dig.slice(0, -2), 10);
+    } else {
+      h = parseInt(dig, 10);
+    }
+  }
+
+  if (!Number.isFinite(h) || !Number.isFinite(m) || m < 0 || m > 59 || h < 0 || h > 23) return null;
+  let h24 = h;
+  if (mer === 'pm') {
+    if (h > 12) return null;
+    h24 = h < 12 ? h + 12 : 12;
+  } else if (mer === 'am') {
+    if (h > 12) return null;
+    h24 = h === 12 ? 0 : h;
+  } else if (h >= 1 && h <= 7 && !hasExplicitLeadingZero) {
+    h24 = h + 12;
+  }
+  return { h24, m };
+}
+
+export function normalizeSessionTimeKey(rawTime) {
+  const s = String(rawTime || '').trim();
+  if (!s) return '';
+  const parts = parseSessionTimeParts(s);
+  if (!parts) return s.toLowerCase().replace(/\s+/g, ' ');
+  return `${String(parts.h24).padStart(2, '0')}:${String(parts.m).padStart(2, '0')}`;
+}
+
+export function formatCanonicalStartTime(rawTime) {
+  const s = String(rawTime || '').trim();
+  if (!s) return '';
+  const parts = parseSessionTimeParts(s);
+  if (!parts) return s;
+  const ampm = parts.h24 >= 12 ? 'PM' : 'AM';
+  const h12 = parts.h24 % 12 === 0 ? 12 : parts.h24 % 12;
+  return `${h12}:${String(parts.m).padStart(2, '0')} ${ampm}`;
+}
+
 export function applyRuleToRate(rule, rateCents) {
   const base = Math.max(0, Math.round(Number(rateCents) || 0));
   if (!rule || rule.mode === 'free') return 0;
@@ -174,6 +254,9 @@ export function computeSessionChargeCents({
   const normStatus = normalizeSessionStatus(status);
   const countsAsTaught = normStatus === 'completed' ? 1 : 0;
 
+  if (normStatus === 'scheduled' || normStatus === 'canceled') {
+    return { status: normStatus, countsAsTaught: 0, chargeCents: 0, chargeOverridden: 0 };
+  }
   if (overrideChargeCents !== undefined && overrideChargeCents !== null && overrideChargeCents !== '') {
     const num = Number(overrideChargeCents);
     if (!Number.isNaN(num) && num >= 0) {
@@ -190,9 +273,6 @@ export function computeSessionChargeCents({
   const scp = safeJsonParse(studentCustomPolicy, {});
   const effectiveRate = Math.max(0, Math.round(Number(studentRateCents) || tp.defaultRateCents || 0));
 
-  if (normStatus === 'scheduled') {
-    return { status: normStatus, countsAsTaught: 0, chargeCents: 0, chargeOverridden: 0 };
-  }
   if (normStatus === 'completed') {
     return { status: normStatus, countsAsTaught: 1, chargeCents: effectiveRate, chargeOverridden: 0 };
   }
@@ -205,11 +285,146 @@ export function computeSessionChargeCents({
   };
 
   let chargeCents = 0;
-  if (normStatus === 'canceled') chargeCents = applyRuleToRate(pickRule('cancelRule'), effectiveRate);
-  else if (normStatus === 'late_canceled') chargeCents = applyRuleToRate(pickRule('lateCancelRule'), effectiveRate);
+  if (normStatus === 'late_canceled') chargeCents = applyRuleToRate(pickRule('lateCancelRule'), effectiveRate);
   else if (normStatus === 'no_show') chargeCents = applyRuleToRate(pickRule('noShowRule'), effectiveRate);
 
   return { status: normStatus, countsAsTaught: 0, chargeCents, chargeOverridden: 0 };
+}
+
+export function computeFifoSessionLedger({
+  sessions = [],
+  payments = [],
+  effectiveRateCents = 0,
+  openingBalanceCents = 0
+}) {
+  let totalConfirmedPaidCents = 0;
+  for (const p of (Array.isArray(payments) ? payments : [])) {
+    if (p && p.confirmed_by_tutor !== 0) {
+      totalConfirmedPaidCents += Math.max(0, Math.round(Number(p.amount_cents ?? p.amountCents ?? 0) || 0));
+    }
+  }
+
+  let remainingPool = totalConfirmedPaidCents;
+  const openingBal = Math.max(0, Math.round(Number(openingBalanceCents || 0)));
+  const openingPaidCents = Math.min(remainingPool, openingBal);
+  remainingPool -= openingPaidCents;
+  const openingUnpaidCents = Math.max(0, openingBal - openingPaidCents);
+
+  const sorted = (Array.isArray(sessions) ? sessions : [])
+    .filter(Boolean)
+    .slice()
+    .sort((a, b) => {
+      const da = String(a.session_date || a.sessionDate || '');
+      const db = String(b.session_date || b.sessionDate || '');
+      if (da !== db) return da.localeCompare(db);
+      const ta = String(a.start_time || a.startTime || '');
+      const tb = String(b.start_time || b.startTime || '');
+      if (ta !== tb) return ta.localeCompare(tb);
+      const ca = String(a.created_at || a.createdAt || '');
+      const cb = String(b.created_at || b.createdAt || '');
+      if (ca !== cb) return ca.localeCompare(cb);
+      return String(a.id || '').localeCompare(String(b.id || ''));
+    });
+
+  const sessionPaymentMap = {};
+  const sessionsWithPayment = [];
+  let paidLessonsCount = 0;
+  let unpaidLessonsCount = 0;
+  let partialLessonsCount = 0;
+  let noChargeSessionsCount = 0;
+  let billableSessionsCount = 0;
+  let sessionChargesCents = 0;
+
+  for (const s of sorted) {
+    const st = normalizeSessionStatus(s.status);
+    const sid = String(s.id || '');
+    const slotKey = (s.session_date || s.sessionDate || '') + '|' + String(s.series_schedule_id || s.schedule_slot_id || s.scheduleSlotId || '');
+    const rawCharge = Math.max(0, Math.round(Number(s.charge_cents ?? s.chargeCents ?? 0) || 0));
+    const isOverridden = Number(s.charge_overridden ?? s.chargeOverridden ?? 0) === 1;
+
+    let effectiveChargeCents = 0;
+    let paymentStatus = 'scheduled';
+    let paidCents = 0;
+    let unpaidCents = 0;
+    let waived = false;
+
+    if (st === 'scheduled') {
+      effectiveChargeCents = 0;
+      paymentStatus = 'scheduled';
+    } else if (st === 'canceled') {
+      effectiveChargeCents = 0;
+      paymentStatus = 'no_charge';
+      noChargeSessionsCount += 1;
+    } else {
+      if (st === 'completed' && rawCharge === 0 && !isOverridden && effectiveRateCents > 0) {
+        effectiveChargeCents = effectiveRateCents;
+      } else {
+        effectiveChargeCents = rawCharge;
+      }
+      waived = isOverridden && effectiveChargeCents === 0;
+      sessionChargesCents += effectiveChargeCents;
+      if (effectiveChargeCents <= 0) {
+        paymentStatus = 'no_charge';
+        noChargeSessionsCount += 1;
+      } else {
+        billableSessionsCount += 1;
+        if (remainingPool >= effectiveChargeCents) {
+          paymentStatus = 'paid';
+          paidCents = effectiveChargeCents;
+          unpaidCents = 0;
+          remainingPool -= effectiveChargeCents;
+          paidLessonsCount += 1;
+        } else if (remainingPool > 0) {
+          paymentStatus = 'partial';
+          paidCents = remainingPool;
+          unpaidCents = effectiveChargeCents - remainingPool;
+          remainingPool = 0;
+          partialLessonsCount += 1;
+          unpaidLessonsCount += 1;
+        } else {
+          paymentStatus = 'unpaid';
+          paidCents = 0;
+          unpaidCents = effectiveChargeCents;
+          unpaidLessonsCount += 1;
+        }
+      }
+    }
+
+    const entry = {
+      id: sid,
+      status: st,
+      effectiveChargeCents,
+      paymentStatus,
+      paidCents,
+      unpaidCents,
+      waived
+    };
+    if (sid) sessionPaymentMap[sid] = entry;
+    if (slotKey && slotKey !== '|') sessionPaymentMap[slotKey] = entry;
+    sessionsWithPayment.push({
+      ...s,
+      effectiveChargeCents,
+      paymentStatus,
+      paidCents,
+      unpaidCents,
+      waived
+    });
+  }
+
+  return {
+    totalConfirmedPaidCents,
+    openingPaidCents,
+    openingUnpaidCents,
+    sessionChargesCents,
+    creditCents: remainingPool,
+    paidLessonsCount,
+    unpaidLessonsCount,
+    partialLessonsCount,
+    noChargeSessionsCount,
+    billableSessionsCount,
+    sessionPaymentMap,
+    sessionsWithPayment
+  };
 }
 
 export function computeStudentLedgerSummary({
@@ -228,7 +443,6 @@ export function computeStudentLedgerSummary({
   let completedSessionsCount = 0;
   let canceledSessionsCount = 0;
   let noShowSessionsCount = 0;
-  let sessionChargesCents = 0;
 
   for (const s of (Array.isArray(sessions) ? sessions : [])) {
     if (!s) continue;
@@ -240,28 +454,19 @@ export function computeStudentLedgerSummary({
     } else if (st === 'no_show') {
       noShowSessionsCount += 1;
     }
-    if (st !== 'scheduled') {
-      const rawCharge = Math.max(0, Math.round(Number(s.charge_cents || 0)));
-      const isOverridden = Number(s.charge_overridden || 0) === 1;
-      if (st === 'completed' && rawCharge === 0 && !isOverridden && effectiveRateCents > 0) {
-        sessionChargesCents += effectiveRateCents;
-      } else {
-        sessionChargesCents += rawCharge;
-      }
-    }
   }
 
   const openingTaught = Math.max(0, Math.round(Number(studentRow.opening_lessons_taught || 0)));
   const openingBalanceCents = Math.max(0, Math.round(Number(studentRow.opening_balance_cents || 0)));
+  const fifo = computeFifoSessionLedger({
+    sessions,
+    payments,
+    effectiveRateCents,
+    openingBalanceCents
+  });
   const lessonsTaught = openingTaught + completedSessionsCount;
-  const totalChargesCents = openingBalanceCents + sessionChargesCents;
-
-  let totalConfirmedPaidCents = 0;
-  for (const p of (Array.isArray(payments) ? payments : [])) {
-    if (p && p.confirmed_by_tutor !== 0) {
-      totalConfirmedPaidCents += Math.max(0, Math.round(Number(p.amount_cents || 0)));
-    }
-  }
+  const totalChargesCents = openingBalanceCents + fifo.sessionChargesCents;
+  const totalConfirmedPaidCents = fifo.totalConfirmedPaidCents;
 
   const balanceOwedCents = Math.max(0, totalChargesCents - totalConfirmedPaidCents);
   const lessonsOwed = effectiveRateCents > 0
@@ -297,6 +502,13 @@ export function computeStudentLedgerSummary({
     totalChargesCents,
     totalConfirmedPaidCents,
     balanceOwedCents,
+    creditCents: fifo.creditCents,
+    paidLessonsCount: fifo.paidLessonsCount,
+    unpaidLessonsCount: fifo.unpaidLessonsCount,
+    partialLessonsCount: fifo.partialLessonsCount,
+    noChargeSessionsCount: fifo.noChargeSessionsCount,
+    billableSessionsCount: fifo.billableSessionsCount,
+    sessionPaymentMap: fifo.sessionPaymentMap,
     lessonsOwed,
     openRequests,
     pendingConfirmationRequests,
@@ -305,165 +517,10 @@ export function computeStudentLedgerSummary({
 }
 
 /**
- * Ensures M142 tables & columns exist idempotently even in ephemeral SQLite / mock DBs
+ * Schema is managed via Wrangler D1 migrations (0001..0006+).
+ * Keep export as a fast no-op so hot request paths never execute runtime DDL loops (C10).
  */
 export async function ensureM142Schema(db) {
   if (!db || ensuredDbSet.has(db)) return;
-  try {
-    const ddlStatements = [
-      `ALTER TABLE users ADD COLUMN account_type TEXT NOT NULL DEFAULT 'tutor'`,
-      `ALTER TABLE users ADD COLUMN tutor_fee_waived INTEGER NOT NULL DEFAULT 0`,
-      `ALTER TABLE users ADD COLUMN active_paying_students_count INTEGER NOT NULL DEFAULT 0`,
-      `ALTER TABLE users ADD COLUMN stripe_connect_account_id TEXT DEFAULT ''`,
-      `ALTER TABLE users ADD COLUMN stripe_connect_onboarded INTEGER NOT NULL DEFAULT 0`,
-      `ALTER TABLE users ADD COLUMN billing_policy_json TEXT NOT NULL DEFAULT '{}'`,
-      `ALTER TABLE users ADD COLUMN payout_methods_json TEXT NOT NULL DEFAULT '{}'`,
-      `ALTER TABLE students ADD COLUMN learner_type TEXT NOT NULL DEFAULT 'child'`,
-      `ALTER TABLE students ADD COLUMN portal_status TEXT NOT NULL DEFAULT 'not_activated'`,
-      `ALTER TABLE students ADD COLUMN adult_user_id TEXT DEFAULT ''`,
-      `ALTER TABLE students ADD COLUMN lesson_rate_cents INTEGER NOT NULL DEFAULT 0`,
-      `ALTER TABLE students ADD COLUMN lesson_currency TEXT NOT NULL DEFAULT 'USD'`,
-      `ALTER TABLE students ADD COLUMN custom_billing_policy_json TEXT NOT NULL DEFAULT '{}'`,
-      `ALTER TABLE students ADD COLUMN opening_lessons_taught INTEGER NOT NULL DEFAULT 0`,
-      `ALTER TABLE students ADD COLUMN opening_balance_cents INTEGER NOT NULL DEFAULT 0`,
-      `ALTER TABLE students ADD COLUMN activation_invite_token TEXT DEFAULT ''`,
-      `ALTER TABLE users ADD COLUMN free_student_portals INTEGER NOT NULL DEFAULT 0`,
-      `ALTER TABLE user_invites ADD COLUMN free_student_portals INTEGER NOT NULL DEFAULT 0`,
-      `ALTER TABLE students ADD COLUMN parent_connect_code TEXT DEFAULT ''`,
-      `CREATE INDEX IF NOT EXISTS idx_students_parent_connect_code ON students(parent_connect_code)`
-    ];
-    for (const sql of ddlStatements) {
-      try { await db.prepare(sql).run(); } catch (_) {}
-    }
-
-    const createTables = [
-      `CREATE TABLE IF NOT EXISTS student_guardians (
-        id TEXT PRIMARY KEY,
-        school_id TEXT NOT NULL,
-        student_id TEXT NOT NULL,
-        guardian_user_id TEXT DEFAULT '',
-        guardian_email TEXT NOT NULL,
-        guardian_name TEXT DEFAULT '',
-        guardian_phone TEXT DEFAULT '',
-        relationship TEXT NOT NULL DEFAULT 'parent',
-        is_primary_payer INTEGER NOT NULL DEFAULT 1,
-        invite_token_hash TEXT DEFAULT '',
-        linked_at TEXT DEFAULT '',
-        created_at TEXT NOT NULL,
-        UNIQUE(student_id, guardian_email)
-      )`,
-      `CREATE TABLE IF NOT EXISTS calendar_sessions (
-        id TEXT PRIMARY KEY,
-        school_id TEXT NOT NULL,
-        tutor_user_id TEXT NOT NULL,
-        student_id TEXT NOT NULL,
-        series_schedule_id TEXT DEFAULT '',
-        course_id TEXT DEFAULT '',
-        lesson_id TEXT DEFAULT '',
-        session_date TEXT NOT NULL,
-        start_time TEXT NOT NULL DEFAULT '4:30 PM',
-        duration_minutes INTEGER NOT NULL DEFAULT 60,
-        topic TEXT DEFAULT '',
-        status TEXT NOT NULL DEFAULT 'scheduled',
-        counts_as_taught INTEGER NOT NULL DEFAULT 0,
-        charge_cents INTEGER NOT NULL DEFAULT 0,
-        charge_overridden INTEGER NOT NULL DEFAULT 0,
-        currency TEXT NOT NULL DEFAULT 'USD',
-        recap_summary TEXT DEFAULT '',
-        homework_assigned TEXT DEFAULT '',
-        next_to_teach TEXT DEFAULT '',
-        tutor_private_note TEXT DEFAULT '',
-        cancel_reason TEXT DEFAULT '',
-        recap_source TEXT DEFAULT '',
-        completed_at TEXT DEFAULT '',
-        canceled_at TEXT DEFAULT '',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )`,
-      `CREATE TABLE IF NOT EXISTS payment_requests (
-        id TEXT PRIMARY KEY,
-        school_id TEXT NOT NULL,
-        tutor_user_id TEXT NOT NULL,
-        student_id TEXT NOT NULL,
-        payer_user_id TEXT DEFAULT '',
-        payer_email TEXT DEFAULT '',
-        lessons_count REAL NOT NULL DEFAULT 0,
-        amount_cents INTEGER NOT NULL,
-        currency TEXT NOT NULL DEFAULT 'USD',
-        description TEXT DEFAULT '',
-        line_items_json TEXT NOT NULL DEFAULT '[]',
-        covered_session_ids_json TEXT NOT NULL DEFAULT '[]',
-        status TEXT NOT NULL DEFAULT 'open',
-        public_token_hash TEXT DEFAULT '',
-        stripe_checkout_session_id TEXT DEFAULT '',
-        stripe_payment_intent_id TEXT DEFAULT '',
-        reported_method TEXT DEFAULT '',
-        reported_by_role TEXT DEFAULT '',
-        reported_note TEXT DEFAULT '',
-        reported_at TEXT DEFAULT '',
-        confirmed_by_user_id TEXT DEFAULT '',
-        paid_at TEXT DEFAULT '',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )`,
-      `CREATE TABLE IF NOT EXISTS lesson_payments (
-        id TEXT PRIMARY KEY,
-        school_id TEXT NOT NULL,
-        tutor_user_id TEXT NOT NULL,
-        student_id TEXT NOT NULL,
-        payment_request_id TEXT DEFAULT '',
-        amount_cents INTEGER NOT NULL,
-        lessons_settled REAL NOT NULL DEFAULT 0,
-        currency TEXT NOT NULL DEFAULT 'USD',
-        method TEXT NOT NULL DEFAULT 'other',
-        platform_fee_cents INTEGER NOT NULL DEFAULT 0,
-        recorded_by_role TEXT NOT NULL DEFAULT 'tutor',
-        confirmed_by_tutor INTEGER NOT NULL DEFAULT 1,
-        reference_note TEXT DEFAULT '',
-        paid_at TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      )`,
-      `CREATE TABLE IF NOT EXISTS student_subscriptions (
-        student_id TEXT PRIMARY KEY,
-        school_id TEXT NOT NULL,
-        tutor_user_id TEXT NOT NULL,
-        payer_user_id TEXT DEFAULT '',
-        payer_role TEXT NOT NULL DEFAULT 'parent',
-        status TEXT NOT NULL DEFAULT 'not_activated',
-        price_cents INTEGER NOT NULL DEFAULT 500,
-        trial_days INTEGER NOT NULL DEFAULT 7,
-        trial_ends_at TEXT DEFAULT '',
-        current_period_end TEXT DEFAULT '',
-        stripe_customer_id TEXT DEFAULT '',
-        stripe_subscription_id TEXT DEFAULT '',
-        activated_at TEXT DEFAULT '',
-        canceled_at TEXT DEFAULT '',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )`,
-      `CREATE TABLE IF NOT EXISTS tutor_earnings_ledger (
-        id TEXT PRIMARY KEY,
-        tutor_user_id TEXT NOT NULL,
-        student_id TEXT DEFAULT '',
-        period_month TEXT NOT NULL,
-        active_paying_students_snapshot INTEGER NOT NULL DEFAULT 0,
-        amount_cents INTEGER NOT NULL,
-        currency TEXT NOT NULL DEFAULT 'USD',
-        status TEXT NOT NULL DEFAULT 'accrued',
-        stripe_invoice_id TEXT DEFAULT '',
-        stripe_transfer_id TEXT DEFAULT '',
-        created_at TEXT NOT NULL
-      )`,
-      `CREATE TABLE IF NOT EXISTS billing_webhook_events (
-        event_id TEXT PRIMARY KEY,
-        event_type TEXT NOT NULL,
-        processed_at TEXT NOT NULL,
-        summary_json TEXT NOT NULL DEFAULT '{}'
-      )`
-    ];
-    for (const sql of createTables) {
-      try { await db.prepare(sql).run(); } catch (_) {}
-    }
-    ensuredDbSet.add(db);
-  } catch (_) {}
+  ensuredDbSet.add(db);
 }

@@ -140,7 +140,42 @@ export async function verifyStudentToken(token, secret) {
     if (!ok) return null;
     const claims = JSON.parse(textDecoder.decode(fromBase64Url(dataPart)));
     const nowSec = Math.floor(Date.now() / 1000);
-    if (!claims || !claims.studentId || !claims.schoolId) return null;
+    if (!claims || claims.kind === 'media' || !claims.studentId || !claims.schoolId) return null;
+    if (typeof claims.exp !== 'number' || claims.exp < nowSec) return null;
+    return claims;
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function signMediaToken(payloadObj, secret, ttlSec = 604800) {
+  if (!secret || String(secret).trim().length < 16) return '';
+  const key = await importHmacKey(secret);
+  const bucketSec = 43200; // 12h bucket so ?mt= stays cache-stable across reloads (H11)
+  const bucketedIat = Math.floor(Math.floor(Date.now() / 1000) / bucketSec) * bucketSec;
+  const body = {
+    ...(payloadObj || {}),
+    kind: 'media',
+    iat: bucketedIat,
+    exp: bucketedIat + ttlSec
+  };
+  const dataPart = toBase64Url(textEncoder.encode(JSON.stringify(body)));
+  const sig = await crypto.subtle.sign('HMAC', key, textEncoder.encode(dataPart));
+  return `${dataPart}.${toBase64Url(new Uint8Array(sig))}`;
+}
+
+export async function verifyMediaToken(token, secret) {
+  try {
+    const parts = String(token || '').trim().split('.');
+    if (parts.length !== 2) return null;
+    const [dataPart, sigPart] = parts;
+    const key = await importHmacKey(secret);
+    const sigBytes = fromBase64Url(sigPart);
+    const ok = await crypto.subtle.verify('HMAC', key, sigBytes, textEncoder.encode(dataPart));
+    if (!ok) return null;
+    const claims = JSON.parse(textDecoder.decode(fromBase64Url(dataPart)));
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!claims || claims.kind !== 'media') return null;
     if (typeof claims.exp !== 'number' || claims.exp < nowSec) return null;
     return claims;
   } catch (_) {

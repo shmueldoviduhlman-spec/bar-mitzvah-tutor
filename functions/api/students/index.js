@@ -5,6 +5,7 @@ import { ensureM142Schema, parseRateStringToCents } from '../_lib/billing_config
 import { loadStudentBillingSnapshot } from '../_lib/ledger_ops.js';
 import { evaluateStudentPortalAccess } from '../_lib/reconcile_billing.js';
 import { mapStudentRowToClient } from '../workspace/bootstrap.js';
+import { collectMediaKeysFromStudentRow, cleanupSupersededMediaKeys } from '../_lib/r2_cleanup.js';
 
 export function generateParentConnectCode(learnerType = 'child') {
   const prefix = learnerType === 'adult_student' ? 'ADU-' : 'PAR-';
@@ -64,11 +65,29 @@ export async function prepareStudentSaveForDb(db, user, f, existingRow) {
   }
 
   if (existingRow.learner_type !== f.learner_type) {
-    const existingStatus = String(existingRow.portal_status || 'not_activated');
+    const existingStatus = String(existingRow.portal_status || 'not_activated').toLowerCase().trim();
+    const linkedGuardian = await db.prepare(
+      "SELECT id FROM student_guardians WHERE student_id = ? AND guardian_user_id IS NOT NULL AND guardian_user_id != '' LIMIT 1"
+    ).bind(existingRow.id).first().catch(() => null);
+    const linkedDevice = await db.prepare(
+      "SELECT id FROM portal_devices WHERE student_id = ? AND (revoked_at IS NULL OR revoked_at = '') LIMIT 1"
+    ).bind(existingRow.id).first().catch(() => null);
+    const statusLinked = ['trialing', 'active', 'past_due', 'canceled', 'read_only'].includes(existingStatus);
+
+    if (statusLinked || linkedGuardian || linkedDevice) {
+      f.learner_type = existingRow.learner_type;
+      try {
+        const parsedProf = JSON.parse(f.profile_json || '{}');
+        parsedProf.learnerType = existingRow.learner_type;
+        f.profile_json = JSON.stringify(parsedProf);
+      } catch (_) {}
+      return { conflictError: '', forceUpdateConnectCode };
+    }
+
     if (!existingRow.parent_connect_code) {
       f.parent_connect_code = await generateUniqueConnectCode(db, f.learner_type, f.id);
       forceUpdateConnectCode = true;
-    } else if (existingStatus === 'not_activated' || existingStatus === 'invited') {
+    } else if (existingStatus === 'not_activated' || existingStatus === 'invited' || existingStatus === 'comped') {
       const targetPrefix = f.learner_type === 'adult_student' ? 'ADU-' : 'PAR-';
       const curUpper = String(existingRow.parent_connect_code || '').toUpperCase().trim();
       const bare = curUpper.replace(/^(PAR|ADU)-/, '');
@@ -87,6 +106,11 @@ export async function syncStudentTypeSideEffects(db, f, existingRow) {
     const nextPayerRole = f.learner_type === 'adult_student' ? 'adult_student' : 'parent';
     await db.prepare('UPDATE student_subscriptions SET payer_role = ?, updated_at = ? WHERE student_id = ?')
       .bind(nextPayerRole, f.updated_at, f.id).run().catch(() => {});
+  }
+  if (f && f.avatar_media_key && f.id && f.school_id) {
+    await db.prepare(
+      "UPDATE media_objects SET student_id = ? WHERE key = ? AND school_id = ? AND (student_id IS NULL OR student_id = '')"
+    ).bind(f.id, f.avatar_media_key, f.school_id).run().catch(() => {});
   }
 }
 
@@ -109,12 +133,34 @@ export function buildStudentDbFields(body, existingRow, user) {
     parentConnectCode = generateParentConnectCode(learnerType);
   }
 
-  let avatarMediaKey = String((body && body.avatarMediaKey) || '').trim();
+  const hasExplicitAvatar = Boolean(body && Object.prototype.hasOwnProperty.call(body, 'avatar'));
+  const hasExplicitAvatarKey = Boolean(body && Object.prototype.hasOwnProperty.call(body, 'avatarMediaKey'));
   const rawAvatar = String((body && body.avatar) || '').trim();
-  if (!avatarMediaKey && rawAvatar.startsWith('/api/media/')) {
-    avatarMediaKey = decodeURIComponent(rawAvatar.slice('/api/media/'.length).split('?')[0]);
+  const bodyMediaKey = String((body && body.avatarMediaKey) || '').trim();
+  const mediaMatch = rawAvatar.match(/\/api\/media\/([^?#\s]+)/);
+  const extractedKeyFromAvatar = mediaMatch ? decodeURIComponent(mediaMatch[1]) : '';
+
+  let avatarMediaKey = '';
+  let avatarInProfile = '';
+  if (hasExplicitAvatar && !rawAvatar && !bodyMediaKey) {
+    avatarMediaKey = '';
+    avatarInProfile = '';
+  } else if (extractedKeyFromAvatar) {
+    avatarMediaKey = extractedKeyFromAvatar;
+    avatarInProfile = '';
+  } else if (bodyMediaKey) {
+    avatarMediaKey = bodyMediaKey;
+    avatarInProfile = '';
+  } else if (rawAvatar.startsWith('http://') || rawAvatar.startsWith('https://')) {
+    avatarMediaKey = '';
+    avatarInProfile = rawAvatar;
+  } else if (rawAvatar.startsWith('data:')) {
+    avatarMediaKey = '';
+    avatarInProfile = rawAvatar;
+  } else if (!hasExplicitAvatar && !hasExplicitAvatarKey) {
+    avatarMediaKey = String((existingRow && existingRow.avatar_media_key) || '').trim();
+    avatarInProfile = avatarMediaKey ? '' : String(existingProfile.avatar || '');
   }
-  const avatarInProfile = rawAvatar.startsWith('http') || rawAvatar.startsWith('data:') ? rawAvatar : (existingProfile.avatar || '');
 
   const rawStudentContact = (body && body.studentContact && typeof body.studentContact === 'object')
     ? body.studentContact
@@ -163,9 +209,50 @@ export function buildStudentDbFields(body, existingRow, user) {
     parentProfileUpdatedAt: String((body && body.parentProfileUpdatedAt !== undefined) ? body.parentProfileUpdatedAt : (existingProfile.parentProfileUpdatedAt || '')).trim()
   };
 
+  let existingSharedNotes = [];
+  let existingSkills = {};
+  let existingSchedule = [];
+  let existingProgress = {};
+  try { existingSharedNotes = existingRow && existingRow.shared_notes_json ? JSON.parse(existingRow.shared_notes_json) : []; } catch (_) {}
+  try { existingSkills = existingRow && existingRow.skills_json ? JSON.parse(existingRow.skills_json) : {}; } catch (_) {}
+  try { existingSchedule = existingRow && existingRow.schedule_json ? JSON.parse(existingRow.schedule_json) : []; } catch (_) {}
+  try { existingProgress = existingRow && existingRow.progress_json ? JSON.parse(existingRow.progress_json) : {}; } catch (_) {}
+  if (!Array.isArray(existingSharedNotes)) existingSharedNotes = [];
+  if (!existingSkills || typeof existingSkills !== 'object') existingSkills = {};
+  if (!Array.isArray(existingSchedule)) existingSchedule = [];
+  if (!existingProgress || typeof existingProgress !== 'object') existingProgress = {};
+
+  let nextSkills = (body && body.skills && typeof body.skills === 'object') ? body.skills : existingSkills;
+  if (body && body.skills && typeof body.skills === 'object' && existingSkills.homework && existingSkills.homework.dailyLogs && typeof existingSkills.homework.dailyLogs === 'object') {
+    const incomingHw = (nextSkills.homework && typeof nextSkills.homework === 'object') ? nextSkills.homework : {};
+    const mergedLogs = { ...(existingSkills.homework.dailyLogs || {}), ...(incomingHw.dailyLogs || {}) };
+    for (const [dKey, exLog] of Object.entries(existingSkills.homework.dailyLogs || {})) {
+      const inLog = incomingHw.dailyLogs && incomingHw.dailyLogs[dKey];
+      if (inLog && exLog && typeof inLog === 'object' && typeof exLog === 'object') {
+        mergedLogs[dKey] = {
+          ...exLog,
+          ...inLog,
+          studentAudioUrl: inLog.studentAudioUrl || exLog.studentAudioUrl || '',
+          practiced: Boolean(inLog.practiced || exLog.practiced)
+        };
+      }
+    }
+    nextSkills = {
+      ...nextSkills,
+      homework: {
+        ...incomingHw,
+        dailyLogs: mergedLogs
+      }
+    };
+  }
+
   const progressObj = {
-    completedTopics: (body && body.completedTopics && typeof body.completedTopics === 'object') ? body.completedTopics : {},
-    completedParshiot: (body && body.completedParshiot && typeof body.completedParshiot === 'object') ? body.completedParshiot : {}
+    completedTopics: (body && body.completedTopics && typeof body.completedTopics === 'object')
+      ? body.completedTopics
+      : ((existingProgress.completedTopics && typeof existingProgress.completedTopics === 'object') ? existingProgress.completedTopics : {}),
+    completedParshiot: (body && body.completedParshiot && typeof body.completedParshiot === 'object')
+      ? body.completedParshiot
+      : ((existingProgress.completedParshiot && typeof existingProgress.completedParshiot === 'object') ? existingProgress.completedParshiot : {})
   };
 
   let existingCustomPolicy = {};
@@ -178,17 +265,21 @@ export function buildStudentDbFields(body, existingRow, user) {
     owner_user_id: (existingRow && existingRow.owner_user_id) || user.id,
     name,
     access_code: accessCode,
-    avatar_media_key: avatarMediaKey || (existingRow && existingRow.avatar_media_key) || '',
+    avatar_media_key: avatarMediaKey,
     status: String((body && body.status) || (existingRow && existingRow.status) || 'active'),
     archived: (body && body.archived) ? 1 : 0,
     archived_at: (body && body.archived) ? String(body.archivedAt || nowIso) : '',
-    sort_order: typeof (body && body.orderIndex) === 'number' ? body.orderIndex : ((existingRow && existingRow.sort_order) || 0),
+    sort_order: typeof (body && body.sortOrder) === 'number'
+      ? body.sortOrder
+      : (typeof (body && body.sort_order) === 'number'
+        ? body.sort_order
+        : (typeof (body && body.orderIndex) === 'number' ? body.orderIndex : ((existingRow && existingRow.sort_order) || 0))),
     parsha_or_date: String((body && (body.parshaOrDate || body.gradeOrDate || body.subject)) ?? (existingRow && existingRow.parsha_or_date) ?? ''),
     profile_json: JSON.stringify(profileObj),
     private_notes: String((body && body.notes) ?? (existingRow && existingRow.private_notes) ?? ''),
-    shared_notes_json: JSON.stringify(Array.isArray(body && body.sharedNotes) ? body.sharedNotes : []),
-    skills_json: JSON.stringify((body && body.skills && typeof body.skills === 'object') ? body.skills : {}),
-    schedule_json: JSON.stringify(Array.isArray(body && body.schedule) ? body.schedule : []),
+    shared_notes_json: JSON.stringify((body && Array.isArray(body.sharedNotes)) ? body.sharedNotes : existingSharedNotes),
+    skills_json: JSON.stringify(nextSkills),
+    schedule_json: JSON.stringify((body && Array.isArray(body.schedule)) ? body.schedule : existingSchedule),
     progress_json: JSON.stringify(progressObj),
     updated_by: user.full_name || user.email,
     created_at: (existingRow && existingRow.created_at) || nowIso,
@@ -310,6 +401,16 @@ export async function onRequestPost(context) {
   ).run();
 
   await syncStudentTypeSideEffects(env.DB, f, existing);
+
+  if (existing) {
+    await cleanupSupersededMediaKeys(
+      env,
+      env.DB,
+      auth.user.school_id,
+      collectMediaKeysFromStudentRow(existing),
+      collectMediaKeysFromStudentRow(f)
+    );
+  }
 
   if (!existing) {
     await env.DB.prepare(

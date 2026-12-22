@@ -111,9 +111,18 @@ export async function onRequestPost(context) {
     if (!targetUserId || targetUserId === school.owner_user_id) {
       return jsonResponse({ error: 'Cannot remove the school owner' }, 400, request, env);
     }
+    const [memberRow, targetUser] = await Promise.all([
+      env.DB.prepare('SELECT user_id FROM school_members WHERE school_id = ? AND user_id = ?').bind(school.id, targetUserId).first(),
+      env.DB.prepare('SELECT id, role, school_id, full_name, email FROM users WHERE id = ?').bind(targetUserId).first()
+    ]);
+    if (!memberRow || !targetUser) {
+      return jsonResponse({ error: 'Member not found in your school' }, 404, request, env);
+    }
+    if (String(targetUser.role || '').toLowerCase() === 'super_admin' || targetUser.school_id !== school.id) {
+      return jsonResponse({ error: 'Forbidden: cannot remove user outside your school' }, 403, request, env);
+    }
     const soloSchoolId = 'school_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
     const soloCode = generateRandomCode(8);
-    const targetUser = await env.DB.prepare('SELECT full_name, email FROM users WHERE id = ?').bind(targetUserId).first();
     const soloName = ((targetUser && targetUser.full_name) || 'My') + ' Studio';
 
     await env.DB.batch([

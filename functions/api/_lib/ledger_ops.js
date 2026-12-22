@@ -8,6 +8,8 @@ import {
   parseRateStringToCents,
   normalizeTutorBillingPolicy,
   normalizeSessionStatus,
+  normalizeSessionTimeKey,
+  formatCanonicalStartTime,
   computeSessionChargeCents,
   computeStudentLedgerSummary
 } from './billing_config.js';
@@ -91,6 +93,7 @@ export async function upsertCalendarSessionAndSyncStudent(db, {
 
   let overrideCents = body.overrideChargeCents;
   if (body.waiveFee === true) overrideCents = 0;
+  else if (body.waiveFee === false && overrideCents === undefined) overrideCents = null;
 
   const { status, countsAsTaught, chargeCents, chargeOverridden } = computeSessionChargeCents({
     status: rawOutcome,
@@ -105,39 +108,84 @@ export async function upsertCalendarSessionAndSyncStudent(db, {
   const parsedDateObj = /^\d{4}-\d{2}-\d{2}$/.test(sessionDate) ? new Date(`${sessionDate}T12:00:00`) : new Date();
   const targetDow = parsedDateObj.getDay();
 
-  const matchingSchedIdx = schedule.findIndex(item => {
+  const rawBodyTime = String(body.startTime || body.time || body.timeSlot || '').trim();
+  const explicitTimeKey = normalizeSessionTimeKey(rawBodyTime);
+  const explicitFormattedTime = formatCanonicalStartTime(rawBodyTime);
+
+  const slotMatchesDate = (item) => {
     if (!item) return false;
-    if (requestedId && item.id === requestedId) return true;
-    if (seriesId && item.id === seriesId) return true;
     if (!item.repeatWeekly && (item.dateStr === sessionDate || item.date === sessionDate)) return true;
     if (item.repeatWeekly && Number(item.dayOfWeek) === targetDow) return true;
     return false;
-  });
+  };
+  const slotIsScheduled = (item) => {
+    if (!item) return false;
+    const rawSt = item.repeatWeekly
+      ? ((item.dateStatuses && item.dateStatuses[sessionDate]) || 'scheduled')
+      : (item.status || (item.dateStatuses && item.dateStatuses[sessionDate]) || 'scheduled');
+    return normalizeSessionStatus(rawSt) === 'scheduled';
+  };
+
+  let matchingSchedIdx = -1;
+  if (requestedId) {
+    matchingSchedIdx = schedule.findIndex(item => item && item.id === requestedId);
+  }
+  if (matchingSchedIdx < 0 && seriesId) {
+    matchingSchedIdx = schedule.findIndex(item => item && item.id === seriesId);
+  }
+  if (matchingSchedIdx < 0 && explicitTimeKey) {
+    matchingSchedIdx = schedule.findIndex(item => {
+      if (!slotMatchesDate(item)) return false;
+      const itemKey = normalizeSessionTimeKey(item.time || item.timeSlot || '');
+      return Boolean(itemKey && itemKey === explicitTimeKey);
+    });
+  }
+  if (matchingSchedIdx < 0 && !explicitTimeKey) {
+    matchingSchedIdx = schedule.findIndex(item => slotMatchesDate(item) && slotIsScheduled(item));
+    if (matchingSchedIdx < 0) {
+      matchingSchedIdx = schedule.findIndex(item => slotMatchesDate(item));
+    }
+  }
 
   const matchingSchedSlot = matchingSchedIdx >= 0 ? schedule[matchingSchedIdx] : null;
   const lookupSeriesKey = seriesId || (requestedId && !requestedId.startsWith('cs_') ? requestedId : '');
-  const lookupTime = String(body.startTime || body.time || (matchingSchedSlot && (matchingSchedSlot.time || matchingSchedSlot.timeSlot)) || '').trim();
+  const lookupTime = explicitFormattedTime || formatCanonicalStartTime((matchingSchedSlot && (matchingSchedSlot.time || matchingSchedSlot.timeSlot)) || '');
+  const lookupTimeKey = explicitTimeKey || normalizeSessionTimeKey(lookupTime);
 
   let existingSess = null;
   if (requestedId) {
     existingSess = await db.prepare(
-      'SELECT * FROM calendar_sessions WHERE id = ? AND student_id = ?'
-    ).bind(requestedId, studentRow.id).first().catch(() => null);
+      'SELECT * FROM calendar_sessions WHERE id = ? AND student_id = ? AND school_id = ?'
+    ).bind(requestedId, studentRow.id, studentRow.school_id).first().catch(() => null);
+    if (!existingSess && requestedId.startsWith('cs_')) {
+      const foreignSess = await db.prepare(
+        'SELECT id, school_id FROM calendar_sessions WHERE id = ?'
+      ).bind(requestedId).first().catch(() => null);
+      if (foreignSess && foreignSess.school_id !== studentRow.school_id) {
+        const err = new Error('Forbidden: session belongs to another school');
+        err.status = 403;
+        throw err;
+      }
+    }
   }
   if (!existingSess && lookupSeriesKey) {
     existingSess = await db.prepare(
       'SELECT * FROM calendar_sessions WHERE student_id = ? AND session_date = ? AND series_schedule_id = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1'
     ).bind(studentRow.id, sessionDate, lookupSeriesKey).first().catch(() => null);
   }
-  if (!existingSess && lookupTime) {
-    existingSess = await db.prepare(
-      'SELECT * FROM calendar_sessions WHERE student_id = ? AND session_date = ? AND start_time = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1'
-    ).bind(studentRow.id, sessionDate, lookupTime).first().catch(() => null);
+  if (!existingSess && lookupTimeKey) {
+    const sameDayRes = await db.prepare(
+      'SELECT * FROM calendar_sessions WHERE student_id = ? AND session_date = ? ORDER BY updated_at DESC, created_at DESC'
+    ).bind(studentRow.id, sessionDate).all().catch(() => ({ results: [] }));
+    const sameDayRows = (sameDayRes && sameDayRes.results) || [];
+    existingSess = sameDayRows.find(r => r && normalizeSessionTimeKey(r.start_time || '') === lookupTimeKey) || null;
   }
-  if (!existingSess) {
-    existingSess = await db.prepare(
-      'SELECT * FROM calendar_sessions WHERE student_id = ? AND session_date = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1'
-    ).bind(studentRow.id, sessionDate).first().catch(() => null);
+  if (!existingSess && !lookupSeriesKey && !lookupTimeKey) {
+    const sameDayRes = await db.prepare(
+      'SELECT * FROM calendar_sessions WHERE student_id = ? AND session_date = ? ORDER BY updated_at DESC, created_at DESC'
+    ).bind(studentRow.id, sessionDate).all().catch(() => ({ results: [] }));
+    const sameDayRows = (sameDayRes && sameDayRes.results) || [];
+    existingSess = sameDayRows.find(r => r && normalizeSessionStatus(r.status) === 'scheduled') || sameDayRows[0] || null;
   }
 
   const resolvedSeriesId = (existingSess && existingSess.series_schedule_id)
@@ -145,26 +193,48 @@ export async function upsertCalendarSessionAndSyncStudent(db, {
     || (matchingSchedSlot && matchingSchedSlot.id)
     || (requestedId && !requestedId.startsWith('cs_') ? requestedId : '');
 
+  if (matchingSchedIdx < 0 && resolvedSeriesId) {
+    matchingSchedIdx = schedule.findIndex(item => item && item.id === resolvedSeriesId);
+  }
+  const activeSchedSlot = matchingSchedIdx >= 0 ? schedule[matchingSchedIdx] : null;
+
   const csId = (existingSess && existingSess.id)
     || (requestedId && requestedId.startsWith('cs_') ? requestedId : '')
     || ('cs_' + crypto.randomUUID().replace(/-/g, '').slice(0, 18));
 
-  const startTime = String(body.startTime || body.time || (existingSess && existingSess.start_time) || (matchingSchedSlot && (matchingSchedSlot.time || matchingSchedSlot.timeSlot)) || '4:30 PM').trim();
+  const startTime = explicitFormattedTime
+    || formatCanonicalStartTime((existingSess && existingSess.start_time) || (activeSchedSlot && (activeSchedSlot.time || activeSchedSlot.timeSlot)) || '')
+    || '4:30 PM';
   const durationMinutes = Math.min(240, Math.max(15, Math.round(Number(body.durationMinutes || (existingSess && existingSess.duration_minutes) || tutorPolicy.defaultDurationMins || 60))));
-  const summaryTaught = body.summaryTaught !== undefined ? String(body.summaryTaught).trim() : (body.lastTaught !== undefined ? String(body.lastTaught).trim() : '');
-  const homeworkAssigned = body.homeworkTask !== undefined ? String(body.homeworkTask).trim() : '';
-  const nextToTeach = body.nextToTeach !== undefined ? String(body.nextToTeach).trim() : '';
-  const cancelReason = body.cancelReason !== undefined ? String(body.cancelReason).trim() : '';
-  const privateNote = body.privateNote !== undefined ? String(body.privateNote).trim() : '';
+  const hasSummaryArg = body.summaryTaught !== undefined || body.lastTaught !== undefined;
+  const summaryTaught = hasSummaryArg
+    ? String(body.summaryTaught !== undefined ? body.summaryTaught : body.lastTaught).trim()
+    : String((existingSess && existingSess.recap_summary) || '');
+  const hasHwArg = body.homeworkTask !== undefined;
+  const homeworkAssigned = hasHwArg
+    ? String(body.homeworkTask || '').trim()
+    : String((existingSess && existingSess.homework_assigned) || '');
+  const hasNextArg = body.nextToTeach !== undefined;
+  const nextToTeach = hasNextArg
+    ? String(body.nextToTeach || '').trim()
+    : String((existingSess && existingSess.next_to_teach) || '');
+  const hasCancelReasonArg = body.cancelReason !== undefined;
+  const cancelReason = hasCancelReasonArg
+    ? String(body.cancelReason || '').trim()
+    : String((existingSess && existingSess.cancel_reason) || '');
+  const hasPrivateNoteArg = body.privateNote !== undefined;
+  const privateNote = hasPrivateNoteArg
+    ? String(body.privateNote || '').trim()
+    : String((existingSess && existingSess.tutor_private_note) || '');
   const recapSource = String(body.recapSource || defaultSource || 'manual').trim();
-  const topic = String(body.topic || (summaryTaught && status === 'completed' ? summaryTaught : '') || (existingSess && existingSess.topic) || (matchingSchedSlot && matchingSchedSlot.topic) || 'Tutoring Session').trim();
+  const topic = String(body.topic || (summaryTaught && status === 'completed' ? summaryTaught : '') || (existingSess && existingSess.topic) || (activeSchedSlot && activeSchedSlot.topic) || 'Tutoring Session').trim();
 
   const completedAt = status === 'completed' ? ((existingSess && existingSess.completed_at) || nowIso) : '';
   const canceledAt = (status === 'canceled' || status === 'late_canceled' || status === 'no_show')
     ? ((existingSess && existingSess.canceled_at) || nowIso)
     : '';
 
-  await db.prepare(
+  const upsertRes = await db.prepare(
     `INSERT INTO calendar_sessions (
       id, school_id, tutor_user_id, student_id, series_schedule_id, course_id, lesson_id,
       session_date, start_time, duration_minutes, topic, status, counts_as_taught,
@@ -173,6 +243,7 @@ export async function upsertCalendarSessionAndSyncStudent(db, {
       completed_at, canceled_at, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
+      session_date = excluded.session_date,
       start_time = excluded.start_time,
       duration_minutes = excluded.duration_minutes,
       topic = excluded.topic,
@@ -181,15 +252,16 @@ export async function upsertCalendarSessionAndSyncStudent(db, {
       charge_cents = excluded.charge_cents,
       charge_overridden = excluded.charge_overridden,
       currency = excluded.currency,
-      recap_summary = CASE WHEN excluded.recap_summary != '' THEN excluded.recap_summary ELSE calendar_sessions.recap_summary END,
-      homework_assigned = CASE WHEN excluded.homework_assigned != '' THEN excluded.homework_assigned ELSE calendar_sessions.homework_assigned END,
-      next_to_teach = CASE WHEN excluded.next_to_teach != '' THEN excluded.next_to_teach ELSE calendar_sessions.next_to_teach END,
-      tutor_private_note = CASE WHEN excluded.tutor_private_note != '' THEN excluded.tutor_private_note ELSE calendar_sessions.tutor_private_note END,
-      cancel_reason = CASE WHEN excluded.cancel_reason != '' THEN excluded.cancel_reason ELSE calendar_sessions.cancel_reason END,
+      recap_summary = excluded.recap_summary,
+      homework_assigned = excluded.homework_assigned,
+      next_to_teach = excluded.next_to_teach,
+      tutor_private_note = excluded.tutor_private_note,
+      cancel_reason = excluded.cancel_reason,
       recap_source = excluded.recap_source,
       completed_at = excluded.completed_at,
       canceled_at = excluded.canceled_at,
-      updated_at = excluded.updated_at`
+      updated_at = excluded.updated_at
+    WHERE calendar_sessions.school_id = excluded.school_id`
   ).bind(
     csId,
     studentRow.school_id,
@@ -219,24 +291,30 @@ export async function upsertCalendarSessionAndSyncStudent(db, {
     nowIso
   ).run();
 
+  if (upsertRes && upsertRes.meta && Number(upsertRes.meta.changes) === 0 && existingSess) {
+    const err = new Error('Calendar session update was not applied (workspace mismatch)');
+    err.status = 409;
+    throw err;
+  }
+
   // Sync student skills_json, shared_notes_json, private_notes & schedule_json non-destructively
   const skills = safeJsonParse(studentRow.skills_json, {});
   const sharedNotes = safeJsonParse(studentRow.shared_notes_json, []);
   let updatedPrivateNotes = String(studentRow.private_notes || '');
   const legacyUiStatus = status === 'canceled' ? 'cancelled' : status;
 
-  if (matchingSchedSlot) {
-    if (matchingSchedSlot.repeatWeekly) {
-      matchingSchedSlot.dateStatuses = (matchingSchedSlot.dateStatuses && typeof matchingSchedSlot.dateStatuses === 'object')
-        ? { ...matchingSchedSlot.dateStatuses }
+  if (activeSchedSlot) {
+    if (activeSchedSlot.repeatWeekly) {
+      activeSchedSlot.dateStatuses = (activeSchedSlot.dateStatuses && typeof activeSchedSlot.dateStatuses === 'object')
+        ? { ...activeSchedSlot.dateStatuses }
         : {};
-      matchingSchedSlot.dateStatuses[sessionDate] = legacyUiStatus;
+      activeSchedSlot.dateStatuses[sessionDate] = legacyUiStatus;
     } else {
-      matchingSchedSlot.status = legacyUiStatus;
-      matchingSchedSlot.completedAt = status === 'completed' ? completedAt : null;
-      if (topic && summaryTaught && status === 'completed') matchingSchedSlot.topic = topic;
+      activeSchedSlot.status = legacyUiStatus;
+      activeSchedSlot.completedAt = status === 'completed' ? completedAt : null;
+      if (topic && summaryTaught && status === 'completed') activeSchedSlot.topic = topic;
     }
-    schedule[matchingSchedIdx] = matchingSchedSlot;
+    schedule[matchingSchedIdx] = activeSchedSlot;
   } else if (status !== 'scheduled') {
     schedule.push({
       id: csId,
@@ -310,7 +388,7 @@ export async function upsertCalendarSessionAndSyncStudent(db, {
   ).run();
 
   const [savedSession, savedStudent] = await Promise.all([
-    db.prepare('SELECT * FROM calendar_sessions WHERE id = ?').bind(csId).first(),
+    db.prepare('SELECT * FROM calendar_sessions WHERE id = ? AND school_id = ?').bind(csId, studentRow.school_id).first(),
     db.prepare('SELECT * FROM students WHERE id = ? AND school_id = ?').bind(studentRow.id, studentRow.school_id).first()
   ]);
   const snapshot = await loadStudentBillingSnapshot(db, savedStudent || studentRow, tutorPolicy);

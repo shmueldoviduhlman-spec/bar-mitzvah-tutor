@@ -3,9 +3,8 @@
  * Enables standalone WebAPK home screen installation with the custom TutorPilot icon
  * while keeping Clerk authentication, D1 APIs, AI calls, Stripe billing, and R2 media strictly network-live.
  */
-const CACHE_NAME = 'tutorpilot-pwa-v2';
+const CACHE_NAME = 'tutorpilot-pwa-v12';
 const PRECACHE_ASSETS = [
-  '/',
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
@@ -47,9 +46,33 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never intercept cross-origin requests (Clerk, Stripe, Tailwind, Google Fonts) or dynamic API routes
+  // Never intercept cross-origin requests (Clerk, Stripe, Tailwind, Google Fonts), APIs, or auth/Clerk routes
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/__clerk') ||
+    url.pathname.startsWith('/v1/') ||
+    url.pathname.includes('clerk') ||
+    url.pathname.includes('oauth') ||
+    url.search.includes('__clerk') ||
+    url.search.includes('sso_callback') ||
+    url.search.includes('activate=')
+  ) {
+    return;
+  }
+
+  // Always load HTML navigations directly from network so standalone PWA never boots stale auth/HTML
+  const acceptHeader = (req.headers && typeof req.headers.get === 'function') ? (req.headers.get('accept') || '') : '';
+  if (req.mode === 'navigate' || acceptHeader.includes('text/html')) {
+    return;
+  }
+
+  // Only cache static PWA assets (icons, manifest, generated stylesheet)
+  const isCacheableStatic =
+    url.pathname.startsWith('/icons/') ||
+    url.pathname === '/manifest.json' ||
+    url.pathname.startsWith('/src/tailwind.generated.css');
+  if (!isCacheableStatic) return;
 
   event.respondWith(
     fetch(req)
@@ -60,10 +83,6 @@ self.addEventListener('fetch', (event) => {
         }
         return networkRes;
       })
-      .catch(() => caches.match(req).then((cached) => {
-        if (cached) return cached;
-        if (req.mode === 'navigate') return caches.match('/');
-        return Response.error();
-      }))
+      .catch(() => caches.match(req).then((cached) => cached || Response.error()))
   );
 });

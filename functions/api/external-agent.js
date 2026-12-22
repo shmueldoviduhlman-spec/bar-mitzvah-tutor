@@ -336,11 +336,46 @@ async function handleAction(action, params, auth, env, cors) {
     if (params.nextToTeach !== undefined) {
       skills.nextToTeach = String(params.nextToTeach).trim();
     }
-    if (!isMissed && params.homeworkTask !== undefined && String(params.homeworkTask).trim()) {
+    if (!isMissed && Array.isArray(params.homeworkItems) && params.homeworkItems.length > 0) {
+      const cleanedItems = params.homeworkItems
+        .map((it, idx) => {
+          const tStr = String((it && (it.task || it.taskText)) || '').trim();
+          if (!tStr) return null;
+          const mins = Math.max(0, Number((it && (it.minDurationMinutes != null ? it.minDurationMinutes : it.timerMinutes)) || 0) || 0);
+          const timesTgt = Math.max(1, Number((it && it.timesTarget) || 1) || 1);
+          return {
+            id: `hw_ext_${Date.now()}_${idx}`,
+            task: tStr,
+            assignedDate: todayYMD,
+            completed: false,
+            sourceType: String((it && it.sourceType) || 'custom'),
+            timesTarget: timesTgt,
+            minDurationMinutes: mins,
+            timerMinutes: mins,
+            externalUrl: String((it && it.externalUrl) || '').trim(),
+            dailyLogs: {}
+          };
+        })
+        .filter(Boolean);
+      if (cleanedItems.length > 0) {
+        const firstHw = { ...cleanedItems[0] };
+        delete firstHw.id;
+        skills.homework = firstHw;
+        skills.homeworkItems = cleanedItems.slice(1);
+      }
+    } else if (!isMissed && params.homeworkTask !== undefined && String(params.homeworkTask).trim()) {
+      const mins = Math.max(0, Number(params.homeworkMinMinutes != null ? params.homeworkMinMinutes : (params.homeworkTimerMinutes || 0)) || 0);
+      const timesTgt = Math.max(1, Number(params.homeworkTimesTarget || 1) || 1);
       skills.homework = {
         task: String(params.homeworkTask).trim(),
         completed: false,
-        assignedDate: today.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+        assignedDate: todayYMD,
+        sourceType: 'custom',
+        timesTarget: timesTgt,
+        minDurationMinutes: mins,
+        timerMinutes: mins,
+        externalUrl: String(params.homeworkExternalUrl || '').trim(),
+        dailyLogs: {}
       };
     }
     if (params.appendNote !== undefined && String(params.appendNote).trim()) {

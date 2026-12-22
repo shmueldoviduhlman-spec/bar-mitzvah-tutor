@@ -1,7 +1,9 @@
 import { handleOptions, jsonResponse } from '../_lib/cors.js';
-import { signStudentToken } from '../_lib/crypto.js';
+import { generateRandomCode, signStudentToken } from '../_lib/crypto.js';
 import { ensureM142Schema } from '../_lib/billing_config.js';
 import { evaluateStudentPortalAccess } from '../_lib/reconcile_billing.js';
+import { buildIpHint, registerPortalDevice } from '../_lib/devices.js';
+import { generateUniqueStudentAccessCode } from '../students/index.js';
 
 function safeJson(raw, fallback) {
   if (!raw || typeof raw !== 'string') return fallback;
@@ -23,7 +25,7 @@ export function sanitizeStudentForPortal(row, opts = {}) {
   const avatarUrl = mediaKey
     ? (mediaKey.startsWith('/') || mediaKey.startsWith('http') || mediaKey.startsWith('data:')
         ? mediaKey
-        : `/api/media/${encodeURIComponent(mediaKey)}`)
+        : `/api/media/${mediaKey.split('/').map(encodeURIComponent).join('/')}`)
     : (profile.avatar || '');
 
   const recentRecaps = Array.isArray(opts.sessions)
@@ -49,8 +51,10 @@ export function sanitizeStudentForPortal(row, opts = {}) {
     learnerType: row.learner_type || 'child',
     portalStatus: access.portalStatus,
     portalReadOnly: Boolean(access.readOnly),
+    termsAcceptedVersion: String(row.terms_accepted_version || ''),
+    termsAcceptedAt: String(row.terms_accepted_at || ''),
+    termsAcceptedRole: String(row.terms_accepted_role || ''),
     avatar: avatarUrl,
-    studentAccessCode: String(row.access_code || '').toUpperCase().trim(),
     sharedNotes: Array.isArray(sharedNotes) ? sharedNotes : [],
     skills: skills && typeof skills === 'object' ? skills : {},
     recentRecaps,
@@ -140,15 +144,42 @@ export async function onRequestPost(context) {
     'SELECT id, session_date, start_time, topic, status, recap_summary, homework_assigned FROM calendar_sessions WHERE student_id = ? ORDER BY session_date DESC LIMIT 15'
   ).bind(matchRow.id).all().catch(() => ({ results: [] }));
 
+  // Single-use login code: immediately rotate student access_code on tutor's end & register device
+  const nextAccessCode = await generateUniqueStudentAccessCode(env.DB, matchRow.id);
+  const nowIso = new Date().toISOString();
+  await env.DB.prepare(
+    'UPDATE students SET access_code = ?, updated_at = ? WHERE id = ?'
+  ).bind(nextAccessCode, nowIso, matchRow.id).run().catch(() => {});
+
+  const deviceId = 'dev_' + generateRandomCode(14, 'abcdefghijklmnopqrstuvwxyz0123456789');
+  const ua = request && request.headers && request.headers.get ? (request.headers.get('User-Agent') || '') : '';
+  await registerPortalDevice(env.DB, {
+    deviceId,
+    studentId: matchRow.id,
+    schoolId: matchRow.school_id,
+    portalRole: 'student',
+    deviceLabel: body && body.deviceLabel,
+    userAgent: ua,
+    ipHint: buildIpHint(request)
+  });
+
   const studentToken = await signStudentToken(
-    { studentId: matchRow.id, schoolId: matchRow.school_id, accessCode: enteredCode },
+    { studentId: matchRow.id, schoolId: matchRow.school_id, deviceId },
     secret,
-    43200 // 12 hours
+    2592000 // 30 days (revocable per-device in portal_devices)
+  );
+
+  // Return pre-rotation enteredCode only (never leak the newly rotated nextAccessCode to the student)
+  const sanitizedStudent = sanitizeStudentForPortal(
+    { ...matchRow, access_code: enteredCode },
+    { subRow, portalAccess, sessions: (sessRes && sessRes.results) || [] }
   );
 
   return jsonResponse({
     ok: true,
     studentToken,
-    student: sanitizeStudentForPortal(matchRow, { subRow, portalAccess, sessions: (sessRes && sessRes.results) || [] })
+    deviceId,
+    codeRotated: true,
+    student: sanitizedStudent
   }, 200, request, env);
 }

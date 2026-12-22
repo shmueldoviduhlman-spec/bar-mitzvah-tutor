@@ -178,23 +178,17 @@ async function relinkPendingUserToClerkId(db, oldUserId, newClerkId) {
   await db.batch(statements);
 }
 
-async function linkMatchingGuardianRecords(db, user, nowIso) {
-  if (!db || !user || !user.id || !user.email) return;
-  try {
-    await db.prepare(
-      `UPDATE student_guardians
-       SET guardian_user_id = ?, linked_at = CASE WHEN linked_at = '' THEN ? ELSE linked_at END
-       WHERE lower(guardian_email) = lower(?) AND (guardian_user_id = '' OR guardian_user_id IS NULL)`
-    ).bind(user.id, nowIso, user.email).run();
-    await db.prepare(
-      `UPDATE students
-       SET adult_user_id = ?
-       WHERE id IN (
-         SELECT student_id FROM student_guardians
-         WHERE guardian_user_id = ? AND relationship = 'self_adult'
-       ) AND (adult_user_id = '' OR adult_user_id IS NULL)`
-    ).bind(user.id, user.id).run();
-  } catch (_) {}
+function shouldRefreshLastActive(lastActiveIso) {
+  if (!lastActiveIso) return true;
+  const ms = Date.parse(lastActiveIso);
+  return Number.isNaN(ms) || (Date.now() - ms > 5 * 60 * 1000);
+}
+
+export function isTutorOrAdminUser(user) {
+  if (!user) return false;
+  const role = String(user.role || '').toLowerCase();
+  if (role === 'super_admin' || role === 'admin') return true;
+  return String(user.account_type || 'tutor').toLowerCase() === 'tutor';
 }
 
 export async function ensureD1User(db, clerkProfile, env, requestedAccountType = 'tutor') {
@@ -244,14 +238,14 @@ export async function ensureD1User(db, clerkProfile, env, requestedAccountType =
     if (!isSuper && !invite && accountType === 'tutor') {
       try {
         const preGuardian = await db.prepare('SELECT relationship FROM student_guardians WHERE lower(guardian_email) = lower(?) LIMIT 1').bind(email).first();
-        if (preGuardian && requestedAccountType === 'auto') {
+        if (preGuardian) {
           accountType = preGuardian.relationship === 'self_adult' ? 'adult_student' : 'parent';
         }
       } catch (_) {}
     }
 
     const defaultTrialDays = parseInt(settings.default_trial_days || env.DEFAULT_TRIAL_DAYS || '35', 10) || 35;
-    const role = isSuper ? 'super_admin' : ((invite && invite.role) || (accountType === 'tutor' ? 'school_owner' : accountType));
+    const role = isSuper ? 'super_admin' : ((invite && invite.role) || (accountType === 'tutor' ? 'school_owner' : 'tutor'));
     const subStatus = isSuper ? 'lifetime' : ((invite && invite.subscription_status) || 'trialing');
     const trialDays = isSuper ? 9999 : ((invite && typeof invite.trial_days === 'number') ? invite.trial_days : defaultTrialDays);
     const trialEndsAt = subStatus === 'trialing'
@@ -341,19 +335,18 @@ export async function ensureD1User(db, clerkProfile, env, requestedAccountType =
       if (!isSuper && String(user.account_type || 'tutor') === 'tutor' && (normalizedReqType === 'parent' || normalizedReqType === 'adult_student')) {
         const ownedRow = await db.prepare('SELECT COUNT(*) AS cnt FROM students WHERE owner_user_id = ?').bind(user.id).first().catch(() => null);
         if (Number((ownedRow && ownedRow.cnt) || 0) === 0) {
-          await db.prepare('UPDATE users SET account_type = ?, role = ?, last_active_at = ?, updated_at = ? WHERE id = ?')
-            .bind(normalizedReqType, normalizedReqType, nowIso, nowIso, user.id).run();
+          await db.prepare("UPDATE users SET account_type = ?, role = 'tutor', last_active_at = ?, updated_at = ? WHERE id = ?")
+            .bind(normalizedReqType, nowIso, nowIso, user.id).run();
           user = await db.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first();
-        } else {
+        } else if (shouldRefreshLastActive(user.last_active_at)) {
           await db.prepare('UPDATE users SET last_active_at = ? WHERE id = ?').bind(nowIso, user.id).run();
         }
-      } else {
+      } else if (shouldRefreshLastActive(user.last_active_at)) {
         await db.prepare('UPDATE users SET last_active_at = ? WHERE id = ?').bind(nowIso, user.id).run();
       }
     }
   }
 
-  await linkMatchingGuardianRecords(db, user, nowIso);
   return user;
 }
 
@@ -368,7 +361,7 @@ export function extractBearerToken(request) {
   }
 }
 
-export async function requireTutorAuth(context) {
+export async function requireClerkAuth(context) {
   const { request, env } = context;
   if (!env || !env.DB) {
     return { errorResponse: jsonResponse({ error: 'Database binding missing' }, 500, request, env) };
@@ -397,6 +390,22 @@ export async function requireTutorAuth(context) {
     };
   }
   return { user, clerk: clerkProfile };
+}
+
+export async function requireTutorAuth(context) {
+  const auth = await requireClerkAuth(context);
+  if (auth.errorResponse) return auth;
+  if (!isTutorOrAdminUser(auth.user)) {
+    return {
+      errorResponse: jsonResponse(
+        { error: 'Tutor workspace access required', code: 'TUTOR_ROLE_REQUIRED' },
+        403,
+        context.request,
+        context.env
+      )
+    };
+  }
+  return auth;
 }
 
 export async function requireTutorWriteAccess(context) {

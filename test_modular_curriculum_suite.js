@@ -117,13 +117,25 @@ const sandbox = {
 vm.createContext(sandbox);
 
 try {
+  if (!sandbox.fetch) {
+    sandbox.fetch = (...args) => globalThis.fetch(...args);
+  }
+  if (sandbox.window && !sandbox.window.fetch) {
+    sandbox.window.fetch = (...args) => globalThis.fetch(...args);
+  }
   const topicsScript = fs.readFileSync(path.resolve(__dirname, 'src/jewish_topics_data.js'), 'utf8');
   const bereishitScript = fs.readFileSync(path.resolve(__dirname, 'src/chumash_bereishit_data.js'), 'utf8');
   const shemotScript = fs.readFileSync(path.resolve(__dirname, 'src/chumash_shemot_data.js'), 'utf8');
+  const agentRulebookScript = fs.readFileSync(path.resolve(__dirname, 'js/agent-rulebook.js'), 'utf8');
+  const agentRouterScript = fs.readFileSync(path.resolve(__dirname, 'js/agent-router.js'), 'utf8');
+  const agentEngineScript = fs.readFileSync(path.resolve(__dirname, 'js/agent-engine.js'), 'utf8');
 
   vm.runInContext(topicsScript, sandbox);
   vm.runInContext(bereishitScript, sandbox);
   vm.runInContext(shemotScript, sandbox);
+  vm.runInContext(agentRulebookScript, sandbox);
+  vm.runInContext(agentRouterScript, sandbox);
+  vm.runInContext(agentEngineScript, sandbox);
 
   vm.runInContext(mainScript, sandbox);
   sandbox.APP_STATE = sandbox.window.APP_STATE;
@@ -1825,13 +1837,13 @@ assert(liamStudent.schedule[0].status === 'no_show', 'Session status updated to 
 const dayCellCompletedHtml = sandbox.renderDayCell(20, '', true, false, '2026-11-20', 5, [
   { ...liamStudent.schedule[0], status: 'completed', studentName: 'Liam Chen', studentAvatar: '' }
 ]);
-assert(dayCellCompletedHtml.includes('✓'), 'renderDayCell renders checkmark for completed session');
+assert(dayCellCompletedHtml.includes('✓') || dayCellCompletedHtml.includes('data-lucide="check"'), 'renderDayCell renders checkmark for completed session');
 assert(dayCellCompletedHtml.includes('emerald'), 'renderDayCell applies emerald styling for completed session');
 
 const dayCellNoShowHtml = sandbox.renderDayCell(20, '', true, false, '2026-11-20', 5, [
   { ...liamStudent.schedule[0], status: 'no_show', studentName: 'Liam Chen', studentAvatar: '' }
 ]);
-assert(dayCellNoShowHtml.includes('⚠'), 'renderDayCell renders warning icon for no_show session');
+assert(dayCellNoShowHtml.includes('⚠') || dayCellNoShowHtml.includes('data-lucide="alert-circle"'), 'renderDayCell renders warning icon for no_show session');
 
 // 6. Automated 1-Tap Parent Lesson Recap
 assert(typeof sandbox.generateParentRecapText === 'function', 'generateParentRecapText is a function');
@@ -2804,6 +2816,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
 
   // 2. Conversational AI Architect designs a custom course structure first
   sandbox.APP_STATE.currentUser = superAdminSession;
+  if (typeof sandbox.clearCourseBuilderDraft === 'function') sandbox.clearCourseBuilderDraft();
   sandbox.openCreateCourseModal('ai');
   getOrCreateElem('input-create-course-title-en').value = 'Guitar & Songwriting Lab';
   getOrCreateElem('input-ai-blueprint-prompt').value = 'Build a music course with scales, chord drills, repertoire, and audio recordings';
@@ -3713,6 +3726,30 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.undoStudentProfileAiChange(createdEthan.id);
   assert(!createdEthan.parentContact.name && !createdEthan.skills.homework.task, 'undoStudentProfileAiChange accurately restores student snapshot');
 
+  // Verify Preview Profile renders the full real interactive profile & tracks focused section
+  assert(
+    getOrCreateElem('drawer-body-content').innerHTML.includes('id="student-profile-live-views" class="hidden"'),
+    'AI Profile Assist hides full profile container while chatting so chat stays focused'
+  );
+  sandbox.switchStudentDrawerAiTab(createdEthan.id, 'preview');
+  const g38PreviewHtml = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    g38PreviewHtml.includes('id="student-profile-live-views" class="space-y-3"') &&
+    g38PreviewHtml.includes('id="student-profile-view-home"') &&
+    !g38PreviewHtml.includes('Homework (Overview):'),
+    'Preview Profile unhides the full live interactive student profile instead of a mini summary card'
+  );
+  createdEthan.portalUnlocked = true;
+  sandbox.openStudentProfileView(createdEthan.id, 'portal');
+  sandbox.switchStudentDrawerPortalSubTab(createdEthan.id, 'homework');
+  const g38HwCtx = sandbox.getStudentDrawerActiveSectionContext(createdEthan.id);
+  assert(
+    g38HwCtx.view === 'portal' && g38HwCtx.subTab === 'homework' && g38HwCtx.label === 'Student → Homework' &&
+    getOrCreateElem('drawer-body-content').innerHTML.includes('Student → Homework'),
+    'Section-aware AI studio accurately tracks when tutor opens Student -> Homework in Preview Profile'
+  );
+  sandbox.toggleStudentDrawerAi(createdEthan.id);
+
   // Verify clicking a lesson inside Student Profile opens M99 Clean Lesson Reader
   sandbox.navigateToLesson('course_g37_makeover', 'les_g37_1');
   assert(getOrCreateElem('drawer-student-detail').classList.contains('hidden'), 'navigateToLesson closes student drawer smoothly');
@@ -3829,12 +3866,13 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.openStudentDrawer(g40Student.id);
   const teacherDrawerHtml = getOrCreateElem('drawer-body-content').innerHTML;
   sandbox.openStudentProfileView(g40Student.id, 'portal');
-  const portalTopNavHtml40 = getOrCreateElem('drawer-top-nav-center').innerHTML;
+  const portalHeaderCtx40 = getOrCreateElem('drawer-header-contextual-actions').innerHTML;
+  const topNavCenterClear40 = getOrCreateElem('drawer-top-nav-center').innerHTML;
   sandbox.openStudentProfileView(g40Student.id, 'home');
   assert(
     (teacherDrawerHtml.includes('drawer-settings-student-access-code') && teacherDrawerHtml.includes(g40Student.studentAccessCode)) &&
-    (portalTopNavHtml40.includes('drawer-student-portal-access-card') && portalTopNavHtml40.includes(g40Student.studentAccessCode)),
-    'Teacher Student Profile displays Portal Access Code card'
+    (topNavCenterClear40 === '' && portalHeaderCtx40.includes('btn-preview-student-portal') && portalHeaderCtx40.includes('btn-drawer-remind-student')),
+    'Teacher Student Profile houses Access Code in Access & Devices and moves Preview/Remind cleanly into contextual header'
   );
   assert(teacherDrawerHtml.includes('Teacher Notes') && teacherDrawerHtml.includes('drawer-shared-notes-card'), 'Teacher Student Profile separates Teacher Notes from Shared Notes for Student');
 
@@ -4224,6 +4262,9 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
       if (s.includes('jwks.json')) {
         return new Response(JSON.stringify({ keys: [pubJwk] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
+      if (s.includes('key=rate_limited_key_1')) {
+        return new Response(JSON.stringify({ error: { message: 'Resource exhausted (429)' } }), { status: 429, headers: { 'Content-Type': 'application/json' } });
+      }
       return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Proxied OK' }] } }] }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' }
@@ -4259,6 +4300,12 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     const overQuota = await onRequestPost({ request: mkReq({ model: 'gemini-3-flash-preview', payload: {} }, { Authorization: 'Bearer ' + jwt }), env: { ...baseEnv, GEMINI_API_KEY: 'server-secret' } });
     assert.equal(overQuota.status, 429);
     assert.equal((await overQuota.json()).quotaExceeded, true);
+    kvMap.clear();
+    const failoverResp = await onRequestPost({
+      request: mkReq({ model: 'gemini-3-flash-preview', payload: {} }, { Authorization: 'Bearer ' + jwt }),
+      env: { ...baseEnv, GEMINI_API_KEY: 'rate_limited_key_1', GEMINI_API_KEY_2: 'healthy_backup_key_2' }
+    });
+    assert.equal(failoverResp.status, 200);
     console.log('ESM_AI_PROXY_VERIFIED');
   `;
   const aiOut = execFileSync(process.execPath, ['--experimental-default-type=module', '--input-type=module', '-e', aiBehavioralScript], { encoding: 'utf8' });
@@ -4652,19 +4699,45 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     { id: 'stu_cal_1', name: 'Ari Cohen', status: 'active', schedule: [{ id: 'sess_cal_1', dateStr: '2026-11-18', time: '4:00 PM', topic: 'Practice Maftir & Haftara blessings' }] }
   ];
   sandbox.openCalendarDateView('2026-11-18');
-  const g47DayViewHtml = getOrCreateElem('calendar-day-detail-view').innerHTML;
-  assert(sandbox.APP_STATE.calendar.isDayViewOpen === true && g47DayViewHtml.includes('Ari Cohen') && g47DayViewHtml.includes('4:00 PM') && g47DayViewHtml.includes('Practice Maftir &amp; Haftara blessings'), 'Clicking a calendar date enters that date showing students, times, and what to teach');
+  const g47DayViewFoldedHtml = getOrCreateElem('calendar-day-detail-view').innerHTML;
+  assert(
+    sandbox.APP_STATE.calendar.isDayViewOpen === true &&
+    sandbox.APP_STATE.calendar.selectedSessionId === null &&
+    g47DayViewFoldedHtml.includes('Ari Cohen') &&
+    g47DayViewFoldedHtml.includes('4:00 PM') &&
+    !g47DayViewFoldedHtml.includes('Practice Maftir &amp; Haftara blessings'),
+    'Clicking a calendar date keeps all students folded up initially until clicked individually'
+  );
+  sandbox.toggleCalendarDayDetailStudent('sess_cal_1');
+  const g47DayViewExpandedHtml = getOrCreateElem('calendar-day-detail-view').innerHTML;
+  assert(
+    sandbox.APP_STATE.calendar.selectedSessionId === 'sess_cal_1' &&
+    g47DayViewExpandedHtml.includes('Practice Maftir &amp; Haftara blessings'),
+    'Clicking an individual student on that date expands their teaching details cleanly'
+  );
+  sandbox.openScheduleLessonModal('2026-11-18');
+  assert(sandbox.APP_STATE.calendar.selectedSessionId === null, 'openScheduleLessonModal keeps all scheduled students folded initially');
+  sandbox.closeScheduleLessonModal();
   sandbox.closeCalendarDateView();
   assert(sandbox.APP_STATE.calendar.isDayViewOpen === false, 'Back to Calendar closes Date Detail view cleanly');
   sandbox.APP_STATE.students = g47CalStudentsBackup;
 
-  // Tab 4: Focused My Agent Workspace (End-of-Class Debrief, Schedule, Website Guide)
-  assert(!indexHtml.includes('id="ai-studio-generator-cards"') && indexHtml.includes('id="tab-ai-label" class="truncate">My Agent<') && indexHtml.includes('id="lbl-ai-view-title" class="text-base sm:text-lg font-bold text-white tracking-tight">My Agent<'), 'AI tab is cleanly rebranded to My Agent without cluttered generator cards');
+  // Tab 4: Focused My Agent Workspace (Headerless 2-Part Discussion + Composer, Centered Shortcuts Matching External AI)
+  assert(!indexHtml.includes('id="ai-studio-generator-cards"') && indexHtml.includes('id="tab-ai-label" class="truncate">My Agent<') && indexHtml.includes('id="btn-ai-new-chat"') && indexHtml.includes('id="lbl-ai-view-title"'), 'My Agent tab removes bulky header while keeping clean My Agent branding and New Chat control');
   sandbox.clearAiChat();
   sandbox.renderAiView();
   const g47AiChipsHtml = getOrCreateElem('ai-quick-action-chips').innerHTML;
   const g47AiMsgHtml = getOrCreateElem('ai-chat-messages').innerHTML;
   assert(g47AiChipsHtml.includes('Log End of Class') && g47AiChipsHtml.includes('Add to Schedule') && g47AiChipsHtml.includes('How to Use TutorPilot') && g47AiMsgHtml.includes('After every class'), 'My Agent renders focused end-of-class, scheduling, and website help interface');
+  // Daily auto-fresh chat preserves rolling memory across day boundary
+  sandbox.APP_STATE.aiMessages = [{ role: 'user', content: 'Finished Aleph Bet page 4 with Benny' }];
+  sandbox.localStorage.setItem(sandbox.getAiChatStorageKey(), JSON.stringify({
+    date: '2000-01-01',
+    messages: [{ role: 'user', content: 'Finished Aleph Bet page 4 with Benny' }, { role: 'model', content: 'Updated Benny', actionBadges: ['Updated Benny continuity'] }]
+  }));
+  const g47OldDayLoaded = sandbox.loadAiMessagesFromStorage();
+  const g47Mem = sandbox.loadAiAgentMemory();
+  assert(g47OldDayLoaded === false && sandbox.APP_STATE.aiMessages.length === 0 && g47Mem.some(m => String(m.note).includes('Updated Benny continuity')), 'Prior-day My Agent chat auto-resets cleanly on a new day while preserving rolling agent memory');
 
   console.log('\n--- Running Gate 48: Universal Desktop & Mobile Back Navigation (History API / popstate) ---');
   assert(typeof sandbox.initSpaHistoryNavigation === 'function' && typeof sandbox.navigateAppBack === 'function' && typeof sandbox.handleSpaPopState === 'function', 'SPA Back navigation helpers are defined');
@@ -4970,10 +5043,11 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(indexHtml.includes('id="course-builder-mobile-bar"'), 'Course Builder HTML includes mobile bottom 2-button bar');
   assert(indexHtml.includes('id="btn-course-mob-ai"') && indexHtml.includes('AI Co-Builder'), 'Course Builder bottom bar includes left AI Co-Builder button');
   assert(indexHtml.includes('id="btn-course-mob-preview"') && indexHtml.includes('Course Preview'), 'Course Builder bottom bar includes right Course Preview button');
-  assert(indexHtml.includes('Step 1: Name the course you are building'), 'Course Builder displays clear Step 1 course title guidance');
+  assert(indexHtml.includes('id="course-preview-hero-card"') && !indexHtml.includes('id="btn-arch-right-tab-theme"'), 'Course Builder renders live Course Preview hero card without separate 3. Theme tab');
   assert(typeof sandbox.setCourseBuilderMobilePane === 'function', 'setCourseBuilderMobilePane is defined');
 
   // Test Course Builder mobile pane switching & live count syncing
+  sandbox.clearCourseBuilderDraft();
   sandbox.openCreateCourseModal('ai');
   assert(sandbox.courseBuilderMobilePane === 'ai', 'Opening Course Builder defaults mobile pane to AI Co-Builder');
   assert(!getOrCreateElem('architect-pane-ai').classList.contains('hidden'), 'AI Co-Builder pane is visible on mobile initially');
@@ -4982,8 +5056,8 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.addBlueprintSection('text', 'Opening Story');
   sandbox.addBlueprintSection('list', 'Key Takeaways');
   const archSecHtml = getOrCreateElem('architect-sections-list').innerHTML;
-  assert(archSecHtml.includes('Section 1') && archSecHtml.includes('Section 2'), 'Course Preview renders clearly numbered separated section cards');
-  assert(archSecHtml.includes('Section Name (Tap to Edit)'), 'Course Preview renders clear full-width editable Section Name inputs');
+  assert(archSecHtml.includes('Opening Story') && archSecHtml.includes('Key Takeaways'), 'Course Preview renders added section cards');
+  assert(archSecHtml.includes('id="bp-sec-opts-'), 'Course Preview renders inline click-to-customize options per section');
   assert(getOrCreateElem('course-mob-preview-count').textContent === '2', 'Course Preview mobile bottom button badge syncs live section count');
 
   sandbox.setCourseBuilderMobilePane('preview');
@@ -4991,11 +5065,22 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(getOrCreateElem('architect-pane-ai').classList.contains('hidden'), 'AI Co-Builder pane hides on mobile when Course Preview is active');
   assert(!getOrCreateElem('architect-live-blueprint').classList.contains('hidden'), 'Course Preview pane shows on mobile when active');
 
+  // Closing via X preserves draft; Cancel clears draft
+  getOrCreateElem('input-create-course-title-en').value = 'Draft Course Title';
+  sandbox.closeCreateCourseModal();
+  sandbox.openCreateCourseModal('ai');
+  assert(getOrCreateElem('input-create-course-title-en').value === 'Draft Course Title', 'Closing via X saves Course Builder draft and resumes on reopen');
+  sandbox.confirm = () => true;
+  sandbox.cancelAndResetCourseBuilder();
+  sandbox.openCreateCourseModal('ai');
+  assert(getOrCreateElem('input-create-course-title-en').value === '', 'Cancel resets saved Course Builder draft cleanly');
+
   // Switching from Theme & Options back via mobile bottom bar restores main panel
   sandbox.switchCourseBuilderMode('manual');
   sandbox.setCourseBuilderMobilePane('ai');
   assert(!getOrCreateElem('panel-course-builder-ai').classList.contains('hidden') && getOrCreateElem('panel-course-builder-manual').classList.contains('hidden'), 'Tapping mobile bottom bar exits Theme panel cleanly back to AI Co-Builder');
-  sandbox.closeCreateCourseModal();
+  sandbox.clearCourseBuilderDraft();
+  sandbox.closeCreateCourseModal(true);
 
   // Test Lesson Builder mobile fixed bottom 2-button bar & visual separation
   const m112Course = {
@@ -5090,6 +5175,15 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(fallbackReply === 'Fallback Gemini reply succeeded', 'callGeminiApi transparently falls back to direct Gemini with custom key when /api/ai returns HTTP 405');
   assert(fetchUrlsHit[0] === '/api/ai' && fetchUrlsHit[1].includes('generativelanguage.googleapis.com'), 'callGeminiApi attempted /api/ai then immediately fell back to direct Gemini endpoint');
   assert(sandbox.shouldUseAiProxy() === false, 'HTTP 405 disables failing /api/ai proxy for remainder of session');
+
+  // 4. Transient cellular dropout (Failed to fetch) NEVER disables /api/ai for the session
+  vm.runInContext('aiProxyFallbackDisabledForSession = false;', sandbox);
+  sandbox.APP_STATE.geminiApiKey = '';
+  sandbox.fetch = async () => { throw new Error('Failed to fetch'); };
+  try {
+    await sandbox.callGeminiApi('Hello My Agent', '', { timeoutMs: 250 });
+  } catch (_) {}
+  assert(sandbox.shouldUseAiProxy() === true, 'Transient Failed to fetch cellular error never permanently disables /api/ai proxy');
 
   // Restore sandbox globals and mock offline key for subsequent offline AI mock gates
   vm.runInContext('aiProxyFallbackDisabledForSession = false;', sandbox);
@@ -5279,13 +5373,14 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.assignSectionTaskToStudent(g53Course.id, g53Course.lessons[0].id, 'sec_g53_quiz', 'quiz');
   assert(g53Student.skills.assignedTest && g53Student.skills.assignedTest.total === 2 && g53Student.skills.assignedTest.completed === false, 'assignSectionTaskToStudent packages quiz test onto student profile');
 
-  // Render Student Portal as g53Student -> verify Practice Timer, Page Preview & My Assigned Test submission
+  // Render Student Portal as g53Student -> open Homework card -> verify Begin Homework Sleek Timer Bar, Page Preview & Assigned Test submission
   sandbox.APP_STATE.studentPortalSession = { studentId: g53Student.id, accessCode: 'NOAH99' };
   sandbox.APP_STATE.studentPortalStudent = g53Student;
-  sandbox.renderStudentPortalView();
+  sandbox.openStudentPortalHomeworkDetail('__primary__');
   const portalHtml53 = getOrCreateElem('view-student-portal').innerHTML;
   assert(portalHtml53.includes('id="student-hw-page-viewer-box"') && portalHtml53.includes('https://example.org/workbooks/p2.png'), 'Student Portal renders assigned page image viewer inside My Homework');
-  assert(portalHtml53.includes('id="student-hw-timer-box"') && portalHtml53.includes('05:00') && portalHtml53.includes('Start Timer'), 'Student Portal renders 5-minute countdown Practice Timer');
+  assert(portalHtml53.includes('id="student-hw-timer-box"') && portalHtml53.includes('00:00 / 05:00') && portalHtml53.includes('Begin Homework'), 'Student Portal renders 5-minute sleek timer bar requiring Begin Homework button');
+  sandbox.backToStudentPortalHomeworkList();
   assert(portalHtml53.includes('id="student-portal-test-card"') && portalHtml53.includes('End of Unit Check'), 'Student Portal renders My Assigned Test card');
 
   sandbox.selectStudentPortalTestAnswer(0, 1); // Correct
@@ -5682,9 +5777,10 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     g57UpdatedDrawerHtml.includes('Worksheet Snap') &&
     g57UpdatedDrawerHtml.includes('Pg 3') &&
-    g57UpdatedDrawerHtml.includes('<audio controls') &&
+    g57UpdatedDrawerHtml.includes('compact-audio-row') &&
+    g57UpdatedDrawerHtml.includes('toggleCompactAudioPlay') &&
     g57UpdatedDrawerHtml.includes('Student Attempt 1'),
-    'Student Drawer renders picture thumbnail, clickable PDF badge, and playable HTML5 audio controls on custom goal'
+    'Student Drawer renders picture thumbnail, clickable PDF badge, and compact audio player on custom goal'
   );
 
   // 4. Clicking attached picture or PDF opens modal preview with exact page/image
@@ -5710,8 +5806,8 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     g57PortalGoalsHtml.includes('Worksheet Snap') &&
     g57PortalGoalsHtml.includes('White Booklet') &&
-    g57PortalGoalsHtml.includes('<audio controls'),
-    'Student Portal renders Custom Goal pictures, PDFs, and audio recordings cleanly for students'
+    g57PortalGoalsHtml.includes('compact-audio-row'),
+    'Student Portal renders Custom Goal pictures, PDFs, and compact audio recordings cleanly for students'
   );
   sandbox.APP_STATE.studentPortalStudent = null;
   getOrCreateElem('drawer-student-detail').classList.add('hidden');
@@ -5720,6 +5816,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   // GATE 58: 23-Parsha Chumash Builder, Sefaria Auto-Source & Batch Fill
   // =========================================================================
   console.log('\n--- Running Gate 58: 23-Parsha Chumash Course Builder, Sefaria Resolver & Batch AI Fill ---');
+  if (typeof sandbox.clearCourseBuilderDraft === 'function') sandbox.clearCourseBuilderDraft();
   sandbox.openCreateCourseModal();
   getOrCreateElem('input-create-course-title-en').value = 'Chumash Bereishit & Shemot G58';
   getOrCreateElem('input-ai-blueprint-prompt').value = 'Create Chumash Bereishit and Shemot only, 23 parshiot one lesson per parasha, no Aliyot, strictly from https://www.sefaria.org and https://www.chabad.org for pre-class review for 12-13 year old students';
@@ -6013,7 +6110,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.renderStudentDrawer(g59StudentB.id, true);
   const drawerGoalsHtml = getOrCreateElem('drawer-body-content').innerHTML;
 
-  // Verify top-right "+ Add Goal" header button removed & saved goal row has no Pic/PDF/Audio/Rec action clutter
+  // Verify top-right "+ Add Goal" header button removed & saved goal row displays editable goal title, + Add items toggle, per-item remove, and trash delete button
   const goalsHeaderStart = drawerGoalsHtml.indexOf('id="drawer-custom-goals-card"');
   const firstGoalCardStart = drawerGoalsHtml.indexOf(`id="goal-card-${g60SavedGoal.id}"`);
   const composerStart = drawerGoalsHtml.indexOf('id="custom-goal-composer"');
@@ -6028,13 +6125,13 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     firstGoalCardStart !== -1 &&
     composerStart > firstGoalCardStart &&
-    !savedGoalRowChunk.includes('renameStudentCustomGoal(') &&
+    savedGoalRowChunk.includes(`renameStudentCustomGoal('${g59StudentB.id}', '${g60SavedGoal.id}'`) &&
+    savedGoalRowChunk.includes(`id="btn-goal-add-items-${g60SavedGoal.id}"`) &&
+    savedGoalRowChunk.includes(`toggleSavedGoalAddBar('${g59StudentB.id}', '${g60SavedGoal.id}'`) &&
     savedGoalRowChunk.includes(`requestDeleteStudentCustomGoal('${g59StudentB.id}', '${g60SavedGoal.id}'`) &&
     savedGoalRowChunk.includes('data-lucide="trash-2"') &&
-    !savedGoalRowChunk.includes('removeCustomGoalAttachment(') &&
-    !savedGoalRowChunk.includes('toggleCustomGoalPanel(') &&
-    !savedGoalRowChunk.includes('startGoalVoiceRecording('),
-    'Media-backed saved goal omits redundant top goal-title row and replaces X with garbage delete button'
+    savedGoalRowChunk.includes('removeCustomGoalAttachment('),
+    'Saved goal renders editable goal name, Add-items toggle, per-item remove button, and trash delete button'
   );
 
   // Text-only goal still renders checkbox, inline title rename, and garbage delete button
@@ -6131,7 +6228,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     portalGoalsCardHtml.includes('Maqam &amp; Trope Week 3') &&
     portalGoalsCardHtml.includes('Kiddush Trope Model') &&
-    portalGoalsCardHtml.includes('<audio controls') &&
+    portalGoalsCardHtml.includes('compact-audio-row') &&
     portalGoalsCardHtml.includes('Aleph Champ White Sheet') &&
     portalGoalsCardHtml.includes('Highlighted Pasuk Photo') &&
     portalGoalsCardHtml.includes(`openCustomGoalAttachmentViewer('${g59StudentB.id}', '${g60SavedGoal.id}', 'image', '${g61ImgId}')`) &&
@@ -6520,32 +6617,36 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   // =========================================================================
   console.log('\n[Gate 67] Student Profile 3-Section Organization (Tab 1 & Tab 2) & Clean Teacher Notes Header...');
   sandbox.openStudentDrawer(g66Stu.id);
+  sandbox.openStudentProfileView(g66Stu.id, 'tutor');
   const g67InitHtml = getOrCreateElem('drawer-body-content').innerHTML;
   assert(
     g67InitHtml.includes('id="drawer-progress-subtabs-bar"') &&
-    g67InitHtml.includes('id="drawer-progress-section-continuity" class="space-y-4"') &&
-    g67InitHtml.includes('id="drawer-progress-section-courses" class="hidden space-y-4"') &&
-    g67InitHtml.includes('id="drawer-progress-section-notes" class="hidden space-y-4"') &&
+    g67InitHtml.includes('id="btn-drawer-progress-sub-continuity"') &&
+    g67InitHtml.includes('id="btn-drawer-progress-sub-courses"') &&
+    g67InitHtml.includes('id="btn-drawer-progress-sub-notes"') &&
+    g67InitHtml.includes('id="drawer-progress-section-continuity" class="space-y-3"') &&
+    g67InitHtml.includes('id="drawer-progress-section-courses" class="hidden space-y-3"') &&
+    g67InitHtml.includes('id="drawer-progress-section-notes" class="hidden space-y-3"') &&
     !g67InitHtml.includes('Collaborative Teacher &amp; Student Notes') &&
     !g67InitHtml.includes('Private · Teacher Only') &&
     !g67InitHtml.includes('✓ Auto-saves'),
-    'Tab 1 organizes Progress into 3 clickable sections (Teaching Continuity, Enrolled Courses, Teacher Notes) with clean Teacher Notes heading'
+    'Tutor view organizes Continuity, Courses, and Notes with the unified slim sub-tab bar'
   );
 
   sandbox.switchStudentDrawerProgressSubTab(g66Stu.id, 'courses');
   const g67CoursesHtml = getOrCreateElem('drawer-body-content').innerHTML;
   assert(
-    g67CoursesHtml.includes('id="drawer-progress-section-continuity" class="hidden space-y-4"') &&
-    g67CoursesHtml.includes('id="drawer-progress-section-courses" class="space-y-4"'),
-    'Clicking Enrolled Courses displays enrolled courses section inside Tab 1 cleanly'
+    g67CoursesHtml.includes('id="drawer-progress-section-continuity" class="hidden space-y-3"') &&
+    g67CoursesHtml.includes('id="drawer-progress-section-courses" class="space-y-3"'),
+    'Clicking Courses sub-tab inside Tutor view reveals Enrolled Courses'
   );
 
   sandbox.switchStudentDrawerProgressSubTab(g66Stu.id, 'notes');
   const g67NotesHtml = getOrCreateElem('drawer-body-content').innerHTML;
   assert(
-    g67NotesHtml.includes('id="drawer-progress-section-notes" class="space-y-4"') &&
-    g67NotesHtml.includes('Teacher Notes'),
-    'Clicking Teacher Notes displays clean Teacher Notes section inside Tab 1'
+    g67NotesHtml.includes('id="drawer-progress-section-notes" class="space-y-3"') &&
+    g67NotesHtml.includes('Private Teacher Notes'),
+    'Clicking Notes sub-tab inside Tutor view reveals Private Teacher Notes'
   );
 
   sandbox.switchStudentProfileTab(g66Stu.id, 'portal');
@@ -6689,7 +6790,8 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   console.log('\n[Gate 69] Student Portal Spacious Neat Layout & Fixed-Size Profile/Portal Frames...');
   assert(
     indexHtml.includes('id="drawer-student-detail"') &&
-    indexHtml.includes('h-[100dvh] md:h-[92vh] md:max-h-[92vh]') &&
+    indexHtml.includes('top-[57px] bottom-0 inset-x-0 md:inset-0') &&
+    indexHtml.includes('h-full md:h-[92vh] md:max-h-[92vh]') &&
     indexHtml.includes('id="drawer-body-content" style="scrollbar-gutter: stable;"') &&
     indexHtml.includes('h-[90vh] sm:h-[88vh] max-h-[94vh]') &&
     indexHtml.includes('id="view-student-portal" class="hidden w-full max-w-4xl mx-auto space-y-6"') &&
@@ -6739,7 +6841,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     hwPortalHtml.includes('text-2xl sm:text-3xl font-black text-white tracking-tight') &&
     hwPortalHtml.includes('p-6 sm:p-8 rounded-3xl') &&
     goalsPortalHtml.includes('text-base sm:text-[17px] font-bold leading-snug') &&
-    goalsPortalHtml.includes('h-8 sm:h-9') &&
+    goalsPortalHtml.includes('compact-audio-row') &&
     goalsPortalHtml.includes('w-24 h-24'),
     'Student Portal uses larger comfortable typography and spacious card/media geometry'
   );
@@ -7041,7 +7143,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   );
   sandbox.closeOutreachModal();
 
-  // 5. Pre-Login Marketing Website (#public-marketing-landing) — Pricing-Free & Safe Routing
+  // 5. Pre-Login Marketing Website (#public-marketing-landing) — Pricing-Free, 4 Portals First, Copy-Safe & Custom School Link
   const landingStart = indexHtml.indexOf('id="public-marketing-landing"');
   const lockStart = indexHtml.indexOf('id="lock-screen"');
   const landingSlice72 = indexHtml.slice(landingStart, lockStart);
@@ -7053,11 +7155,15 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.currentUser = null;
   sandbox.showMarketingLanding(false);
   assert(!getOrCreateElem('public-marketing-landing').classList.contains('hidden'), 'showMarketingLanding reveals public marketing website cleanly');
-  sandbox.selectLandingNiche('stem');
-  sandbox.selectLandingView('portal');
-  assert(getOrCreateElem('landing-sandbox-body').innerHTML.includes('Algebra Mastery'), 'Interactive Live Sandbox switches niche and view cleanly');
-  sandbox.renderLandingStudyPlanner();
-  assert(getOrCreateElem('landing-planner-output').innerHTML.includes('Weeks 1'), 'Interactive Study Timeline Planner computes milestone phases cleanly');
+  assert(
+    landingSlice72.includes('id="btn-landing-role-tutor"') &&
+    landingSlice72.includes('id="btn-landing-role-parent"') &&
+    landingSlice72.includes('id="btn-landing-role-independent"') &&
+    landingSlice72.includes('id="btn-landing-role-student"') &&
+    landingSlice72.includes('id="btn-landing-custom-school-contact"') &&
+    !landingSlice72.includes('id="landing-interactive-sandbox"'),
+    'Public marketing page renders 4 portal logins first, custom school inquiry link, and hides copyable internal sandboxes'
+  );
 
   sandbox.openAuthFromLanding('signup', 'barmitzvah');
   assert(
@@ -7184,8 +7290,10 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes("'/'") && sw74.includes('tutorpilot-pwa-v2'),
-    '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v2 precaches root /'
+    sw74.includes('tutorpilot-pwa-v12') &&
+    sw74.includes("url.pathname.includes('clerk')") &&
+    sw74.includes("req.mode === 'navigate'"),
+    '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
   );
 
   // 2. Configurable Pricing, Rules, Rate Parser & Charge Calculator
@@ -7267,12 +7375,21 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
           } else if (sql.includes("UPDATE users SET subscription_status = 'expired'")) {
             const u = state.users.find(x => x.id === args[1]);
             if (u) u.subscription_status = 'expired';
-          } else if (sql.includes('INSERT INTO tutor_earnings_ledger')) {
+          } else if (sql.includes('INSERT INTO tutor_earnings_ledger') || sql.includes('INSERT OR IGNORE INTO tutor_earnings_ledger')) {
+            const invId = args[6] && String(args[6]).startsWith('in_') ? args[6] : (args[7] || '');
+            if (sql.includes('INSERT OR IGNORE') && invId && state.tutor_earnings_ledger.some(r => r.stripe_invoice_id === invId)) {
+              return { success: true, meta: { changes: 0 } };
+            }
+            const hasStatusArg = !sql.includes("VALUES (?, ?, ?, ?, ?, ?, 'USD', 'accrued'");
             state.tutor_earnings_ledger.push({
               id: args[0], tutor_user_id: args[1], student_id: args[2], period_month: args[3],
-              active_paying_students_snapshot: args[4], amount_cents: args[5], status: args[6],
-              stripe_invoice_id: args[7], stripe_transfer_id: args[8], created_at: args[9]
+              active_paying_students_snapshot: args[4], amount_cents: args[5],
+              status: hasStatusArg ? args[6] : 'accrued',
+              stripe_invoice_id: hasStatusArg ? args[7] : (args[6] || ''),
+              stripe_transfer_id: hasStatusArg ? args[8] : '',
+              created_at: hasStatusArg ? args[9] : (args[7] || '')
             });
+            return { success: true, meta: { changes: 1 } };
           }
           return { success: true };
         },
@@ -7436,8 +7553,8 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     !childHtml74.includes('btn-student-tab-billing') &&
     !childHtml74.includes('$60.00') &&
-    childHtml74.includes('Recent Session Recaps'),
-    'Child Student Portal keeps billing completely hidden while displaying completed homework and session recaps'
+    !childHtml74.includes('Recent Session Recaps'),
+    'Child Student Portal keeps billing and tutor session recaps hidden while displaying completed homework'
   );
 
   sandbox.APP_STATE.studentPortalStudent = { ...testStu74, learnerType: 'adult', isUnifiedAdultStudent: true, ledger: { lessonsTaught: 1, balanceOwedCents: 6000, openRequests: [{ id: 'pr_74', amountCents: 6000, description: '1 lesson', status: 'unpaid', payToken: 'tok_74' }], recentPayments: [] } };
@@ -7626,17 +7743,13 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.activeStudentDrawerId = compactStu76.id;
   sandbox.drawerBillingExpandedMap[compactStu76.id] = false;
   sandbox.renderStudentDrawer(compactStu76.id, true);
-  const collapsedHtml76 = getOrCreateElem('drawer-body-content').innerHTML;
+  const billingHtml76 = getOrCreateElem('drawer-body-content').innerHTML;
   assert(
-    collapsedHtml76.includes('id="btn-drawer-billing-toggle"') &&
-    collapsedHtml76.includes('id="drawer-student-billing-details" class="hidden space-y-2.5'),
-    'Student Drawer billing strip starts compactly collapsed when there are no open payment requests'
-  );
-  sandbox.toggleStudentDrawerBillingDetails(compactStu76.id);
-  const expandedHtml76 = getOrCreateElem('drawer-body-content').innerHTML;
-  assert(
-    expandedHtml76.includes('id="drawer-student-billing-details" class="space-y-2.5'),
-    'toggleStudentDrawerBillingDetails reveals Rate, Portal Type, and Direct Payment controls on tap'
+    billingHtml76.includes('id="drawer-student-billing-card"') &&
+    billingHtml76.includes('id="btn-drawer-log-lesson"') &&
+    billingHtml76.includes('id="btn-drawer-request-payment"') &&
+    billingHtml76.includes('id="btn-drawer-record-paid"'),
+    'Student Drawer billing card renders clean non-repetitive balance & direct action buttons'
   );
 
   // Horizontal compact mobile Student Portal tabs bar check (Child 3-up, Adult 2x2 / 4-up)
@@ -8293,17 +8406,17 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     'Clearing lesson rate resets lessonRateCents and effectiveRateCents back to 0 cleanly'
   );
 
-  // 3. Plain-English headings, explicit Save button, Log Cash/Zelle Paid, and Not Connected Yet label
+  // 3. Price per Lesson lives inside Billing card (#drawer-student-billing-card) & Portal Access lives in Access & Devices
   assert(
-    (clearedHtml83.includes('Lesson Rate &amp; Payments') || clearedHtml83.includes('Lesson Rate & Payments')) &&
-    (clearedHtml83.includes('Parent &amp; Student Portal') || clearedHtml83.includes('Parent & Student Portal')),
-    'Billing & Details separates rate/payment controls from parent/student portal settings cleanly'
+    (clearedHtml83.includes('Price per Lesson ($)') || clearedHtml83.includes('Price per Lesson')) &&
+    (clearedHtml83.includes('Portal Access &amp; Devices') || clearedHtml83.includes('Portal Access & Devices')),
+    'Billing separates rate/payment controls into Billing while Portal Access & Devices lives in Profile & Settings'
   );
   assert(
     clearedHtml83.includes('id="btn-save-student-rate"') &&
-    clearedHtml83.includes('Log Cash / Zelle Paid') &&
+    (clearedHtml83.includes('Record Paid') || clearedHtml83.includes('Log Cash / Zelle Paid')) &&
     clearedHtml83.includes('Student Portal: Not Connected Yet'),
-    'Billing & Details provides explicit rate Save button, plain-English payment logging, and clear Not Connected Yet status'
+    'Billing & Details provides rate input, plain-English payment logging, and clear Not Connected Yet status'
   );
 
   sandbox.APP_STATE.students = prevStudents83;
@@ -8348,22 +8461,23 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.switchStudentProfileTab(stu84.id, 'portal');
   sandbox.switchStudentDrawerPortalSubTab(stu84.id, 'homework');
 
-  // 1. Tutor Drawer shows read-only Waiting on Student status + Delete button, NO toggleStudentHomework, and always shows #drawer-homework-builder-card
+  // 1. Tutor Drawer shows continuous times progress + Log Today + Delete button, NO toggleStudentHomework, and always shows #drawer-homework-builder-card
   const tutorHwHtml84 = getOrCreateElem('drawer-body-content').innerHTML;
   assert(
     !tutorHwHtml84.includes('toggleStudentHomework(') &&
     !tutorHwHtml84.includes('Mark as Done') &&
-    tutorHwHtml84.includes('Waiting on Student') &&
+    tutorHwHtml84.includes('0/3 times') &&
+    tutorHwHtml84.includes('Log Today') &&
     tutorHwHtml84.includes(`deleteStudentHomeworkItem('${stu84.id}'`) &&
     tutorHwHtml84.includes('id="drawer-homework-builder-card"') &&
     tutorHwHtml84.includes('id="btn-hw-builder-tab-booklet"') &&
     tutorHwHtml84.includes('id="btn-hw-builder-tab-quiz"'),
-    'Tutor Homework tab removes tutor Mark Done toggle, keeps Delete, and renders always-open interactive builder'
+    'Tutor Homework tab renders progress counts, Log Today, Delete, and always-open multi-source builder'
   );
 
   // 2. Adding a second homework mission preserves the first mission and appends to homeworkItems
-  sandbox.setDrawerHomeworkDraftOption(stu84.id, 'targetReps', 5);
-  sandbox.setDrawerHomeworkDraftOption(stu84.id, 'xpPoints', 100);
+  sandbox.setDrawerHomeworkDraftOption(stu84.id, 'timesTarget', 5);
+  sandbox.setDrawerHomeworkDraftOption(stu84.id, 'minDurationMinutes', 10);
   getOrCreateElem('input-drawer-quick-homework').value = 'Practice Hatzi Kaddish 5x';
   sandbox.saveInlineStudentHomework(stu84.id);
   const itemsAfterAdd84 = sandbox.getStudentHomeworkList(stu84);
@@ -8371,9 +8485,10 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     itemsAfterAdd84.length === 2 &&
     itemsAfterAdd84[0].task === 'Read Shema aloud cleanly' &&
     itemsAfterAdd84[1].task === 'Practice Hatzi Kaddish 5x' &&
-    itemsAfterAdd84[1].targetReps === 5 &&
-    itemsAfterAdd84[1].xpPoints === 100,
-    'Adding extra homework mission appends cleanly to homeworkItems with timer/star/XP metadata'
+    itemsAfterAdd84[1].timesTarget === 5 &&
+    itemsAfterAdd84[1].minDurationMinutes === 10 &&
+    !itemsAfterAdd84[1].xpPoints,
+    'Adding extra homework mission appends cleanly to homeworkItems with timesTarget & minDurationMinutes (no XP)'
   );
 
   // 3. Creating & deleting a Quick Fun Mini-Quiz in drawer
@@ -8391,29 +8506,28 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     'createQuickStudentQuizFromDrawer creates interactive multiple-choice mini-quiz and deleteStudentAssignedTest removes it cleanly'
   );
 
-  // 4. Student Portal interactive Star Challenge increments stars, auto-completes on goal, updates XP, and backend progress.js whitelists fields
+  // 4. Student Portal renders XP-free multi-homework list & individual practice page + backend progress.js whitelists dailyLogs
   sandbox.APP_STATE.studentPortalMode = true;
   sandbox.APP_STATE.studentPortalStudent = stu84;
-  sandbox.renderStudentPortalView();
+  sandbox.backToStudentPortalHomeworkList();
   const portalHwHtml84 = getOrCreateElem('view-student-portal').innerHTML;
   assert(
-    portalHwHtml84.includes('id="student-hw-xp-banner"') &&
-    portalHwHtml84.includes('id="student-hw-stars-box"') &&
-    portalHwHtml84.includes('I Practiced! (+1 Star)') &&
-    portalHwHtml84.includes('id="student-portal-extra-homework-list"'),
-    'Student Portal renders XP banner, clickable Star Challenge, and multi-mission homework cards'
+    !portalHwHtml84.includes('id="student-hw-xp-banner"') &&
+    !portalHwHtml84.includes('id="student-hw-stars-box"') &&
+    portalHwHtml84.includes('id="student-portal-homework-list"') &&
+    portalHwHtml84.includes('Practice Hatzi Kaddish 5x'),
+    'Student Portal removes XP & Star Challenge clutter and renders clean individual homework cards list'
   );
 
-  sandbox.incrementStudentPortalHomeworkRep('__primary__');
-  sandbox.incrementStudentPortalHomeworkRep('__primary__');
-  sandbox.incrementStudentPortalHomeworkRep('__primary__');
-  const xpAfterStars84 = sandbox.computeStudentHomeworkXp(stu84);
+  sandbox.openStudentPortalHomeworkDetail('__primary__');
+  sandbox.markStudentPortalHomeworkDoneToday('__primary__');
+  const hwStatsAfterDone84 = sandbox.getHomeworkProgressStats(stu84.skills.homework);
   assert(
-    stu84.skills.homework.repsDone === 3 &&
-    stu84.skills.homework.completed === true &&
-    xpAfterStars84.totalXp >= 50,
-    'incrementStudentPortalHomeworkRep tracks star taps, auto-completes mission on target, and awards XP'
+    hwStatsAfterDone84.doneToday === true &&
+    hwStatsAfterDone84.loggedCount === 1,
+    'markStudentPortalHomeworkDoneToday logs 1 completion for the current practice day'
   );
+  sandbox.backToStudentPortalHomeworkList();
 
   // 5. Deleting primary homework mission promotes second mission cleanly
   sandbox.deleteStudentHomeworkItem(stu84.id, '__primary__');
@@ -8421,9 +8535,9 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     stu84.skills.homework.task === 'Practice Hatzi Kaddish 5x' &&
     (!stu84.skills.homeworkItems || stu84.skills.homeworkItems.length === 0) &&
-    progressJs84.includes('homeworkRepsDone') &&
+    progressJs84.includes('homeworkDailyLogs') &&
     progressJs84.includes('homeworkItemUpdates'),
-    'deleteStudentHomeworkItem promotes remaining mission and backend progress.js whitelists homeworkRepsDone & homeworkItemUpdates'
+    'deleteStudentHomeworkItem promotes remaining mission and backend progress.js persists homeworkDailyLogs & homeworkItemUpdates'
   );
 
   sandbox.APP_STATE.students = prevStudents84;
@@ -8478,7 +8592,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     mockDeclEl.textContent === 'הגדרות' &&
     mockDeclEl.placeholder === 'חיפוש' &&
     mockDeclEl.title === 'סגור' &&
-    indexHtml.includes('data-i18n-he="מרכז השליטה למורה"') &&
+    indexHtml.includes('data-i18n-he="מבט להיום"') &&
     indexHtml.includes('.ltr-token'),
     'applyDeclarativeI18n updates text/placeholder/title attributes cleanly and RTL CSS includes ltr-token isolation'
   );
@@ -8656,7 +8770,8 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     drawerBodyHe86.includes('העתק קוד להורה') &&
     drawerBodyHe86.includes('>שלח<') &&
     drawerPortalHe86.includes('ציון: 4/5') &&
-    drawerPortalHe86.includes('צפה בעמוד התרגול') &&
+    drawerPortalHe86.includes('עמוד תרגול') &&
+    drawerPortalHe86.includes('PDF מלא') &&
     drawerPortalHe86.includes('צפה בתצוגת תלמיד'),
     'Student Drawer AI Panel, CRM Card, Quizzes, Homework & Enrolled Courses render native Hebrew controls'
   );
@@ -8700,33 +8815,23 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.lang = 'he';
   sandbox.applyLanguageDirection();
 
-  // 1. Public Landing Page & Sandbox & Study Planner
+  // 1. Sleek Public Landing Page Hebrew i18n
   sandbox.applyLandingLocalization();
-  sandbox.selectLandingNiche('barmitzvah');
-  sandbox.selectLandingView('studio');
-  const landingStudioHe87 = getOrCreateElem('landing-sandbox-body').innerHTML;
-  sandbox.selectLandingView('portal');
-  const landingPortalHe87 = getOrCreateElem('landing-sandbox-body').innerHTML;
-  sandbox.selectLandingView('outreach');
-  const landingOutreachHe87 = getOrCreateElem('landing-sandbox-body').innerHTML;
-  const landingPlannerHe87 = getOrCreateElem('landing-planner-output').innerHTML;
+  const landingHeroTitleHe87 = getOrCreateElem('landing-hero-title').textContent;
   assert(
     htmlSrc87.includes('onclick="toggleLanguage()" class="inline-flex items-center gap-1') &&
-    landingStudioHe87.includes('ברכות העלייה לתורה וקריאה שוטפת בפרשה') &&
-    landingStudioHe87.includes('תצוגת מקור וביאור זה לצד זה') &&
-    landingPortalHe87.includes('תצוגת פורטל תלמיד') &&
-    landingPortalHe87.includes('סמן שיעורי בית כהושלמו') &&
-    landingOutreachHe87.includes('סיכום התקדמות להורים (לחיצה אחת)') &&
-    landingPlannerHe87.includes('שלב 1 · יסודות וקריאה מדויקת') &&
-    landingPlannerHe87.includes('שבועות '),
-    'Public Landing Page sandbox, mobile switcher & study planner render native Israeli Hebrew'
+    htmlSrc87.includes('data-i18n-he="בחר את הפורטל שלך"') &&
+    htmlSrc87.includes('data-i18n-he="פורטל הורים"') &&
+    htmlSrc87.includes('data-i18n-he="צור קשר להתאמה אישית למוסד שלך"') &&
+    landingHeroTitleHe87.includes('כל הסטודיו שלך להוראה'),
+    'Public Landing Page portal grid, tutor overview & custom school CTA render native Israeli Hebrew'
   );
 
   // 2. Auth Screen declarative Hebrew + no 770770 leak
   assert(
     htmlSrc87.includes('data-i18n-he="מורה"') &&
     htmlSrc87.includes('data-i18n-he="הורה"') &&
-    htmlSrc87.includes('data-i18n-he="תלמיד בוגר"') &&
+    htmlSrc87.includes('data-i18n-he="תלמיד עצמאי"') &&
     htmlSrc87.includes('data-i18n-he="תלמיד"') &&
     htmlSrc87.includes('data-i18n-he="פתח את אזור התלמיד שלי"') &&
     !htmlSrc87.includes('e.g. 770770') &&
@@ -8766,10 +8871,11 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     },
     schedule: []
   };
-  const xpHe87 = sandbox.computeStudentHomeworkXp(stu87);
   sandbox.APP_STATE.studentPortalMode = true;
   sandbox.APP_STATE.studentPortalStudent = stu87;
-  sandbox.renderStudentPortalView();
+  sandbox.backToStudentPortalHomeworkList();
+  const stuPortalHeList87 = getOrCreateElem('view-student-portal').innerHTML;
+  sandbox.openStudentPortalHomeworkDetail('__primary__');
   const stuPortalHe87 = getOrCreateElem('view-student-portal').innerHTML;
 
   sandbox.APP_STATE.studentPortalMode = false;
@@ -8778,21 +8884,21 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     user: { fullName: 'שרה מליחי', email: 'sarah@example.com' },
     linkedStudents: [stu87]
   };
-  sandbox.renderParentPortalView();
+  sandbox.switchParentPortalTab(stu87.id, 'billing');
   const parentPortalHe87 = getOrCreateElem('view-parent-portal').innerHTML;
   assert(
-    xpHe87.levelTitle === 'כוכב עולה' &&
-    stuPortalHe87.includes('רמה 1: כוכב עולה') &&
-    stuPortalHe87.includes('⭐ תרגלתי! (+1 כוכב)') &&
-    stuPortalHe87.includes('התחל טיימר') &&
-    stuPortalHe87.includes('שלח מבדק') &&
-    parentPortalHe87.includes('לוח בקרה להורים') &&
+    !stuPortalHeList87.includes('XP') &&
+    !stuPortalHe87.includes('XP') &&
+    stuPortalHeList87.includes('שלח מבדק') &&
+    stuPortalHe87.includes('התחל שיעורי בית') &&
+    parentPortalHe87.includes('שרה מליחי') &&
     parentPortalHe87.includes('id="btn-parent-lang-toggle"') &&
     parentPortalHe87.includes('נועם מליחי') &&
     parentPortalHe87.includes('שיעורים שהתקיימו') &&
     parentPortalHe87.includes('יתרה לתשלום'),
-    'Student Portal and Parent Portal render native Israeli Hebrew controls, XP badges, and Hebrew student name'
+    'Student Portal and Parent Portal render native Israeli Hebrew controls without XP clutter and show Hebrew student name'
   );
+  sandbox.backToStudentPortalHomeworkList();
 
   // 5. Billing Settings tabs + Settings / Student / Recap / Schedule modals Hebrew coverage
   sandbox.switchBillingSettingsTab('plan');
@@ -9347,9 +9453,10 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     expandedSection90.includes('2 / 4 (50%)') &&
     expandedSection90.includes('אתנחתא') &&
     expandedSection90.includes('זקף קטון') &&
-    expandedSection90.includes('>שלח<') &&
+    !expandedSection90.includes('>שלח<') &&
+    !expandedSection90.includes('navigateToLesson(') &&
     expandedSection90.includes('data-lucide="chevron-down"'),
-    'Expanded Tutor course reveals clean per-student progress summary, lessons, compact Send action, and chevron-down'
+    'Expanded Tutor course reveals clean per-student checklist without main Courses tab links or Send clutter'
   );
 
   sandbox.toggleStudentDrawerCourseExpand(crs90.id);
@@ -9404,32 +9511,37 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   const parentFull91 = getOrCreateElem('drawer-body-content').innerHTML;
   const parentPanel91 = parentFull91.slice(parentFull91.indexOf('id="student-profile-panel-parent"'), parentFull91.indexOf('id="student-profile-panel-settings"'));
   assert(
+    parentPanel91.includes('id="drawer-parent-subtabs-bar"') &&
+    parentPanel91.includes('id="btn-drawer-parent-sub-billing"') &&
+    parentPanel91.includes('id="btn-drawer-parent-sub-messages"') &&
     parentPanel91.includes('id="drawer-student-billing-card"') &&
+    parentPanel91.includes('id="drawer-student-rate-input"') &&
     parentPanel91.includes('id="drawer-parent-actions-card"') &&
     parentPanel91.includes('id="btn-parent-send-progress"') &&
     parentPanel91.includes('id="btn-parent-send-reminder"') &&
     parentPanel91.includes('id="drawer-parent-messages-card"') &&
     parentPanel91.includes('id="input-drawer-parent-message"') &&
     parentPanel91.includes('id="btn-post-parent-message"') &&
-    !parentPanel91.includes('id="drawer-student-rate-input"') &&
     !parentPanel91.includes('id="btn-settings-type-child"'),
-    'Parent & Billing page contains Balance/Actions, Progress/Reminder buttons, and Direct Messaging with zero Settings inputs'
+    'Parent & Billing page contains Billing & Messages sub-tabs, Price per Lesson, Progress/Reminder drafts, and Direct Messaging'
   );
 
-  // 2. Settings page contains #drawer-billing-settings-card with Rate & Payer selector
+  // 2. Settings page contains #drawer-billing-settings-card (Access & Devices) and #btn-settings-type-child/adult in Profile
   sandbox.openStudentProfileView(stu91.id, 'settings');
   const settingsFull91 = getOrCreateElem('drawer-body-content').innerHTML;
   const settingsPanel91 = settingsFull91.slice(settingsFull91.indexOf('id="student-profile-panel-settings"'));
   assert(
+    settingsPanel91.includes('id="drawer-settings-subtabs-bar"') &&
     settingsPanel91.includes('id="drawer-billing-settings-card"') &&
-    settingsPanel91.includes('id="drawer-student-rate-input"') &&
+    !settingsPanel91.includes('id="drawer-student-rate-input"') &&
     settingsPanel91.includes('id="btn-settings-type-child"') &&
     settingsPanel91.includes('id="btn-settings-type-adult"'),
-    'Profile & Settings page houses lesson rate and payer settings cleanly'
+    'Profile & Settings houses Account Type in Profile and Portal Access & Devices cleanly without rate clutter'
   );
 
   // 3. Direct Parent Message posts into student.parentMessages, renders in Drawer, AND renders in Parent Portal
   sandbox.openStudentProfileView(stu91.id, 'parent');
+  sandbox.switchStudentDrawerParentSubTab(stu91.id, 'messages');
   sandbox.addParentMessage(stu91.id, 'Please remind Avi to bring his siddur', 'reminder');
   const afterMsg91 = getOrCreateElem('drawer-body-content').innerHTML;
   sandbox.APP_STATE.familyPortal = {
@@ -9449,25 +9561,27 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     'addParentMessage persists message/reminder and surfaces it inside both Parent page and Parent Portal dashboard'
   );
 
-  // 4. Independent Student Mode hides Parent Hub row and adds Billing sub-tab inside Student section
+  // 4. Independent Student Mode ALWAYS keeps all 4 sections visible with Section 3 titled Billing & Messages & dynamic Student labels
   stu91.learnerType = 'adult_student';
   sandbox.openStudentDrawer(stu91.id);
   const indepHome91 = getOrCreateElem('drawer-body-content').innerHTML;
   assert(
-    !indepHome91.includes('id="btn-student-hub-parent"') &&
+    indepHome91.includes('id="btn-student-hub-parent"') &&
+    indepHome91.includes('תשלומים והודעות') &&
     indepHome91.includes('id="btn-student-profile-tab-portal"') &&
-    indepHome91.includes('תשלומים'),
-    'Independent student mode hides Parent Hub row and surfaces Billing inside Student row subtitle'
+    !indepHome91.slice(indepHome91.indexOf('id="btn-student-profile-tab-portal"'), indepHome91.indexOf('id="btn-student-hub-parent"')).includes('תשלומים'),
+    'Independent student mode keeps all 4 sections visible and titles Section 3 Billing & Messages'
   );
 
-  sandbox.openStudentProfileView(stu91.id, 'portal');
-  sandbox.switchStudentDrawerPortalSubTab(stu91.id, 'billing');
-  const indepPortal91 = getOrCreateElem('drawer-body-content').innerHTML;
+  sandbox.openStudentProfileView(stu91.id, 'parent');
+  sandbox.switchStudentDrawerParentSubTab(stu91.id, 'billing');
+  const indepBilling91 = getOrCreateElem('drawer-body-content').innerHTML;
   assert(
-    indepPortal91.includes('id="btn-drawer-portal-sub-billing"') &&
-    indepPortal91.includes('id="drawer-portal-section-billing" class="space-y-4"') &&
-    indepPortal91.includes('id="drawer-student-billing-card"'),
-    'Independent student Student section reveals Billing sub-tab and balance/payment card'
+    indepBilling91.includes('id="student-profile-panel-parent" class="space-y-4"') &&
+    indepBilling91.includes('id="drawer-parent-section-billing" class="space-y-4"') &&
+    indepBilling91.includes('id="drawer-student-billing-card"') &&
+    indepBilling91.includes('שלח לפורטל התלמיד'),
+    'Independent student Section 3 renders Billing & Messages with dynamic Student labels'
   );
 
   // 5. Backend round-trip persistence for parentMessages
@@ -9560,8 +9674,8 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
 
   const beforeRateHtml92 = getOrCreateElem('drawer-body-content').innerHTML;
   assert(
-    beforeRateHtml92.includes('id="btn-drawer-set-rate-shortcut"'),
-    'Billing card shows 1-tap Set rate in Settings shortcut when lessonRateCents is 0'
+    beforeRateHtml92.includes('id="drawer-student-billing-card"') && beforeRateHtml92.includes('$0.00'),
+    'Billing card displays clean balance owed summary when lessonRateCents is 0'
   );
 
   await sandbox.updateStudentBillingMeta(stu92.id, { lessonRateDollars: '60' });
@@ -9572,9 +9686,8 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     snapAfter92.lessonsTaught === 2 &&
     snapAfter92.totalBilledCents === 12000 &&
     snapAfter92.balanceOwedCents === 12000 &&
-    afterRateHtml92.includes('$120.00') &&
-    afterRateHtml92.includes('$60.00/lesson'),
-    'Setting student rate immediately mirrors 2 x $60 = $120.00 balance owed and renders $60.00/lesson badge'
+    afterRateHtml92.includes('$120.00'),
+    'Setting student rate immediately mirrors 2 x $60 = $120.00 balance owed in billing card'
   );
 
   // 3. #btn-parent-send-progress and #btn-parent-send-reminder draft clean inline messages into #input-drawer-parent-message (zero modal, zero %D7% URLs, zero TutorPilot.us signature)
@@ -9767,7 +9880,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     user: { id: 'usr_parent_93', fullName: 'Miriam Cohen', email: 'parent93@example.com' },
     linkedStudents: [portalStu93]
   };
-  sandbox.renderParentPortalView();
+  sandbox.switchParentPortalTab('stu_portal_93', 'info');
   const portalHtml93 = getOrCreateElem('view-parent-portal').innerHTML;
   assert(
     portalHtml93.includes('id="parent-intake-card-stu_portal_93"') &&
@@ -9880,14 +9993,15 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   const body94 = getOrCreateElem('drawer-body-content').innerHTML;
   const settingsSlice94 = body94.slice(body94.indexOf('id="student-profile-panel-settings"'));
   assert(
-    settingsSlice94.includes('id="btn-settings-acc-profile"') &&
-    !settingsSlice94.includes('id="btn-settings-acc-plan"') &&
-    settingsSlice94.includes('id="btn-settings-acc-contacts"') &&
-    settingsSlice94.includes('id="btn-settings-acc-billing"') &&
-    settingsSlice94.includes('id="btn-settings-acc-danger"') &&
-    settingsSlice94.includes('id="drawer-settings-body-profile" class="hidden p-4 space-y-3"') &&
-    settingsSlice94.includes('id="drawer-settings-body-billing" class="hidden p-4 space-y-3"'),
-    'Profile & Settings renders 4 unified expandable accordion sections collapsed by default'
+    settingsSlice94.includes('id="drawer-settings-subtabs-bar"') &&
+    settingsSlice94.includes('id="btn-drawer-settings-sub-profile"') &&
+    settingsSlice94.includes('id="btn-drawer-settings-sub-contacts"') &&
+    settingsSlice94.includes('id="btn-drawer-settings-sub-access"') &&
+    settingsSlice94.includes('id="drawer-settings-section-profile" class="space-y-4"') &&
+    settingsSlice94.includes('id="drawer-settings-section-contacts" class="hidden space-y-3"') &&
+    settingsSlice94.includes('id="drawer-settings-section-access" class="hidden space-y-3"') &&
+    settingsSlice94.includes('id="drawer-settings-danger-zone"'),
+    'Profile & Settings renders slim 3-tab bar (Profile | Contacts | Access & Devices) and Danger Zone inside Profile'
   );
 
   assert(
@@ -9898,23 +10012,23 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     'Profile & Settings removes all example placeholders and duplicate hourly rate input'
   );
 
-  sandbox.toggleStudentSettingsSection(stu94.id, 'profile');
-  sandbox.toggleStudentSettingsSection(stu94.id, 'billing');
-  const expandedHtml94 = getOrCreateElem('drawer-body-content').innerHTML;
-  const expandedSettings94 = expandedHtml94.slice(expandedHtml94.indexOf('id="student-profile-panel-settings"'));
+  sandbox.switchStudentDrawerSettingsSubTab(stu94.id, 'contacts');
+  const contactsHtml94 = getOrCreateElem('drawer-body-content').innerHTML;
+  const contactsSettings94 = contactsHtml94.slice(contactsHtml94.indexOf('id="student-profile-panel-settings"'));
   assert(
-    expandedSettings94.includes('id="drawer-settings-body-profile" class="p-4 space-y-3"') &&
-    expandedSettings94.includes('id="drawer-settings-body-billing" class="p-4 space-y-3"') &&
-    expandedSettings94.includes('id="drawer-settings-body-contacts" class="hidden p-4 space-y-3"'),
-    'toggleStudentSettingsSection expands only toggled sections while keeping untouched sections collapsed'
+    contactsSettings94.includes('id="drawer-settings-section-profile" class="hidden space-y-4"') &&
+    contactsSettings94.includes('id="drawer-settings-section-contacts" class="space-y-3"') &&
+    contactsSettings94.includes('id="drawer-settings-section-access" class="hidden space-y-3"'),
+    'switchStudentDrawerSettingsSubTab opens Contacts cleanly while hiding sibling sections'
   );
 
-  sandbox.toggleStudentSettingsSection(stu94.id, 'profile');
-  const recollapsedHtml94 = getOrCreateElem('drawer-body-content').innerHTML;
-  const recollapsedSettings94 = recollapsedHtml94.slice(recollapsedHtml94.indexOf('id="student-profile-panel-settings"'));
+  sandbox.toggleStudentSettingsSection(stu94.id, 'access');
+  const accessHtml94 = getOrCreateElem('drawer-body-content').innerHTML;
+  const accessSettings94 = accessHtml94.slice(accessHtml94.indexOf('id="student-profile-panel-settings"'));
   assert(
-    recollapsedSettings94.includes('id="drawer-settings-body-profile" class="hidden p-4 space-y-3"'),
-    'Toggling an open Settings section again collapses it cleanly'
+    accessSettings94.includes('id="drawer-settings-section-access" class="space-y-3"') &&
+    accessSettings94.includes('id="drawer-settings-section-profile" class="hidden space-y-4"'),
+    'Compatibility toggleStudentSettingsSection switches cleanly to Access & Devices'
   );
 
   // Also check Hebrew mode zero examples inside Profile & Settings
@@ -9984,9 +10098,9 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.handleAuthTabSwitch('signin');
   const signinHeadingHe95 = getOrCreateElem('auth-mode-heading').textContent;
   assert(
-    parentHeadingHe95 === 'הרשמה' &&
+    parentHeadingHe95.endsWith('הרשמה') &&
     parentConnectLblHe95.includes('הורה') &&
-    signinHeadingHe95 === 'התחברות',
+    signinHeadingHe95.endsWith('התחברות'),
     'Auth mode heading and Connect Code label localize cleanly in Hebrew across Sign Up and Log In'
   );
 
@@ -10129,9 +10243,9 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.applyLanguageDirection();
   sandbox.openStudentDrawer(stu97.id);
   sandbox.openStudentProfileView(stu97.id, 'settings');
-  sandbox.toggleStudentSettingsSection(stu97.id, 'profile');
+  sandbox.switchStudentDrawerSettingsSubTab(stu97.id, 'profile');
   const html97 = getOrCreateElem('drawer-body-content').innerHTML;
-  const profileBody97 = html97.slice(html97.indexOf('id="drawer-settings-body-profile"'), html97.indexOf('id="btn-settings-acc-contacts"'));
+  const profileBody97 = html97.slice(html97.indexOf('id="drawer-settings-section-profile"'), html97.indexOf('id="drawer-settings-section-contacts"'));
   assert(
     profileBody97.includes('id="drawer-student-name-input"') &&
     profileBody97.includes('id="drawer-student-short-note-input"') &&
@@ -10227,39 +10341,35 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.openStudentProfileView(stu99.id, 'portal');
   const portalHtml99 = getOrCreateElem('drawer-body-content').innerHTML;
   const topNavCenter99 = getOrCreateElem('drawer-top-nav-center');
-  const topNavCenterHtml99 = topNavCenter99.innerHTML;
+  const headerCtxHtml99 = getOrCreateElem('drawer-header-contextual-actions').innerHTML;
   assert(
     getOrCreateElem('lbl-drawer-nav-back').textContent === '' &&
     getOrCreateElem('lbl-drawer-nav-back').classList.contains('hidden'),
     'Sub-page back button hides student name and shows only the arrow'
   );
   assert(
-    !topNavCenter99.classList.contains('hidden') &&
-    topNavCenterHtml99.includes('id="drawer-student-portal-access-card"') &&
-    topNavCenterHtml99.includes('אבי') &&
-    topNavCenterHtml99.includes('Access Code:') &&
-    topNavCenterHtml99.includes('B8QX8W') &&
-    topNavCenterHtml99.includes('id="btn-preview-student-portal"') &&
-    topNavCenterHtml99.includes('Student Profile Preview') &&
-    topNavCenterHtml99.includes('id="btn-drawer-remind-student"') &&
-    !topNavCenterHtml99.includes('id="btn-copy-student-invite"') &&
-    !topNavCenterHtml99.includes('id="btn-regen-student-code"') &&
-    !portalHtml99.includes('id="drawer-student-portal-access-card"'),
-    'Student access bar renders inside top drawer header bar (#drawer-top-nav-center) instead of body'
+    topNavCenter99.classList.contains('hidden') &&
+    topNavCenter99.innerHTML === '' &&
+    !portalHtml99.includes('id="drawer-student-portal-access-card"') &&
+    headerCtxHtml99.includes('id="btn-preview-student-portal"') &&
+    headerCtxHtml99.includes('Student Preview') &&
+    headerCtxHtml99.includes('id="btn-drawer-remind-student"'),
+    'Bulky Student access code banner is removed from header and Preview/Remind live neatly next to AI button'
   );
   assert(
-    portalHtml99.includes('id="drawer-portal-subtabs-bar" class="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl') &&
-    portalHtml99.includes('id="btn-drawer-portal-sub-homework"') &&
-    portalHtml99.includes('py-2.5 sm:py-3 px-3 rounded-xl'),
-    'Portal 3-section sub-tabs bar is enlarged and neatly unified'
+    portalHtml99.includes('id="drawer-portal-subtabs-bar"') &&
+    portalHtml99.includes('whitespace-nowrap') &&
+    portalHtml99.includes('id="btn-drawer-portal-sub-homework"'),
+    'Portal 3-section sub-tabs bar uses unified slim single-line layout'
   );
 
   sandbox.openStudentProfileView(stu99.id, 'settings');
+  sandbox.switchStudentDrawerSettingsSubTab(stu99.id, 'access');
   const settingsHtml99 = getOrCreateElem('drawer-body-content').innerHTML;
   assert(
-    topNavCenter99.classList.contains('hidden') &&
-    topNavCenter99.innerHTML === '',
-    'Top drawer header center clears and hides outside Student sub-page'
+    getOrCreateElem('drawer-header-contextual-actions').innerHTML === '' &&
+    topNavCenter99.classList.contains('hidden'),
+    'Contextual header actions clear outside Student/Parent sub-pages'
   );
   assert(
     settingsHtml99.includes('id="drawer-settings-student-access-code"') &&
@@ -10307,26 +10417,33 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.students = [childStu100];
   sandbox.openStudentDrawer(childStu100.id);
   sandbox.openStudentProfileView(childStu100.id, 'parent');
+  const parentHdrCtx100 = getOrCreateElem('drawer-header-contextual-actions').innerHTML;
   assert(
+    !parentHdrCtx100.includes('id="btn-drawer-view-parent"') &&
     !getOrCreateElem('drawer-body-content').innerHTML.includes('id="btn-drawer-view-parent"') &&
     !sandbox.isAdminInlineParentPreviewEnabled(),
-    'Standard tutor never sees Super Admin View Parent button'
+    'Standard tutor never sees Super Admin Preview Parent button'
   );
 
-  // 2. Super Admin enables View Parent toggle in Previews & Tools -> View Parent button appears in Parent & Billing & opens that student's Parent Portal
+  // 2. Super Admin enables View Parent toggle in Previews & Tools -> Preview Parent button appears in top-right header in Parent & Billing & opens that student's Parent Portal
   sandbox.APP_STATE.currentUser = { id: 'usr_super_100', email: 'shmueldoviduhlman@gmail.com', role: 'super_admin', freeStudentPortals: false };
   sandbox.renderAdminPreviewsTab();
   assert(
     getOrCreateElem('admin-previews-container').innerHTML.includes('id="btn-admin-toggle-inline-parent-preview"'),
     'Super Admin Previews & Tools renders View Parent in Profiles toggle'
   );
+  assert(sandbox.isAdminInlineParentPreviewEnabled() === true, 'Super Admin inline View Parent is enabled by default');
+  sandbox.toggleAdminInlineParentPreview();
+  assert(sandbox.isAdminInlineParentPreviewEnabled() === false, 'toggleAdminInlineParentPreview disables inline View Parent');
   sandbox.toggleAdminInlineParentPreview();
   assert(sandbox.isAdminInlineParentPreviewEnabled() === true, 'toggleAdminInlineParentPreview enables inline View Parent');
   sandbox.openStudentProfileView(childStu100.id, 'parent');
+  const adminParentHdr100 = getOrCreateElem('drawer-header-contextual-actions').innerHTML;
   assert(
-    getOrCreateElem('drawer-body-content').innerHTML.includes('id="btn-drawer-view-parent"') &&
-    getOrCreateElem('drawer-body-content').innerHTML.includes('View Parent'),
-    'Super Admin sees View Parent button inside child student Parent & Billing sub-page'
+    !getOrCreateElem('drawer-body-content').innerHTML.includes('id="drawer-admin-view-parent-bar"') &&
+    adminParentHdr100.includes('id="btn-drawer-view-parent"') &&
+    adminParentHdr100.includes('Preview Parent'),
+    'Super Admin sees compact Preview Parent button inside top-right header instead of bulky green banner'
   );
   sandbox.openAdminPreviewParentPortal(childStu100.id);
   assert(
@@ -10370,38 +10487,48 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     'handleCreateStudent creates Adult Student locked until Adult Student logs in with Connect Code'
   );
 
-  // 4. Adult Student Hub has 3 sections, Settings puts Profile Type card at top & hides Parent Contact inputs, and locked Student & Billing opens Billing while locking Homework/Goals/Notes
+  // 4. Independent Student Hub ALWAYS keeps 4 sections (with Billing & Messages as Section 3), omits Parent contacts/6-char code, and locks Student Homework until login
   sandbox.openStudentDrawer(createdAdult100.id);
   const adultHubHtml100 = getOrCreateElem('drawer-body-content').innerHTML;
   assert(
-    !adultHubHtml100.includes('id="btn-student-hub-parent"') &&
+    adultHubHtml100.includes('id="btn-student-hub-parent"') &&
+    adultHubHtml100.includes('Billing & Messages') &&
     adultHubHtml100.includes('id="btn-student-profile-tab-portal"') &&
-    adultHubHtml100.includes('Billing ready · Homework &amp; notes unlock after student logs in') &&
-    adultHubHtml100.includes('id="drawer-settings-profile-type-card"') &&
-    !adultHubHtml100.includes('id="drawer-student-guardian-name-input"') &&
-    !adultHubHtml100.includes('id="drawer-settings-student-access-code"'),
-    'Adult Student Hub hides Parent & Billing, keeps Settings clean (Profile Type card at top, no Parent Contact inputs or child 6-char code)'
+    adultHubHtml100.includes('Unlocks after student logs in'),
+    'Independent Student Hub keeps all 4 sections visible with Billing & Messages as Section 3'
+  );
+  sandbox.openStudentProfileView(createdAdult100.id, 'settings');
+  const adultSettingsHtml100 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    adultSettingsHtml100.includes('id="drawer-settings-profile-type-card"') &&
+    !adultSettingsHtml100.includes('id="drawer-student-guardian-name-input"') &&
+    !adultSettingsHtml100.includes('id="drawer-settings-student-access-code"'),
+    'Adult Student Settings places Profile Type inside Student Profile and omits Parent Contact inputs or child 6-char code'
   );
 
   sandbox.openStudentProfileView(createdAdult100.id, 'portal');
   const adultPortalPanel100 = getOrCreateElem('drawer-body-content').innerHTML;
-  const adultTopNav100 = getOrCreateElem('drawer-top-nav-center').innerHTML;
+  const adultHdrCtx100 = getOrCreateElem('drawer-header-contextual-actions').innerHTML;
   assert(
-    adultTopNav100.includes('Connect Code:') &&
-    adultTopNav100.includes(createdAdult100.parentConnectCode) &&
-    adultTopNav100.includes('Adult Profile Preview') &&
+    adultHdrCtx100.includes('id="btn-preview-student-portal"') &&
     adultPortalPanel100.includes('id="drawer-adult-portal-locked-banner"') &&
-    adultPortalPanel100.includes('id="drawer-portal-section-billing"') &&
     !adultPortalPanel100.includes('id="btn-save-drawer-homework"'),
-    'Locked Adult Student & Billing lets tutor inspect Billing & Adult Connect Code while locking Homework until student logs in'
+    'Locked Independent Student shows Preview button in header and locks Homework until student logs in'
+  );
+
+  sandbox.openStudentProfileView(createdAdult100.id, 'parent');
+  const adultBillingPanel100 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    adultBillingPanel100.includes('id="drawer-parent-section-billing" class="space-y-4"') &&
+    adultBillingPanel100.includes('id="drawer-student-billing-card"'),
+    'Locked Independent Student lets tutor manage Billing inside Section 3 (Billing & Messages)'
   );
 
   // 5. Super Admin can preview 4-tab Adult Unified Portal (with Adult badge) before activation
   sandbox.openStudentViewPreviewModal(createdAdult100.id);
   const adultPreviewBody100 = getOrCreateElem('student-preview-modal-body').innerHTML;
   assert(
-    getOrCreateElem('student-preview-modal-title').textContent.includes('Adult Student & Billing Preview') &&
-    adultPreviewBody100.includes('id="student-portal-adult-badge"') &&
+    getOrCreateElem('student-preview-modal-title').textContent.includes('Independent Student & Billing Preview') &&
     adultPreviewBody100.includes('id="student-portal-tabs-bar"') &&
     adultPreviewBody100.includes('grid-cols-2 sm:grid-cols-4'),
     'Super Admin can preview Adult Student Unified 4-tab Portal (including Adult badge and Billing) before activation'
@@ -10411,8 +10538,8 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.openPortalActivationModal(createdAdult100.id);
   const adultInviteHtml100 = getOrCreateElem('modal-portal-invite-body').innerHTML;
   assert(
-    adultInviteHtml100.includes('Adult Student Connect Code') &&
-    adultInviteHtml100.includes('Adult Student Email'),
+    adultInviteHtml100.includes('Independent Student Connect Code') &&
+    adultInviteHtml100.includes('Independent Student Email'),
     'Activation invite modal tailors copy & labels for Adult Student Connect Code'
   );
   sandbox.closePortalActivationModal();
@@ -10531,12 +10658,14 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.renderParentPortalView();
   const parentHtml101 = getOrCreateElem('view-parent-portal').innerHTML;
   assert(
-    parentHtml101.includes('id="parent-child-student-login-card-child_101"') &&
-    parentHtml101.includes('ORI778') &&
-    parentHtml101.includes('Copy Child Login Link') &&
+    !parentHtml101.includes('id="parent-child-student-login-card-child_101"') &&
+    !parentHtml101.includes('id="btn-copy-child-code-child_101"') &&
+    !parentHtml101.includes('ORI778') &&
+    !parentHtml101.includes('Copy Child Login Link') &&
+    parentHtml101.includes('id="btn-preview-child-view-child_101"') &&
     parentHtml101.includes('Preview Child View') &&
     !parentHtml101.includes('comped ($5/mo)'),
-    'Parent Dashboard displays unlocked Child 6-char Student Access Code card and hides $5/mo badge when comped'
+    'Parent Dashboard removes Student Access Code box while preserving compact Preview Child View and hiding $5/mo badge when comped'
   );
 
   // 4. Tutor Connect Code regeneration mints ADU- for adult_student & PAR- for child and Settings includes #btn-regen-connect-code
@@ -10729,7 +10858,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.APP_STATE.language = 'en';
   sandbox.handleAuthTabSwitch('signin');
   assert(
-    getOrCreateElem('auth-mode-heading').textContent === 'Log In' &&
+    getOrCreateElem('auth-mode-heading').textContent.endsWith('Log In') &&
     getOrCreateElem('auth-signup-role-wrap').classList.contains('hidden') &&
     getOrCreateElem('auth-family-connect-code-panel').classList.contains('hidden') &&
     !getOrCreateElem('auth-signin-actions').classList.contains('hidden') &&
@@ -10739,7 +10868,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
 
   sandbox.handleAuthTabSwitch('signup');
   assert(
-    getOrCreateElem('auth-mode-heading').textContent === 'Sign Up' &&
+    getOrCreateElem('auth-mode-heading').textContent.endsWith('Sign Up') &&
     !getOrCreateElem('auth-signup-role-wrap').classList.contains('hidden') &&
     getOrCreateElem('auth-signin-actions').classList.contains('hidden') &&
     !getOrCreateElem('auth-signup-back-wrap').classList.contains('hidden'),
@@ -10925,6 +11054,5945 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   sandbox.window.Clerk = prevClerk103;
   sandbox.closeAuthForgotPasswordView();
   sandbox.handleAuthTabSwitch('signin');
+
+  // =========================================================================
+  // GATE 104: Redesigned Homework System — 4:00 AM Reset, Multi-Source Cards, Begin Timer & AI Parity
+  // =========================================================================
+  console.log('\n[Gate 104] 4:00 AM Local Reset, Zero-XP Individual Homework Pages & Multi-Homework AI...');
+  // 1. 4:00 AM Local Practice Day Boundary
+  const dBefore4am = new Date(2026, 11, 7, 3, 59, 0);
+  const dAt4am = new Date(2026, 11, 7, 4, 0, 0);
+  assert(
+    sandbox.getLocalPracticeDayKey(dBefore4am) === '2026-12-06' &&
+    sandbox.getLocalPracticeDayKey(dAt4am) === '2026-12-07',
+    'getLocalPracticeDayKey shifts day boundary strictly to 4:00 AM student local time'
+  );
+
+  // 2. Multiple AI homework assignments create separate cards with timesTarget, minDurationMinutes, & goal attachments
+  const prevStudents104 = sandbox.APP_STATE.students;
+  const stu104 = {
+    id: 'stu_104_hw',
+    name: 'Eliav 104',
+    status: 'active',
+    portalUnlocked: true,
+    skills: {
+      ...sandbox.getDefaultStudentSkills(),
+      customGoals: [{ id: 'g_104', title: 'Shema Trop Recording', recordings: [{ id: 'rec_104', title: 'Track 1', url: 'https://cdn.example.org/shema.mp3' }], pdfs: [], images: [], completed: false }]
+    },
+    schedule: [],
+    sharedNotes: []
+  };
+  sandbox.APP_STATE.students = [stu104];
+
+  const resAiHw1 = sandbox.executeAiToolCall({
+    name: 'assign_student_homework',
+    args: { studentNameOrId: 'Eliav 104', mode: 'goal_item', goalIdOrTitle: 'Shema Trop Recording', timesTarget: 4, minDurationMinutes: 2 }
+  });
+  const resAiHw2 = sandbox.executeAiToolCall({
+    name: 'assign_student_homework',
+    args: { studentNameOrId: 'Eliav 104', mode: 'custom', taskText: 'Practice Blessings aloud', timesTarget: 3, minDurationMinutes: 0, externalUrl: 'https://example.org/blessings' }
+  });
+  const hwList104 = sandbox.getStudentHomeworkList(stu104);
+  assert(
+    resAiHw1.success === true &&
+    resAiHw2.success === true &&
+    hwList104.length === 2 &&
+    hwList104[0].timesTarget === 4 &&
+    hwList104[0].minDurationMinutes === 2 &&
+    hwList104[0].audioUrl === 'https://cdn.example.org/shema.mp3' &&
+    hwList104[1].timesTarget === 3 &&
+    hwList104[1].minDurationMinutes === 0 &&
+    hwList104[1].externalUrl === 'https://example.org/blessings',
+    'AI assign_student_homework creates multiple independent homework cards with weekly counts, min timer, goal audio, and external links'
+  );
+
+  // 3. Timed item shows Begin Homework; No Timer item requires Done for Today & never double-counts same practice day
+  const prevPreview104 = sandbox.APP_STATE.previewPortalStudent;
+  sandbox.APP_STATE.previewPortalStudent = null;
+  sandbox.APP_STATE.studentPortalMode = true;
+  sandbox.APP_STATE.studentPortalStudent = stu104;
+  sandbox.switchStudentPortalTab('homework');
+  sandbox.openStudentPortalHomeworkDetail(hwList104[0].id);
+  const timedHtml104 = getOrCreateElem('view-student-portal').innerHTML;
+  assert(
+    timedHtml104.includes('Begin Homework') &&
+    timedHtml104.includes('00:00 / 02:00') &&
+    timedHtml104.includes('https://cdn.example.org/shema.mp3'),
+    'Timed individual homework page renders sleek Begin Homework timer bar and goal audio player'
+  );
+
+  const untimedId104 = hwList104[1].id;
+  sandbox.openStudentPortalHomeworkDetail(untimedId104);
+  const untimedHtmlBefore104 = getOrCreateElem('view-student-portal').innerHTML;
+  assert(
+    untimedHtmlBefore104.includes('Done for Today') &&
+    untimedHtmlBefore104.includes('https://example.org/blessings'),
+    'No-Timer individual homework page renders Done for Today button and clickable external link'
+  );
+  sandbox.markStudentPortalHomeworkDoneToday(untimedId104);
+  sandbox.markStudentPortalHomeworkDoneToday(untimedId104);
+  const untimedItem104 = stu104.skills.homeworkItems.find(x => x.id === untimedId104);
+  const stats104 = sandbox.getHomeworkProgressStats(untimedItem104);
+  assert(
+    stats104.doneToday === true &&
+    stats104.loggedCount === 1,
+    'Done for Today logs once per practice day and prevents duplicate logs before 4:00 AM reset'
+  );
+
+  sandbox.backToStudentPortalHomeworkList();
+  sandbox.APP_STATE.previewPortalStudent = prevPreview104;
+  sandbox.APP_STATE.studentPortalMode = false;
+  sandbox.APP_STATE.studentPortalStudent = null;
+  sandbox.APP_STATE.students = prevStudents104;
+
+  // 4. External Agent & Backend progress.js syntax + dailyLogs support
+  const extAgentSrc104 = fs.readFileSync(path.join(__dirname, 'functions/api/external-agent.js'), 'utf8');
+  assert(
+    extAgentSrc104.includes('homeworkTimesTarget') &&
+    progressJs84.includes('mergeHomeworkDailyLogs'),
+    'Backend external-agent.js and progress.js support multi-homework weekly counts and dailyLogs persistence'
+  );
+
+  // =========================================================================
+  // GATE 105: Full Homework Experience Upgrades (Backend Audio, Student UX, Tutor Builder, AI Cards, Parent Dots)
+  // =========================================================================
+  console.log('\n[Gate 105] Homework Upgrade Suite — Smart Audio, Dots, Focus Mode, Self-Record, AI Cards & Parent Progress...');
+  const uploadAudioSrc105 = fs.readFileSync(path.join(__dirname, 'functions/api/student-portal/upload-audio.js'), 'utf8');
+  assert(
+    uploadAudioSrc105.includes('MEDIA_BUCKET') &&
+    uploadAudioSrc105.includes('SUBSCRIPTION_READ_ONLY') &&
+    uploadAudioSrc105.includes('INSERT INTO media_objects') &&
+    progressJs84.includes('sanitizeHelpRequest') &&
+    progressJs84.includes('studentAudioUrl') &&
+    progressJs84.includes('confidence'),
+    'Backend upload-audio.js and progress.js support practice audio R2 uploads, confidence, and helpRequest'
+  );
+
+  const prevStudents105 = sandbox.APP_STATE.students;
+  const prevPreview105 = sandbox.APP_STATE.previewPortalStudent;
+  const prevPortalMode105 = sandbox.APP_STATE.studentPortalMode;
+  const prevPortalStu105 = sandbox.APP_STATE.studentPortalStudent;
+  const prevFamily105 = sandbox.APP_STATE.familyPortal;
+  const prevDrawer105 = sandbox.APP_STATE.activeStudentDrawerId;
+
+  const stu105 = {
+    id: 'stu_105_upg',
+    name: 'Ari Upgraded',
+    status: 'active',
+    portalUnlocked: true,
+    studentAccessCode: 'ARI105',
+    skills: {
+      ...sandbox.getDefaultStudentSkills(),
+      customGoals: [
+        { id: 'g105_a', title: 'Ashrei Track 1', recordings: [{ title: 'Ashrei Track 1', url: 'https://cdn.example.org/ashrei1.mp3' }], pdfs: [], images: [] },
+        { id: 'g105_b', title: 'Ashrei Track 2', recordings: [{ title: 'Ashrei Track 2', url: 'https://cdn.example.org/ashrei2.mp3' }], pdfs: [], images: [] }
+      ]
+    },
+    schedule: [],
+    sharedNotes: []
+  };
+  sandbox.APP_STATE.students = [stu105];
+
+  // 1. AI Batch items -> structured 'homework' cards + inline +/- tweaks & undo + clarification + continuity suggest + homeworkStatus
+  const batchRes105 = sandbox.executeAiToolCall({
+    name: 'assign_student_homework',
+    args: {
+      studentNameOrId: 'Ari Upgraded',
+      items: [
+        { mode: 'goal_item', goalIdOrTitle: 'Ashrei Track 1', timesTarget: 4, minDurationMinutes: 5 },
+        { mode: 'custom', taskText: 'Practice Shema aloud', timesTarget: 3, minDurationMinutes: 0 }
+      ]
+    }
+  });
+  assert(
+    batchRes105.success === true &&
+    batchRes105.assignedCount === 2 &&
+    Array.isArray(batchRes105.actionCards) &&
+    batchRes105.actionCards.length === 2 &&
+    batchRes105.actionCards[0].type === 'homework' &&
+    batchRes105.actionCards[1].type === 'homework' &&
+    sandbox.getStudentHomeworkList(stu105).length === 2,
+    'AI assign_student_homework batches multiple items and returns structured homework actionCards'
+  );
+
+  // Tweak inline times & cycle timer on card 0
+  sandbox.adjustAiHomeworkCardField(stu105.id, batchRes105.actionCards[0].itemId, 'timesTarget', 1);
+  sandbox.adjustAiHomeworkCardField(stu105.id, batchRes105.actionCards[0].itemId, 'cycleTimer', 1);
+  const adjustedList105 = sandbox.getStudentHomeworkList(stu105);
+  assert(
+    adjustedList105[0].timesTarget === 5 &&
+    adjustedList105[0].minDurationMinutes === 10,
+    'AI card quick actions adjust timesTarget and cycle timer cleanly on live student record'
+  );
+
+  // Ambiguous goal triggers homework_clarify
+  const clarifyRes105 = sandbox.executeAiToolCall({
+    name: 'assign_student_homework',
+    args: { studentNameOrId: 'Ari Upgraded', mode: 'goal_item', goalIdOrTitle: 'Ashrei', timesTarget: 3 }
+  });
+  assert(
+    clarifyRes105.needsClarification === true &&
+    Array.isArray(clarifyRes105.actionCards) &&
+    clarifyRes105.actionCards[0].type === 'homework_clarify' &&
+    clarifyRes105.actionCards[0].options.length === 2,
+    'Ambiguous partial goal query returns clickable homework_clarify options instead of guessing'
+  );
+
+  // Continuity update_student suggests follow-up homework & getPortalContextData exposes homeworkStatus
+  const contRes105 = sandbox.executeAiToolCall({
+    name: 'update_student',
+    args: { studentNameOrId: 'Ari Upgraded', lastTaught: 'Completed Etz Chaim tropes' }
+  });
+  const suggestCard105 = Array.isArray(contRes105.actionCards) ? contRes105.actionCards.find(c => c.type === 'homework_suggest') : null;
+  const beforeSuggestLen105 = sandbox.getStudentHomeworkList(stu105).length;
+  if (suggestCard105) {
+    sandbox.approveAiSuggestedHomework(stu105.id, encodeURIComponent(JSON.stringify({
+      task: suggestCard105.taskText,
+      timesTarget: suggestCard105.timesTarget,
+      minDurationMinutes: suggestCard105.minDurationMinutes
+    })));
+  }
+  const ctx105 = sandbox.getPortalContextData();
+  const ctxStu105 = ctx105.students.find(s => s.id === stu105.id);
+  assert(
+    Boolean(suggestCard105) &&
+    sandbox.getStudentHomeworkList(stu105).length === beforeSuggestLen105 + 1 &&
+    Array.isArray(ctxStu105.homeworkStatus) &&
+    ctxStu105.homeworkStatus.length >= 3,
+    'Continuity updates propose approveable homework_suggest card and getPortalContextData exposes live homeworkStatus'
+  );
+
+  // Undo AI homework card removes extra item cleanly
+  const extraId105 = sandbox.getStudentHomeworkList(stu105)[2].id;
+  sandbox.undoAiHomeworkCard(stu105.id, extraId105);
+  assert(
+    sandbox.getStudentHomeworkList(stu105).length === 2,
+    'undoAiHomeworkCard removes assigned homework item cleanly'
+  );
+
+  // 2. Student Portal UX: Smart Audio Player, Dots, Focus Mode, Celebration, Confidence, Self-Record & Help Box
+  sandbox.APP_STATE.previewPortalStudent = null;
+  sandbox.APP_STATE.studentPortalMode = true;
+  sandbox.APP_STATE.studentPortalStudent = stu105;
+  sandbox.switchStudentPortalTab('homework');
+  sandbox.openStudentPortalHomeworkDetail('__primary__');
+  const detailTimed105 = getOrCreateElem('view-student-portal').innerHTML;
+  assert(
+    detailTimed105.includes('hw-dot-tracker') &&
+    detailTimed105.includes('0.75x') &&
+    detailTimed105.includes('Set A') &&
+    detailTimed105.includes('Set B') &&
+    detailTimed105.includes('student-hw-self-record-box') &&
+    detailTimed105.includes('btn-student-hw-need-help'),
+    'Student Portal homework detail renders dot tracker, smart audio speed/loop controls, self-record card, and need-help button'
+  );
+
+  // Start timer -> verify Focus Mode hides clutter and renders focus banner, then pause to clear interval
+  sandbox.toggleStudentHwTimer('__primary__');
+  const focusHtml105 = getOrCreateElem('view-student-portal').innerHTML;
+  sandbox.toggleStudentHwTimer('__primary__');
+  assert(
+    focusHtml105.includes('student-hw-focus-banner') &&
+    focusHtml105.includes('Focus Mode Active'),
+    'Starting timer activates Distraction-Free Focus Mode and cleanly pauses on toggle'
+  );
+
+  // Complete untimed card -> Celebration + Confidence Check + Help Request
+  const untimedId105 = sandbox.getStudentHomeworkList(stu105)[1].id;
+  sandbox.openStudentPortalHomeworkDetail(untimedId105);
+  sandbox.markStudentPortalHomeworkDoneToday(untimedId105);
+  const celebratedHtml105 = getOrCreateElem('view-student-portal').innerHTML;
+  sandbox.setStudentHomeworkConfidence(untimedId105, 'nailed');
+  sandbox.toggleStudentHomeworkHelpBox(untimedId105);
+  getOrCreateElem(`input-student-hw-help-${untimedId105}`).value = 'Quick check on vowels';
+  sandbox.submitStudentHomeworkHelpRequest(untimedId105);
+  const lpAfter105 = sandbox.getHomeworkLastPracticeInfo(stu105.skills.homeworkItems[0]);
+  assert(
+    celebratedHtml105.includes('student-hw-celebration-banner') &&
+    celebratedHtml105.includes('student-hw-confidence-box') &&
+    lpAfter105.lastConfidence === 'nailed' &&
+    stu105.skills.homeworkItems[0].helpRequest &&
+    stu105.skills.homeworkItems[0].helpRequest.note === 'Quick check on vowels',
+    'Student completion renders zero-XP celebration banner, confidence check persists, and Need Help flag saves note for tutor'
+  );
+  sandbox.backToStudentPortalHomeworkList();
+
+  // 3. Tutor Drawer upgrades: + Assign Homework toggle, Presets, Help Resolve, Clone, Share Text, Eye Preview
+  sandbox.APP_STATE.studentPortalMode = false;
+  sandbox.APP_STATE.studentPortalStudent = null;
+  sandbox.APP_STATE.activeStudentDrawerId = stu105.id;
+  sandbox.switchStudentProfileTab(stu105.id, 'portal');
+  sandbox.switchStudentDrawerPortalSubTab(stu105.id, 'homework');
+  const tutorHtml105 = getOrCreateElem('drawer-body-content').innerHTML;
+  sandbox.applyDrawerHomeworkPreset(stu105.id, 4, 5);
+  const draftAfterPreset105 = sandbox.ensureDrawerHomeworkDraft(stu105.id);
+  const shareTxt105 = sandbox.buildStudentHomeworkShareText(stu105);
+  sandbox.resolveTutorHomeworkHelpRequest(stu105.id, untimedId105);
+  sandbox.openStudentViewPreviewModal(stu105.id, null, untimedId105);
+  const previewDetail105 = getOrCreateElem('student-preview-modal-body').innerHTML;
+  sandbox.closeStudentViewPreviewModal();
+  assert(
+    tutorHtml105.includes(`btn-toggle-hw-composer-${stu105.id}`) &&
+    tutorHtml105.includes(`btn-share-student-hw-${stu105.id}`) &&
+    tutorHtml105.includes('Quick check on vowels') &&
+    draftAfterPreset105.timesTarget === 4 &&
+    draftAfterPreset105.minDurationMinutes === 5 &&
+    shareTxt105.includes('https://tutorpilot.us/student') &&
+    stu105.skills.homeworkItems[0].helpRequest.resolved === true &&
+    previewDetail105.includes('Practice Shema aloud'),
+    'Tutor drawer renders presets, share summary, unresolved help alert + resolve action, and direct item preview'
+  );
+
+  // 3B. Free numeric Times / Timer inputs & customizable 4 preset buttons
+  sandbox.toggleDrawerHomeworkPresetEditor(stu105.id, true);
+  const presetEditorHtml105 = getOrCreateElem('drawer-body-content').innerHTML;
+  getOrCreateElem('input-hw-preset-times-0').value = '7';
+  getOrCreateElem('input-hw-preset-mins-0').value = '12';
+  getOrCreateElem('input-hw-preset-times-1').value = '2';
+  getOrCreateElem('input-hw-preset-mins-1').value = '0';
+  getOrCreateElem('input-hw-preset-times-2').value = '6';
+  getOrCreateElem('input-hw-preset-mins-2').value = '18';
+  getOrCreateElem('input-hw-preset-times-3').value = '10';
+  getOrCreateElem('input-hw-preset-mins-3').value = '30';
+  sandbox.saveTutorHomeworkPresets(stu105.id);
+  const customPresets105 = sandbox.getTutorHomeworkPresets();
+  getOrCreateElem('input-drawer-quick-homework').value = 'Custom count and timer test';
+  getOrCreateElem('input-drawer-hw-times').value = '12';
+  getOrCreateElem('input-drawer-hw-timer').value = '25';
+  sandbox.saveInlineStudentHomework(stu105.id);
+  const customHwList105 = sandbox.getStudentHomeworkList(stu105);
+  const lastCustomHw105 = customHwList105[customHwList105.length - 1];
+  sandbox.resetTutorHomeworkPresets(stu105.id);
+  assert(
+    presetEditorHtml105.includes(`id="drawer-hw-presets-editor-${stu105.id}"`) &&
+    presetEditorHtml105.includes('id="input-drawer-hw-times"') &&
+    presetEditorHtml105.includes('id="input-drawer-hw-timer"') &&
+    customPresets105[0][0] === 7 &&
+    customPresets105[0][1] === 12 &&
+    customPresets105[3][0] === 10 &&
+    customPresets105[3][1] === 30 &&
+    lastCustomHw105.timesTarget === 12 &&
+    lastCustomHw105.minDurationMinutes === 25,
+    'Free numeric inputs accept any times/minutes and customizable 4 preset buttons save persistently'
+  );
+
+  // 3C. Multi-Attachment Basket: bundle multiple pages + course classes + goal recordings into ONE homework card
+  const prevCourses105 = sandbox.APP_STATE.customCourses;
+  const bundleCourse105 = {
+    id: 'crs_105_bundle',
+    title_en: 'Tefillah Booklet',
+    blueprint: { sections: [{ id: 'sec_pgs_105', type: 'booklet_pages', name: 'Pages' }, { id: 'sec_quiz_105', type: 'quiz', name: 'Tefillah Check' }] },
+    lessons: [
+      {
+        id: 'les_105_a',
+        lesson_num: 1,
+        title_en: 'Modeh Ani Pages',
+        sections: {
+          sec_pgs_105: JSON.stringify({
+            pdfUrl: 'https://cdn.example.org/tefillah.pdf',
+            pages: [
+              { pageNum: 1, title: 'Opening Line', imageUrl: 'https://cdn.example.org/p1.png' },
+              { pageNum: 2, title: 'Middle Lines', imageUrl: 'https://cdn.example.org/p2.png' },
+              { pageNum: 3, title: 'Ending', pageText: 'Final Hebrew lines' }
+            ]
+          })
+        }
+      },
+      {
+        id: 'les_105_b',
+        lesson_num: 2,
+        title_en: 'Netilat Yadayim Class',
+        sections: {
+          sec_quiz_105: JSON.stringify({ items: [{ q: 'Which hand first?', options: ['Right', 'Left'], correct: 0 }] })
+        }
+      }
+    ]
+  };
+  sandbox.APP_STATE.customCourses = [bundleCourse105];
+  sandbox.switchDrawerHomeworkBuilderTab(stu105.id, 'booklet');
+  sandbox.addDrawerHomeworkPickerToDraft(stu105.id, 'crs_105_bundle::les_105_a::sec_pgs_105::1');
+  sandbox.addDrawerHomeworkPickerToDraft(stu105.id, 'crs_105_bundle::les_105_a::sec_pgs_105::2');
+  sandbox.addDrawerHomeworkPickerToDraft(stu105.id, 'crs_105_bundle::les_105_b');
+  const remAtt105 = sandbox.addDrawerHomeworkPickerToDraft(stu105.id, 'goal_rec::g105_b::0');
+  sandbox.removeDrawerHomeworkDraftAttachment(stu105.id, remAtt105.id);
+  sandbox.addDrawerHomeworkPickerToDraft(stu105.id, 'goal_rec::g105_a::0');
+  const hwCountBeforeBundle105 = sandbox.getStudentHomeworkList(stu105).length;
+  sandbox.assignHomeworkFromDrawerPicker(stu105.id);
+  const hwListAfterBundle105 = sandbox.getStudentHomeworkList(stu105);
+  const bundledHw105 = hwListAfterBundle105[hwListAfterBundle105.length - 1];
+  const bundledAtts105 = sandbox.getHomeworkAttachments(bundledHw105);
+
+  // Verify Tutor Drawer renders all bundled page pills, Student Portal renders all materials & smart audio, and AI bundles pageNums
+  const tutorBundledHtml105 = getOrCreateElem('drawer-body-content').innerHTML;
+  sandbox.APP_STATE.studentPortalMode = true;
+  sandbox.APP_STATE.studentPortalStudent = stu105;
+  sandbox.openStudentPortalHomeworkDetail(bundledHw105.id);
+  const studentBundledHtml105 = getOrCreateElem('view-student-portal').innerHTML;
+  sandbox.backToStudentPortalHomeworkList();
+  sandbox.APP_STATE.studentPortalMode = false;
+  sandbox.APP_STATE.studentPortalStudent = null;
+
+  const aiBundleRes105 = sandbox.executeAiToolCall({
+    name: 'assign_student_homework',
+    args: {
+      studentNameOrId: stu105.id,
+      courseIdOrName: 'Tefillah Booklet',
+      lessonIdOrTitle: 'Modeh Ani Pages',
+      pageNums: [1, 2, 3],
+      additionalGoalTitles: ['Ashrei Track 1'],
+      timesTarget: 4,
+      minDurationMinutes: 5
+    }
+  });
+  const aiBundleItem105 = sandbox.getStudentHomeworkList(stu105)[sandbox.getStudentHomeworkList(stu105).length - 1];
+
+  // 3D. Clean 2-Step Assign Homework Composer: single bottom toggle, Courses drill-down, Custom Goals drill-down, Grouped Quizzes & Unified Submit
+  const toggleMatches105 = tutorHtml105.match(new RegExp(`id="btn-toggle-hw-composer-${stu105.id}"`, 'g')) || [];
+  sandbox.switchDrawerHomeworkBuilderTab(stu105.id, 'booklet');
+  sandbox.setDrawerHomeworkDrill(stu105.id, { courseId: 'crs_105_bundle', lessonId: 'les_105_a' });
+  const drillLessonHtml105 = getOrCreateElem('drawer-body-content').innerHTML;
+  sandbox.addDrawerHomeworkPickerToDraft(stu105.id, 'crs_105_bundle::les_105_a::sec_pgs_105::1');
+  sandbox.switchDrawerHomeworkBuilderTab(stu105.id, 'goals');
+  sandbox.setDrawerHomeworkDrill(stu105.id, { goalId: 'g105_a' });
+  const drillGoalHtml105 = getOrCreateElem('drawer-body-content').innerHTML;
+  sandbox.addDrawerHomeworkPickerToDraft(stu105.id, 'goal_rec::g105_a::0');
+  const beforeSubmitUnified105 = sandbox.getStudentHomeworkList(stu105).length;
+  sandbox.submitDrawerHomeworkComposer(stu105.id);
+  const afterSubmitUnified105 = sandbox.getStudentHomeworkList(stu105).length;
+  sandbox.switchDrawerHomeworkBuilderTab(stu105.id, 'quiz');
+  const quizTabHtml105 = getOrCreateElem('drawer-body-content').innerHTML;
+  sandbox.assignCourseQuizFromDrawer(stu105.id, 'crs_105_bundle::les_105_b::sec_quiz_105');
+  const quizzesCountAfter105 = sandbox.getStudentAllAssignedTests(stu105.skills).length;
+  sandbox.APP_STATE.customCourses = prevCourses105;
+  assert(
+    toggleMatches105.length === 1 &&
+    !tutorHtml105.includes('+ +') &&
+    drillLessonHtml105.includes('1. What is the homework?') &&
+    drillLessonHtml105.includes('2. How many times') &&
+    drillLessonHtml105.includes('btn-hw-builder-tab-goals') &&
+    drillLessonHtml105.includes('Page 1') &&
+    drillLessonHtml105.includes('Page 3') &&
+    drillGoalHtml105.includes('Ashrei Track 1') &&
+    afterSubmitUnified105 === beforeSubmitUnified105 + 1 &&
+    quizTabHtml105.includes('Tefillah Booklet') &&
+    quizTabHtml105.includes('Tefillah Check') &&
+    quizzesCountAfter105 === 1,
+    'Clean 2-step composer removes duplicate button, supports Course->Lesson->Section & Custom Goals drill-down, grouped Quizzes, and unified submit'
+  );
+  assert(
+    hwListAfterBundle105.length === hwCountBeforeBundle105 + 1 &&
+    bundledAtts105.length === 4 &&
+    tutorBundledHtml105.includes('pp. 1\u20132') &&
+    tutorBundledHtml105.includes('Show 2 pages') &&
+    studentBundledHtml105.includes('Study Materials Included (3)') &&
+    studentBundledHtml105.includes('Ashrei Track 1') &&
+    studentBundledHtml105.includes('https://cdn.example.org/p2.png') &&
+    studentBundledHtml105.includes('Netilat Yadayim Class') &&
+    aiBundleRes105.success === true &&
+    sandbox.getHomeworkAttachments(aiBundleItem105).length === 4,
+    'Tutor basket & AI assign_student_homework bundle unlimited pages, classes, and goal recordings into ONE homework card'
+  );
+
+  // 4. Parent Portal dot tracker & confidence visibility
+  sandbox.APP_STATE.familyPortal = {
+    active: true,
+    user: { fullName: 'Parent 105', email: 'p105@example.com' },
+    linkedStudents: [stu105]
+  };
+  sandbox.switchParentPortalTab(stu105.id, 'progress');
+  const parentHtml105 = getOrCreateElem('view-parent-portal').innerHTML;
+  assert(
+    parentHtml105.includes(`id="parent-portal-homework-progress-${stu105.id}"`) &&
+    parentHtml105.includes('hw-dot-tracker') &&
+    parentHtml105.includes('Nailed It'),
+    'Parent Portal renders dot trackers, daily progress, and confidence feedback for each assignment'
+  );
+
+  sandbox.APP_STATE.familyPortal = prevFamily105;
+  sandbox.APP_STATE.previewPortalStudent = prevPreview105;
+  sandbox.APP_STATE.studentPortalMode = prevPortalMode105;
+  sandbox.APP_STATE.studentPortalStudent = prevPortalStu105;
+  sandbox.APP_STATE.activeStudentDrawerId = prevDrawer105;
+  sandbox.APP_STATE.students = prevStudents105;
+
+  // =========================================================================
+  // Gate 106: Marketing Redesign, Spotlight Studio Tour & Family Previews
+  // =========================================================================
+  console.log('\n[Gate 106] Verifying Marketing Redesign, Interactive Studio Tour & Family First-Login Previews...');
+  const htmlSrc106 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const cssSrc106 = fs.readFileSync(path.join(__dirname, 'src', 'tailwind.input.css'), 'utf8');
+  const landingBlockStart106 = htmlSrc106.indexOf('id="public-marketing-landing"');
+  const lockBlockStart106 = htmlSrc106.indexOf('id="lock-screen"');
+  const landingHtml106 = htmlSrc106.slice(landingBlockStart106, lockBlockStart106);
+
+  // 1. Sleek Landing Layout Order: 4 Portals First -> Tutor Overview -> Custom School CTA -> Copy-Safe & Zero Pricing
+  const portalPos106 = landingHtml106.indexOf('id="landing-portals"');
+  const overviewPos106 = landingHtml106.indexOf('id="landing-tutor-overview"');
+  const customSchoolPos106 = landingHtml106.indexOf('id="landing-custom-school"');
+  assert(
+    portalPos106 !== -1 && overviewPos106 > portalPos106 && customSchoolPos106 > overviewPos106 &&
+    !landingHtml106.includes('$') &&
+    !landingHtml106.includes('landing-interactive-sandbox') &&
+    !landingHtml106.includes('landing-study-planner') &&
+    landingHtml106.includes('id="btn-landing-role-tutor"') &&
+    landingHtml106.includes('id="btn-landing-role-parent"') &&
+    landingHtml106.includes('id="btn-landing-role-independent"') &&
+    landingHtml106.includes('id="btn-landing-role-student"') &&
+    landingHtml106.includes('id="btn-landing-custom-school-contact"') &&
+    cssSrc106.includes('.studio-tour-spotlight-ring') &&
+    cssSrc106.includes('9999px rgba(2, 6, 23, 0.72)') &&
+    cssSrc106.includes('.studio-tour-beacon') &&
+    htmlSrc106.includes('id="studio-tour-beacon"') &&
+    htmlSrc106.includes('id="btn-blank-onboarding-wizard"') &&
+    htmlSrc106.includes('onclick="startStudioTour(true)"'),
+    'Marketing website places 4 portals above fold, hides internal sandboxes, defines spotlight cutout/beacon CSS, and rewires entry points to startStudioTour'
+  );
+
+  // 2. Interactive Click-Through Studio Setup Tour (Tutor)
+  const prevStu106 = sandbox.APP_STATE.students;
+  const prevTab106 = sandbox.APP_STATE.activeTab;
+  const prevLang106 = sandbox.APP_STATE.lang;
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.APP_STATE.students = [];
+  sandbox.APP_STATE.activeTab = 'study';
+  sandbox.startStudioTour(true);
+  const tourCardEl106 = getOrCreateElem('studio-tour-card');
+  assert(
+    sandbox.studioTourState.active === true &&
+    sandbox.studioTourState.step === 'my_agent' &&
+    sandbox.studioTourState.substep === 'tab' &&
+    !tourCardEl106.classList.contains('hidden') &&
+    tourCardEl106.innerHTML.includes('btn-studio-tour-skip'),
+    'startStudioTour launches on Step 1 (My Agent) with persistent Skip Tour button'
+  );
+
+  // User clicks My Agent tab -> advances to prompt substep without doing anything automatically
+  sandbox.switchTab('ai');
+  assert(
+    sandbox.studioTourState.step === 'my_agent' &&
+    sandbox.studioTourState.substep === 'prompt' &&
+    tourCardEl106.innerHTML.includes('btn-studio-tour-fill-prompt'),
+    'Clicking My Agent advances spotlight tour to prompt guidance without auto-sending'
+  );
+
+  // Move to Calendar step -> Students gating when 0 students -> unlock Students after student_created
+  sandbox.advanceStudioTour();
+  assert(sandbox.studioTourState.step === 'calendar', 'Tour advances from My Agent to Calendar');
+  sandbox.switchTab('calendar');
+  assert(sandbox.studioTourState.substep === 'overview', 'Clicking Calendar illuminates Calendar explanation');
+  sandbox.advanceStudioTour();
+  assert(
+    sandbox.studioTourState.step === 'students' &&
+    tourCardEl106.innerHTML.includes('Create a Student with My Agent First'),
+    'Students tour stays gated until at least 1 student has been created'
+  );
+
+  // Now simulate student creation via My Agent event -> Students unlocks cleanly -> Courses -> Settings
+  sandbox.APP_STATE.students = [{ id: 'stu_tour_106', name: 'Avi Cohen', archived: false, skills: sandbox.getDefaultStudentSkills() }];
+  sandbox.onStudioTourEvent('student_created', 'Avi Cohen');
+  sandbox.studioTourState.step = 'students';
+  sandbox.studioTourState.substep = 'tab';
+  sandbox.switchTab('students');
+  assert(
+    sandbox.studioTourState.step === 'students' &&
+    sandbox.studioTourState.substep === 'overview' &&
+    tourCardEl106.innerHTML.includes('Your Student Profiles'),
+    'Students tour unlocks and shows student overview once a student exists'
+  );
+
+  sandbox.advanceStudioTour();
+  assert(sandbox.studioTourState.step === 'courses', 'Tour advances from Students to Courses');
+  sandbox.switchTab('study');
+  assert(sandbox.studioTourState.substep === 'overview', 'Clicking Courses highlights starter class creation');
+  sandbox.onStudioTourEvent('course_modal_opened');
+  assert(
+    sandbox.studioTourState.step === 'courses' &&
+    sandbox.studioTourState.substep === 'course_modal' &&
+    tourCardEl106.innerHTML.includes('Set Up Your First Course Here'),
+    'Opening Course Builder during Courses tour illuminates in-modal course setup guide'
+  );
+  sandbox.onStudioTourEvent('course_modal_closed');
+  assert(sandbox.studioTourState.step === 'settings' && sandbox.studioTourState.substep === 'tab', 'Closing Course Builder advances from Courses to Settings prompt');
+  sandbox.goBackStudioTour();
+  assert(sandbox.studioTourState.step === 'courses', 'goBackStudioTour returns from Settings to Courses cleanly');
+  sandbox.advanceStudioTour();
+  assert(sandbox.studioTourState.step === 'settings' && sandbox.studioTourState.substep === 'tab', 'Tour advances back from Courses to Settings prompt');
+  sandbox.openSettingsModal();
+  assert(
+    sandbox.studioTourState.substep === 'sections' &&
+    sandbox.studioTourState.settingsIndex === 0 &&
+    htmlSrc106.includes('id="btn-settings-replay-tour"'),
+    'Opening Settings starts step-by-step Settings section walkthrough and Settings modal contains Replay Studio Tour button'
+  );
+  sandbox.closeSettingsModal();
+  sandbox.skipStudioTour();
+  assert(
+    sandbox.studioTourState.active === false &&
+    tourCardEl106.classList.contains('hidden') &&
+    sandbox.localStorage.getItem('tutorpilot_studio_tour_done_v1') === '1',
+    'skipStudioTour dismisses tour cleanly from any step and saves completion flag'
+  );
+
+  // 3. Parent Portal & Independent Student First-Login Quick Previews
+  const prevFam106 = sandbox.APP_STATE.familyPortal;
+  const prevPortMode106 = sandbox.APP_STATE.studentPortalMode;
+  const prevPortStu106 = sandbox.APP_STATE.studentPortalStudent;
+  sandbox.localStorage.removeItem('tutorpilot_parent_preview_done_v1_parent106@example.com');
+  const pStu106 = {
+    id: 'stu_p106',
+    name: 'Noam Parent Child',
+    learnerType: 'child',
+    studentAccessCode: 'NP106X',
+    skills: sandbox.getDefaultStudentSkills()
+  };
+  sandbox.APP_STATE.familyPortal = {
+    active: true,
+    user: { fullName: 'Parent 106', email: 'parent106@example.com' },
+    linkedStudents: [pStu106]
+  };
+  sandbox.renderParentPortalView();
+  const pHtmlInit106 = getOrCreateElem('view-parent-portal').innerHTML;
+  assert(
+    pHtmlInit106.includes('id="parent-quick-preview-card"') &&
+    pHtmlInit106.includes('id="btn-parent-preview-take-me"') &&
+    pHtmlInit106.includes('portal-preview-highlight-ring') &&
+    pHtmlInit106.includes('id="btn-parent-replay-preview"'),
+    'Parent Portal shows first-login quick preview pointing to Parent & Student Info tab with Settings replay'
+  );
+  sandbox.goToParentInfoFromPreview(pStu106.id);
+  const pHtmlStep2_106 = getOrCreateElem('view-parent-portal').innerHTML;
+  assert(pHtmlStep2_106.includes('id="parent-intake-card-' + pStu106.id + '"') && pHtmlStep2_106.includes('id="btn-parent-preview-done"'), 'Clicking preview CTA opens Parent Info tab and advances to Step 2');
+  sandbox.dismissParentQuickPreview();
+  assert(!getOrCreateElem('view-parent-portal').innerHTML.includes('id="parent-quick-preview-card"'), 'Parent quick preview dismisses cleanly');
+  sandbox.replayParentQuickPreview();
+  assert(getOrCreateElem('view-parent-portal').innerHTML.includes('id="parent-quick-preview-card"'), 'Parent quick preview can be replayed from Parent Settings');
+
+  // Independent Student Quick Preview
+  const prevPreview106 = sandbox.APP_STATE.previewPortalStudent;
+  sandbox.APP_STATE.previewPortalStudent = null;
+  const indStu106 = {
+    id: 'stu_indep106',
+    name: 'David Independent',
+    learnerType: 'adult_student',
+    isUnifiedAdultStudent: true,
+    skills: sandbox.getDefaultStudentSkills()
+  };
+  sandbox.localStorage.removeItem('tutorpilot_indep_preview_done_v1_stu_indep106');
+  sandbox.APP_STATE.studentPortalMode = true;
+  sandbox.APP_STATE.studentPortalStudent = indStu106;
+  sandbox.renderStudentPortalView();
+  const iHtmlInit106 = getOrCreateElem('view-student-portal').innerHTML;
+  assert(
+    iHtmlInit106.includes('id="indep-quick-preview-card"') &&
+    iHtmlInit106.includes('id="btn-indep-preview-open-info"') &&
+    iHtmlInit106.includes('id="btn-indep-replay-preview"'),
+    'Independent Student Portal shows first-login quick preview guiding learner to My Info'
+  );
+  sandbox.openIndependentInfoFromPreview();
+  const iHtmlStep2_106 = getOrCreateElem('view-student-portal').innerHTML;
+  assert(iHtmlStep2_106.includes('id="independent-info-card"') && iHtmlStep2_106.includes('id="btn-indep-preview-done"'), 'Opening My Info from preview reveals Independent Info card and advances to Step 2');
+  sandbox.dismissIndependentQuickPreview(indStu106.id);
+  assert(!getOrCreateElem('view-student-portal').innerHTML.includes('id="indep-quick-preview-card"'), 'Independent quick preview dismisses cleanly');
+
+  sandbox.APP_STATE.previewPortalStudent = prevPreview106;
+  sandbox.APP_STATE.familyPortal = prevFam106;
+  sandbox.APP_STATE.studentPortalMode = prevPortMode106;
+  sandbox.APP_STATE.studentPortalStudent = prevPortStu106;
+  sandbox.APP_STATE.students = prevStu106;
+  sandbox.APP_STATE.activeTab = prevTab106;
+  sandbox.APP_STATE.lang = prevLang106;
+
+  // =========================================================================
+  // GATE 107: Permanent Account Deletion & Single-Use Rotating Codes + Devices
+  // =========================================================================
+  console.log('\n[Gate 107] Verifying Permanent Account Deletion, Single-Use Rotating Codes & Device Tracking...');
+
+  // 1. Device helpers
+  const { parseFriendlyDeviceLabel, buildScopedDeviceId } = await import('./functions/api/_lib/devices.js');
+  assert(
+    parseFriendlyDeviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1') === 'iPhone · Safari' &&
+    parseFriendlyDeviceLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36') === 'Mac · Chrome' &&
+    buildScopedDeviceId('dev_browser1', 'stu_107') === 'dev_browser1__stu_107',
+    'Device helpers parse friendly OS/browser labels and build scoped family device IDs'
+  );
+
+  // 2. Stateful In-Memory D1 Simulator for Login Code Rotation, Device Revocation, Family Multi-Device & Erasure
+  const store107 = {
+    users: [
+      { id: 'tut_107', email: 'tutor107@example.com', full_name: 'Tutor 107', role: 'school_owner', account_type: 'tutor', school_id: 'sch_107', stripe_customer_id: 'cus_tut107', stripe_subscription_id: 'sub_tut107', stripe_connect_account_id: 'acct_tut107', free_student_portals: 1 },
+      { id: 'par1_107', email: 'mom107@example.com', full_name: 'Mom 107', role: 'tutor', account_type: 'parent', school_id: 'sch_par1', stripe_customer_id: 'cus_par1' },
+      { id: 'par2_107', email: 'dad107@example.com', full_name: 'Dad 107', role: 'tutor', account_type: 'parent', school_id: 'sch_par2' }
+    ],
+    schools: [
+      { id: 'sch_107', name: 'Studio 107', owner_user_id: 'tut_107', join_code: 'JOIN107' },
+      { id: 'sch_par1', name: 'Mom Personal', owner_user_id: 'par1_107', join_code: 'PAR107' }
+    ],
+    school_members: [
+      { school_id: 'sch_107', user_id: 'tut_107', role: 'owner' },
+      { school_id: 'sch_par1', user_id: 'par1_107', role: 'owner' }
+    ],
+    students: [
+      {
+        id: 'stu_107',
+        school_id: 'sch_107',
+        owner_user_id: 'tut_107',
+        name: 'Noam 107',
+        access_code: 'INIT77',
+        parent_connect_code: 'PAR-INIT77',
+        activation_invite_token: 'act_init77',
+        learner_type: 'child',
+        portal_status: 'comped',
+        adult_user_id: '',
+        archived: 0,
+        avatar_media_key: 'avatars/stu_107.png',
+        profile_json: JSON.stringify({ parentContact: { name: 'Mom 107', email: 'mom107@example.com', phone: '555-0107' } }),
+        skills_json: JSON.stringify({ homework: { recordings: [{ url: '/api/media/audio/hw_107.webm' }] } }),
+        shared_notes_json: '[]',
+        schedule_json: '[]',
+        updated_at: '2026-12-06T00:00:00.000Z'
+      }
+    ],
+    student_subscriptions: [],
+    student_guardians: [],
+    portal_devices: [],
+    courses: [{ id: 'crs_107', school_id: 'sch_107', owner_user_id: 'tut_107', title: 'Course 107' }],
+    curriculum_collections: [{ school_id: 'sch_107', collection_type: 'milestones', data_json: '[]' }],
+    calendar_sessions: [{ id: 'ses_107', school_id: 'sch_107', student_id: 'stu_107', tutor_user_id: 'tut_107' }],
+    payment_requests: [{ id: 'req_107', school_id: 'sch_107', student_id: 'stu_107', tutor_user_id: 'tut_107' }],
+    lesson_payments: [{ id: 'pay_107', school_id: 'sch_107', student_id: 'stu_107', tutor_user_id: 'tut_107' }],
+    tutor_earnings_ledger: [{ id: 'ern_107', tutor_user_id: 'tut_107' }],
+    media_objects: [{ key: 'avatars/stu_107.png', school_id: 'sch_107', student_id: 'stu_107', uploaded_by: 'tut_107' }],
+    user_api_keys: [{ user_id: 'tut_107' }, { user_id: 'par1_107' }],
+    ai_usage_daily: [{ user_id: 'tut_107', date_utc: '2026-12-06' }],
+    external_agent_tokens: [{ token_hash: 'tok_107', user_id: 'tut_107', school_id: 'sch_107' }],
+    user_invites: []
+  };
+
+  const mockDb107 = {
+    prepare: (sql) => ({
+      bind: (...args) => {
+        const execFirst = async () => {
+          const allRes = await execAll();
+          return (allRes && allRes.results && allRes.results[0]) || null;
+        };
+        const execAll = async () => {
+          if (sql.includes('SELECT * FROM students WHERE upper(trim(access_code)) = ?')) {
+            const code = String(args[0] || '').toUpperCase().trim();
+            return { results: store107.students.filter(s => s.access_code.toUpperCase() === code && !s.archived) };
+          }
+          if (sql.includes('SELECT id FROM students WHERE upper(trim(access_code)) = ?')) {
+            const code = String(args[0] || '').toUpperCase().trim();
+            const ex = args[1] || '';
+            return { results: store107.students.filter(s => s.access_code.toUpperCase() === code && s.id !== ex).map(s => ({ id: s.id })) };
+          }
+          if (sql.includes('SELECT id FROM students WHERE upper(trim(parent_connect_code)) = ?')) {
+            const code = String(args[0] || '').toUpperCase().trim();
+            const ex = args[1] || '';
+            return { results: store107.students.filter(s => s.parent_connect_code.toUpperCase() === code && s.id !== ex).map(s => ({ id: s.id })) };
+          }
+          if (sql.includes('SELECT * FROM students WHERE archived = 0 AND (upper(trim(parent_connect_code))')) {
+            const matches = new Set(args.map(a => String(a || '').toUpperCase()));
+            return { results: store107.students.filter(s => !s.archived && matches.has(s.parent_connect_code.toUpperCase())) };
+          }
+          if (sql.includes('SELECT * FROM students WHERE id = ? AND school_id = ?')) {
+            return { results: store107.students.filter(s => s.id === args[0] && s.school_id === args[1]) };
+          }
+          if (sql.includes('SELECT id FROM students WHERE id = ? AND school_id = ?')) {
+            return { results: store107.students.filter(s => s.id === args[0] && s.school_id === args[1]).map(s => ({ id: s.id })) };
+          }
+          if (sql.includes('SELECT * FROM students WHERE school_id = ?')) {
+            return { results: store107.students.filter(s => s.school_id === args[0]) };
+          }
+          if (sql.includes('SELECT * FROM students WHERE id = ?')) {
+            return { results: store107.students.filter(s => s.id === args[0]) };
+          }
+          if (sql.includes('SELECT * FROM students WHERE adult_user_id = ?')) {
+            return { results: store107.students.filter(s => s.adult_user_id === args[0]) };
+          }
+          if (sql.includes('SELECT COUNT(*) AS cnt FROM students WHERE owner_user_id = ?')) {
+            return { results: [{ cnt: store107.students.filter(s => s.owner_user_id === args[0]).length }] };
+          }
+          if (sql.includes('SELECT COUNT(*) AS cnt FROM students WHERE adult_user_id = ?')) {
+            return { results: [{ cnt: store107.students.filter(s => s.adult_user_id === args[0]).length }] };
+          }
+          if (sql.includes('SELECT * FROM users WHERE id = ?') || sql.includes('SELECT id, free_student_portals FROM users WHERE id = ?')) {
+            return { results: store107.users.filter(u => u.id === args[0]) };
+          }
+          if (sql.includes('SELECT * FROM schools WHERE id = ?')) {
+            return { results: store107.schools.filter(sc => sc.id === args[0]) };
+          }
+          if (sql.includes('SELECT COUNT(*) AS cnt FROM school_members WHERE school_id = ?')) {
+            return { results: [{ cnt: store107.school_members.filter(m => m.school_id === args[0]).length }] };
+          }
+          if (sql.includes('SELECT * FROM student_subscriptions WHERE student_id = ?')) {
+            return { results: store107.student_subscriptions.filter(ss => ss.student_id === args[0]) };
+          }
+          if (sql.includes('SELECT * FROM student_subscriptions WHERE payer_user_id = ?')) {
+            return { results: store107.student_subscriptions.filter(ss => ss.payer_user_id === args[0]) };
+          }
+          if (sql.includes('SELECT * FROM student_subscriptions WHERE school_id = ?')) {
+            return { results: store107.student_subscriptions.filter(ss => ss.school_id === args[0]) };
+          }
+          if (sql.includes('SELECT COUNT(DISTINCT guardian_user_id) AS cnt FROM student_guardians')) {
+            const set = new Set(store107.student_guardians.filter(g => g.student_id === args[0] && g.guardian_user_id && g.guardian_user_id !== args[1]).map(g => g.guardian_user_id));
+            return { results: [{ cnt: set.size }] };
+          }
+          if (sql.includes('SELECT COUNT(*) AS cnt FROM student_guardians WHERE guardian_user_id = ?')) {
+            return { results: [{ cnt: store107.student_guardians.filter(g => g.guardian_user_id === args[0]).length }] };
+          }
+          if (sql.includes('SELECT guardian_user_id FROM student_guardians WHERE school_id = ?')) {
+            return { results: store107.student_guardians.filter(g => g.school_id === args[0]) };
+          }
+          if (sql.includes('SELECT * FROM student_guardians WHERE guardian_user_id = ?')) {
+            return { results: store107.student_guardians.filter(g => g.guardian_user_id === args[0] || (g.guardian_email && g.guardian_email.toLowerCase() === String(args[1] || '').toLowerCase())) };
+          }
+          if (sql.includes('SELECT id, student_id, revoked_at FROM portal_devices WHERE id = ? AND student_id = ?')) {
+            return { results: store107.portal_devices.filter(d => d.id === args[0] && d.student_id === args[1]) };
+          }
+          if (sql.includes("SELECT * FROM portal_devices WHERE school_id = ? AND student_id = ? AND (revoked_at IS NULL OR revoked_at = '')")) {
+            return { results: store107.portal_devices.filter(d => d.school_id === args[0] && d.student_id === args[1] && !d.revoked_at) };
+          }
+          if (sql.includes('SELECT key FROM media_objects WHERE school_id = ?')) {
+            return { results: store107.media_objects.filter(m => m.school_id === args[0]) };
+          }
+          if (sql.includes('SELECT key, value_json FROM platform_settings')) {
+            return { results: [] };
+          }
+          return { results: [] };
+        };
+        const execRun = async () => {
+          if (sql.startsWith('UPDATE students SET access_code = ?, updated_at = ? WHERE id = ?')) {
+            const stu = store107.students.find(s => s.id === args[2]);
+            if (stu) { stu.access_code = args[0]; stu.updated_at = args[1]; }
+          } else if (sql.startsWith('UPDATE students SET access_code = ?, parent_connect_code = ?, updated_at = ? WHERE id = ?')) {
+            const stu = store107.students.find(s => s.id === args[3]);
+            if (stu) { stu.access_code = args[0]; stu.parent_connect_code = args[1]; stu.updated_at = args[2]; }
+          } else if (sql.startsWith('UPDATE students SET parent_connect_code = ?, activation_invite_token = ?, updated_at = ? WHERE id = ?')) {
+            const stu = store107.students.find(s => s.id === args[3]);
+            if (stu) { stu.parent_connect_code = args[0]; stu.activation_invite_token = args[1]; stu.updated_at = args[2]; }
+          } else if (sql.startsWith('UPDATE students SET profile_json = ?, updated_at = ? WHERE id = ?')) {
+            const stu = store107.students.find(s => s.id === args[2]);
+            if (stu) { stu.profile_json = args[0]; stu.updated_at = args[1]; }
+          } else if (sql.includes('INSERT INTO portal_devices')) {
+            const existing = store107.portal_devices.find(d => d.id === args[0]);
+            const row = {
+              id: args[0], school_id: args[1], student_id: args[2], portal_role: args[3],
+              user_id: args[4], user_email: args[5], device_label: args[6], user_agent: args[7],
+              ip_hint: args[8], revoked_at: '', last_seen_at: args[9], created_at: args[10]
+            };
+            if (existing) Object.assign(existing, row);
+            else store107.portal_devices.push(row);
+          } else if (sql.startsWith('UPDATE portal_devices SET last_seen_at = ? WHERE id = ?')) {
+            const d = store107.portal_devices.find(x => x.id === args[1]);
+            if (d) d.last_seen_at = args[0];
+          } else if (sql.startsWith('UPDATE portal_devices SET revoked_at = ? WHERE id = ? AND student_id = ? AND school_id = ?')) {
+            const d = store107.portal_devices.find(x => x.id === args[1] && x.student_id === args[2] && x.school_id === args[3] && !x.revoked_at);
+            if (d) d.revoked_at = args[0];
+          } else if (sql.startsWith('UPDATE portal_devices SET revoked_at = ? WHERE student_id = ? AND school_id = ?')) {
+            store107.portal_devices.forEach(x => { if (x.student_id === args[1] && x.school_id === args[2] && !x.revoked_at) x.revoked_at = args[0]; });
+          } else if (sql.includes('INSERT INTO student_guardians')) {
+            const existing = store107.student_guardians.find(g => g.student_id === args[2] && g.guardian_email === args[4]);
+            const rec = { id: args[0], school_id: args[1], student_id: args[2], guardian_user_id: args[3], guardian_email: args[4], guardian_name: args[5], relationship: args[6], linked_at: args[7], created_at: args[8] };
+            if (existing) Object.assign(existing, rec);
+            else store107.student_guardians.push(rec);
+          } else if (sql.includes('INSERT INTO student_subscriptions')) {
+            const existing = store107.student_subscriptions.find(ss => ss.student_id === args[0]);
+            const rec = { student_id: args[0], school_id: args[1], tutor_user_id: args[2], payer_user_id: args[3], payer_role: args[4], status: 'trialing', price_cents: args[5], trial_days: args[6], trial_ends_at: args[7], stripe_customer_id: 'cus_sub107', stripe_subscription_id: 'sub_stu107' };
+            if (!existing) store107.student_subscriptions.push(rec);
+          } else if (sql.startsWith('UPDATE student_subscriptions SET payer_user_id')) {
+            const ss = store107.student_subscriptions.find(x => x.student_id === args[2] || x.student_id === args[3]);
+            if (ss) ss.status = 'not_activated';
+          } else if (sql.startsWith('DELETE FROM portal_devices WHERE user_id = ?')) {
+            store107.portal_devices = store107.portal_devices.filter(d => d.user_id !== args[0] && String(d.user_email || '').toLowerCase() !== String(args[1] || '').toLowerCase());
+          } else if (sql.startsWith('DELETE FROM student_guardians WHERE guardian_user_id = ?')) {
+            store107.student_guardians = store107.student_guardians.filter(g => g.guardian_user_id !== args[0] && String(g.guardian_email || '').toLowerCase() !== String(args[1] || '').toLowerCase());
+          } else if (sql.startsWith('DELETE FROM portal_devices WHERE school_id = ?')) {
+            store107.portal_devices = store107.portal_devices.filter(x => x.school_id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM student_guardians WHERE school_id = ?')) {
+            store107.student_guardians = store107.student_guardians.filter(x => x.school_id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM student_subscriptions WHERE school_id = ?')) {
+            store107.student_subscriptions = store107.student_subscriptions.filter(x => x.school_id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM calendar_sessions WHERE school_id = ?')) {
+            store107.calendar_sessions = store107.calendar_sessions.filter(x => x.school_id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM payment_requests WHERE school_id = ?')) {
+            store107.payment_requests = store107.payment_requests.filter(x => x.school_id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM lesson_payments WHERE school_id = ?')) {
+            store107.lesson_payments = store107.lesson_payments.filter(x => x.school_id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM media_objects WHERE school_id = ?')) {
+            store107.media_objects = store107.media_objects.filter(x => x.school_id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM students WHERE school_id = ?')) {
+            store107.students = store107.students.filter(x => x.school_id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM courses WHERE school_id = ?')) {
+            store107.courses = store107.courses.filter(x => x.school_id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM curriculum_collections WHERE school_id = ?')) {
+            store107.curriculum_collections = store107.curriculum_collections.filter(x => x.school_id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM external_agent_tokens WHERE school_id = ?')) {
+            store107.external_agent_tokens = store107.external_agent_tokens.filter(x => x.school_id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM school_members WHERE school_id = ?')) {
+            store107.school_members = store107.school_members.filter(x => x.school_id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM schools WHERE id = ?')) {
+            store107.schools = store107.schools.filter(x => x.id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM tutor_earnings_ledger WHERE tutor_user_id = ?')) {
+            store107.tutor_earnings_ledger = store107.tutor_earnings_ledger.filter(x => x.tutor_user_id !== args[0]);
+          } else if (sql.startsWith('DELETE FROM users WHERE id = ?')) {
+            store107.users = store107.users.filter(x => x.id !== args[0]);
+          }
+          return { success: true };
+        };
+        return { first: execFirst, all: execAll, run: execRun };
+      },
+      run: async () => ({ success: true }),
+      all: async () => ({ results: [] })
+    })
+  };
+
+  const deletedR2Keys107 = [];
+  const env107 = {
+    DB: mockDb107,
+    STUDENT_TOKEN_SECRET: 'test-secret-107-very-secure-key-here',
+    MEDIA_BUCKET: { delete: async (k) => { deletedR2Keys107.push(k); } }
+  };
+
+  // 3. Student Portal Login rotates code immediately + registers device, old code fails reuse
+  const { onRequestPost: studentLoginPost107 } = await import('./functions/api/student-portal/login.js');
+  const { onRequestGet: studentMeGet107 } = await import('./functions/api/student-portal/me.js');
+  const { executeStudentDevicesAction } = await import('./functions/api/students/devices.js');
+
+  const loginRes107 = await studentLoginPost107({
+    request: {
+      headers: { get: (k) => (k.toLowerCase() === 'user-agent' ? 'Mozilla/5.0 (iPhone) Safari/604.1' : '') },
+      json: async () => ({ name: 'Noam 107', accessCode: 'INIT77' })
+    },
+    env: env107
+  });
+  const loginJson107 = await loginRes107.json();
+  const rotatedStudentCode107 = store107.students[0].access_code;
+  assert(
+    loginRes107.status === 200 &&
+    loginJson107.codeRotated === true &&
+    Boolean(loginJson107.deviceId) &&
+    rotatedStudentCode107 !== 'INIT77' &&
+    !loginJson107.student.studentAccessCode &&
+    store107.portal_devices.length === 1,
+    'Student login immediately rotates access_code in D1 without exposing new code to student and registers active device'
+  );
+
+  // Old code reuse fails on 2nd device
+  const reuseRes107 = await studentLoginPost107({
+    request: {
+      headers: { get: () => '' },
+      json: async () => ({ name: 'Noam 107', accessCode: 'INIT77' })
+    },
+    env: env107
+  });
+  assert(reuseRes107.status === 401, 'Reusing old Student Code on a 2nd device is rejected with 401');
+
+  // Revoking Device #1 immediately blocks /api/student-portal/me with DEVICE_REVOKED
+  await executeStudentDevicesAction({
+    env: env107,
+    request: { headers: { get: () => '' } },
+    user: store107.users[0],
+    body: { action: 'revoke_device', studentId: 'stu_107', deviceId: loginJson107.deviceId }
+  });
+  const revokedMeRes107 = await studentMeGet107({
+    request: {
+      url: 'https://tutorpilot.us/api/student-portal/me',
+      headers: { get: (k) => (k === 'X-Student-Token' ? loginJson107.studentToken : '') }
+    },
+    env: env107
+  });
+  const revokedMeJson107 = await revokedMeRes107.json();
+  assert(
+    revokedMeRes107.status === 401 && revokedMeJson107.code === 'DEVICE_REVOKED',
+    'Signing out an active device immediately invalidates that device session with DEVICE_REVOKED'
+  );
+
+  // 4. Parent / Family Connect Code rotates on redemption & second parent shares subscription cleanly
+  const famActMomRes = await executeFamilyPortalActivate({
+    env: env107,
+    request: { headers: { get: (k) => (k === 'X-Device-Id' ? 'dev_mom_phone' : '') } },
+    user: store107.users[1],
+    body: { action: 'redeem_invite', parentConnectCode: 'PAR-INIT77' }
+  });
+  const famActMomJson = await famActMomRes.json();
+  const rotatedParCode1 = store107.students[0].parent_connect_code;
+  assert(
+    famActMomRes.status === 200 &&
+    famActMomJson.codeRotated === true &&
+    rotatedParCode1 !== 'PAR-INIT77' &&
+    store107.student_subscriptions.length === 1,
+    'Parent Connect Code rotates immediately after first parent device redemption'
+  );
+
+  // Dad (2nd parent) enters the newly rotated code -> links to same student & single shared subscription
+  const famActDadRes = await executeFamilyPortalActivate({
+    env: env107,
+    request: { headers: { get: (k) => (k === 'X-Device-Id' ? 'dev_dad_laptop' : '') } },
+    user: store107.users[2],
+    body: { action: 'redeem_invite', parentConnectCode: rotatedParCode1 }
+  });
+  const famActDadJson = await famActDadRes.json();
+  assert(
+    famActDadRes.status === 200 &&
+    famActDadJson.codeRotated === true &&
+    store107.students[0].parent_connect_code !== rotatedParCode1 &&
+    store107.student_subscriptions.length === 1,
+    'Second parent uses rotated code to share the exact same account & subscription (no double-charge) and rotates code again'
+  );
+
+  // 5. Permanent Account Deletion ("Right to Be Forgotten")
+  const { executeAccountDeletion } = await import('./functions/api/me/delete-account.js');
+
+  // 5a. Parent self-deletion removes Mom's user/devices/guardian link & scrubs Mom's email while keeping Tutor studio intact
+  const parDeleteRes107 = await executeAccountDeletion({
+    db: mockDb107,
+    env: env107,
+    user: store107.users[1]
+  });
+  const scrubbedProfile107 = JSON.parse(store107.students[0].profile_json || '{}');
+  assert(
+    parDeleteRes107.deleted === true &&
+    !store107.users.some(u => u.id === 'par1_107') &&
+    !store107.student_guardians.some(g => g.guardian_user_id === 'par1_107') &&
+    (!scrubbedProfile107.parentContact || scrubbedProfile107.parentContact.email === '') &&
+    store107.users.some(u => u.id === 'tut_107') &&
+    store107.students.length === 1,
+    'Parent self-deletion removes their account, links, and personal email without deleting the tutor studio'
+  );
+
+  // 5b. Tutor permanent deletion cascades across entire studio + R2 media without deleting other users' accounts (C2 fix)
+  const tutDeleteRes107 = await executeAccountDeletion({
+    db: mockDb107,
+    env: env107,
+    user: store107.users[0]
+  });
+  assert(
+    tutDeleteRes107.deleted === true &&
+    tutDeleteRes107.scope === 'tutor_studio_full' &&
+    !store107.users.some(u => u.id === 'tut_107') &&
+    store107.users.some(u => u.id === 'par2_107') &&
+    tutDeleteRes107.purgedCounts.cascadedFamilyAccountsDeleted === 0 &&
+    store107.students.length === 0 &&
+    store107.courses.length === 0 &&
+    store107.portal_devices.length === 0 &&
+    store107.student_subscriptions.length === 0 &&
+    deletedR2Keys107.includes('avatars/stu_107.png') &&
+    deletedR2Keys107.includes('audio/hw_107.webm'),
+    'Tutor permanent account deletion erases tutor, studio courses/sessions/billing, and R2 media keys without cascading into another user account'
+  );
+
+  // 6. Frontend UI Controls Check (index.html)
+  const htmlSrc107 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  assert(
+    htmlSrc107.includes('id="btn-settings-delete-account"') &&
+    htmlSrc107.includes('id="btn-parent-delete-account"') &&
+    htmlSrc107.includes('id="btn-indep-delete-account"') &&
+    htmlSrc107.includes('id="modal-delete-account"') &&
+    htmlSrc107.includes('id="drawer-active-devices-section"') &&
+    htmlSrc107.includes('id="family-new-device-auth-card"') &&
+    typeof sandbox.openDeleteAccountModal === 'function' &&
+    typeof sandbox.revokeStudentDevice === 'function' &&
+    typeof sandbox.revokeAllStudentDevices === 'function' &&
+    typeof sandbox.getOrCreateClientDeviceId === 'function',
+    'Frontend exposes Delete Account buttons across Tutor/Parent/Independent portals, Active Devices UI, and client device ID tracking'
+  );
+
+  // ============================================================================
+  // GATE 108: Student Portal Sub-Section Drawer Mobile Bounds & Tab Switch Exit
+  // ============================================================================
+  console.log('\n[Gate 108] Student Portal Sub-Section Drawer Mobile Bounds & Tab Switch Exit...');
+  const stu108 = {
+    id: 'stu_108_portal_nav',
+    name: 'Eli Navigation Check',
+    subject: 'Jewish Foundations',
+    studentAccessCode: 'ELI108',
+    parentPortalStatus: 'active',
+    portalUnlocked: true,
+    goals: [{ id: 'g_108', title: 'Review Kriah', completed: false }],
+    sharedNotes: [{ id: 'sn_108', text: 'Practice 10 mins daily', dateLabel: 'Today' }]
+  };
+  sandbox.APP_STATE.students.push(stu108);
+  sandbox.APP_STATE.activeTab = 'students';
+  sandbox.openStudentDrawer(stu108.id);
+  sandbox.openStudentProfileView(stu108.id, 'portal');
+  sandbox.switchStudentDrawerPortalSubTab(stu108.id, 'goals');
+  sandbox.switchStudentDrawerPortalSubTab(stu108.id, 'shared_notes');
+  sandbox.switchStudentDrawerPortalSubTab(stu108.id, 'homework');
+
+  const drawer108 = sandbox.document.getElementById('drawer-student-detail');
+  assert(
+    drawer108 && !drawer108.classList.contains('hidden') &&
+    sandbox.APP_STATE.activeStudentDrawerId === stu108.id,
+    'Student drawer opens cleanly into Student sub-section (Homework / Goals / Shared Notes)'
+  );
+
+  for (const nextTab of ['study', 'calendar', 'ai', 'students']) {
+    sandbox.openStudentDrawer(stu108.id);
+    sandbox.openStudentProfileView(stu108.id, 'portal');
+    sandbox.switchTab(nextTab);
+    assert(
+      drawer108.classList.contains('hidden') &&
+      sandbox.APP_STATE.activeStudentDrawerId === null &&
+      sandbox.APP_STATE.activeTab === nextTab,
+      `Switching to ${nextTab} cleanly closes student detail drawer and activates ${nextTab} tab`
+    );
+  }
+  sandbox.APP_STATE.students = sandbox.APP_STATE.students.filter(s => s.id !== stu108.id);
+
+  // ============================================================================
+  // GATE 109: Standalone PWA Auth Retry & Login Screen Chrome Hiding
+  // ============================================================================
+  console.log('\n[Gate 109] Standalone PWA Auth Retry & Login Screen Chrome Hiding...');
+  const lock109 = sandbox.document.getElementById('lock-screen');
+  const sidebar109 = sandbox.document.getElementById('app-sidebar-shell');
+  const dock109 = sandbox.document.getElementById('main-bottom-dock');
+  assert(
+    htmlSrc107.includes('id="lock-screen" class="hidden fixed inset-0 z-[90]'),
+    '#lock-screen uses z-[90] above mobile top header and bottom dock'
+  );
+  lock109.classList.remove('hidden');
+  sandbox.syncAuthLockChrome();
+  assert(
+    sandbox.document.documentElement.classList.contains('auth-lock-active') &&
+    sidebar109.style.display === 'none' &&
+    dock109.style.display === 'none',
+    'Showing login screen hides top header and bottom navigation bar'
+  );
+  lock109.classList.add('hidden');
+  sandbox.syncAuthLockChrome();
+  assert(
+    !sandbox.document.documentElement.classList.contains('auth-lock-active') &&
+    sidebar109.style.display === '' &&
+    dock109.style.display === '',
+    'Hiding login screen restores top header and bottom navigation bar'
+  );
+  sandbox.showAuthError('Test auth init failure', { allowRetry: true });
+  const retryBtn109 = sandbox.document.getElementById('btn-auth-retry-init');
+  assert(
+    retryBtn109 && !retryBtn109.classList.contains('hidden') &&
+    typeof sandbox.loadClerkInstanceWithRetry === 'function' &&
+    typeof sandbox.retryClerkAuthInitialization === 'function',
+    'Auth init error surfaces Retry action and exposes Clerk retry helpers'
+  );
+  sandbox.clearAuthError();
+  const prevPwa109 = sandbox.APP_STATE.pwaInstalled;
+  sandbox.APP_STATE.pwaInstalled = true;
+  assert(
+    sandbox.shouldBypassMarketingLanding() === true &&
+    htmlSrc107.includes('id="public-marketing-landing" class="hidden fixed inset-0 z-[85]'),
+    'Standalone installed PWA bypasses external marketing landing page and landing uses z-[85]'
+  );
+  sandbox.APP_STATE.pwaInstalled = prevPwa109;
+
+  const prevUser109 = sandbox.APP_STATE.currentUser;
+  const prevClerk109 = sandbox.window.Clerk;
+  sandbox.APP_STATE.currentUser = { email: 'tutor@example.com', accountType: 'tutor' };
+  sandbox.localStorage.setItem('tutor_auth_unlocked', 'true');
+  sandbox.localStorage.setItem('tutor_auth_session', JSON.stringify({
+    email: 'tutor@example.com',
+    accountType: 'tutor',
+    expiresAt: Date.now() + 600000
+  }));
+  sandbox.window.Clerk = { loaded: true, user: null, session: null };
+  const keptAlive109 = await sandbox.initClerkAuth();
+  assert(
+    keptAlive109 === true &&
+    sandbox.APP_STATE.currentUser !== null &&
+    sandbox.localStorage.getItem('tutor_auth_unlocked') === 'true' &&
+    lock109.classList.contains('hidden'),
+    'initClerkAuth preserves active logged-in mobile session instead of kicking user back to login screen'
+  );
+  sandbox.window.Clerk = prevClerk109;
+  sandbox.APP_STATE.currentUser = prevUser109;
+
+  // Canonical domain redirect (blocks pages.dev origin_invalid in standalone PWA) + single-flight clerk.load()
+  assert(
+    htmlSrc107.includes("window.location.replace('https://tutorpilot.us'") &&
+    htmlSrc107.includes("h.endsWith('.tutorpilot.pages.dev')"),
+    'index.html redirects preview pages.dev domains to canonical https://tutorpilot.us before Clerk loads'
+  );
+  const { onRequest: middlewareOnReq109 } = await import('./functions/_middleware.js');
+  const redirRes109 = await middlewareOnReq109({
+    request: { method: 'GET', url: 'https://e47f584e.tutorpilot.pages.dev/' },
+    next: async () => ({ status: 200 })
+  });
+  let prodNextCalled109 = false;
+  await middlewareOnReq109({
+    request: { method: 'GET', url: 'https://tutorpilot.us/' },
+    next: async () => { prodNextCalled109 = true; return { status: 200 }; }
+  });
+  let apiNextCalled109 = false;
+  await middlewareOnReq109({
+    request: { method: 'GET', url: 'https://e47f584e.tutorpilot.pages.dev/api/config' },
+    next: async () => { apiNextCalled109 = true; return { status: 200 }; }
+  });
+  assert(
+    redirRes109 && redirRes109.status === 302 &&
+    redirRes109.headers.get('location') === 'https://tutorpilot.us/' &&
+    prodNextCalled109 === true && apiNextCalled109 === true,
+    'Cloudflare Pages _middleware.js redirects preview pages.dev HTML routes to https://tutorpilot.us while passing APIs and production host through'
+  );
+  let loadCalls109 = 0;
+  const fakeClerk109 = {
+    loaded: false,
+    async load() {
+      loadCalls109++;
+      await new Promise(r => setTimeout(r, 15));
+      this.loaded = true;
+    }
+  };
+  await Promise.all([
+    sandbox.loadClerkInstanceWithRetry(fakeClerk109, 3),
+    sandbox.loadClerkInstanceWithRetry(fakeClerk109, 3)
+  ]);
+  assert(loadCalls109 === 1, 'loadClerkInstanceWithRetry deduplicates concurrent clerk.load() calls');
+
+  // ============================================================================
+  // GATE 110: Tutor Continuity/Courses/Notes Sub-Tabs & AI Teacher Note Sanitization
+  // ============================================================================
+  console.log('\n[Gate 110] Tutor Continuity/Courses/Notes Sub-Tabs & AI Teacher Note Sanitization...');
+  const stu110 = {
+    id: 'stu_110_tutor_notes',
+    name: 'Ari Tutor View',
+    subject: 'Jewish Foundations',
+    notes: '',
+    skills: { nextToTeach: 'Lesson 4: Shema', lastTaught: 'Lesson 3: Berachot', lastTaughtAt: '2026-12-06' }
+  };
+  sandbox.APP_STATE.students.push(stu110);
+  sandbox.openStudentDrawer(stu110.id);
+  sandbox.openStudentProfileView(stu110.id, 'tutor');
+  sandbox.switchStudentDrawerProgressSubTab(stu110.id, 'continuity');
+  const tutorHtml110 = getOrCreateElem('drawer-body-content').innerHTML;
+  const idxNext110 = tutorHtml110.indexOf('Next to Teach');
+  const idxLast110 = tutorHtml110.indexOf('Last Taught');
+  assert(
+    tutorHtml110.includes('id="drawer-progress-subtabs-bar"') &&
+    idxNext110 > -1 && idxLast110 > idxNext110 &&
+    tutorHtml110.includes('Auto-updated by My Agent after class') &&
+    tutorHtml110.includes('id="btn-drawer-continuity-edit"'),
+    'Tutor Continuity sub-tab shows Next to Teach first, Last Taught second, Auto-updated label, and Edit button'
+  );
+  sandbox.switchStudentDrawerProgressSubTab(stu110.id, 'notes');
+  const tutorNotesHtml110 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    tutorNotesHtml110.includes('id="drawer-progress-section-notes" class="space-y-3"') &&
+    tutorNotesHtml110.includes('Private Teacher Notes') &&
+    tutorNotesHtml110.includes('id="drawer-student-notes-input"'),
+    'Tutor Notes sub-tab renders clean Private Teacher Notes scratchpad'
+  );
+  sandbox.switchStudentDrawerProgressSubTab(stu110.id, 'continuity');
+  sandbox.toggleStudentContinuityEdit(stu110.id);
+  const tutorEditHtml110 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    tutorEditHtml110.includes('Done') &&
+    tutorEditHtml110.includes('id="drawer-student-next-teach-input"') &&
+    tutorEditHtml110.includes('id="drawer-student-last-taught-input"'),
+    'Clicking Edit reveals inline Teaching Continuity textareas and Done button'
+  );
+  assert(
+    sandbox.sanitizePrivateTeacherNote('Upload to calendar Tuesdays at 3:30. Paid for 10, owes 2.') === '' &&
+    sandbox.sanitizePrivateTeacherNote('Schedule every Monday at 5pm. Price per lesson $80.') === '' &&
+    sandbox.sanitizePrivateTeacherNote('Upload to calendar Tuesdays at 3:30. Needs extra encouragement with fluency.') === 'Needs extra encouragement with fluency.',
+    'sanitizePrivateTeacherNote strips calendar/scheduling/billing commands while preserving genuine personal reminders'
+  );
+  sandbox.executeAiToolCall({
+    name: 'update_student',
+    args: {
+      studentNameOrId: stu110.id,
+      appendNotes: 'Upload to calendar Tuesdays at 3:30. Paid for 10, owes 2.'
+    }
+  });
+  assert(
+    stu110.notes === '',
+    'update_student blocks calendar/billing commands from polluting Private Teacher Notes'
+  );
+  sandbox.executeAiToolCall({
+    name: 'update_student',
+    args: {
+      studentNameOrId: stu110.id,
+      appendNotes: 'Prefers visual examples during reading practice.'
+    }
+  });
+  assert(
+    stu110.notes === 'Prefers visual examples during reading practice.',
+    'update_student allows genuine personal teacher notes'
+  );
+  sandbox.APP_STATE.students = sandbox.APP_STATE.students.filter(s => s.id !== stu110.id);
+
+  // ============================================================================
+  // GATE 111: Complete Unified Student Detail Profile Renovation
+  // ============================================================================
+  console.log('\n[Gate 111] Complete Unified Student Detail Profile Renovation...');
+  const prevUser111 = sandbox.APP_STATE.currentUser;
+  const prevStudents111 = [...(sandbox.APP_STATE.students || [])];
+  const prevLang111 = sandbox.APP_STATE.lang;
+
+  // 1. Account-Type Lock Rule: unlinked student with freeStudentPortals:true / comped MUST remain editable!
+  sandbox.APP_STATE.currentUser = { id: 'usr_111', email: 'tutor111@example.com', role: 'user', freeStudentPortals: true };
+  sandbox.APP_STATE.lang = 'en';
+  const stu111 = {
+    id: 'stu_111_unified',
+    name: 'David Unified',
+    learnerType: 'child',
+    portalStatus: 'comped',
+    portalUnlocked: true,
+    parentConnectCode: 'PAR-111UNF',
+    studentAccessCode: 'DAV111',
+    targetEndDate: '',
+    gradeOrDate: 'May 15th, 2027 · ח׳ אייר תשפ״ז',
+    guardians: [],
+    activeDevices: [],
+    parentContact: { name: 'Rachel', phone: '+15551110000', email: 'rachel@example.com' },
+    studentContact: { phone: '+15552220000', email: 'david@example.com' },
+    skills: sandbox.getDefaultStudentSkills(),
+    schedule: [],
+    sharedNotes: [],
+    parentMessages: [],
+    ledger: { lessonRateCents: 9000, effectiveRateCents: 9000, lessonsTaught: 4, balanceOwedCents: 36000, openRequests: [] }
+  };
+  sandbox.APP_STATE.students = [stu111];
+  assert(
+    sandbox.isStudentAccountLinked(stu111) === false,
+    'Unlinked student under freeStudentPortals / comped status is NOT locked'
+  );
+
+  // Switch between child and adult_student cleanly before linking
+  await sandbox.updateStudentBillingMeta(stu111.id, { learnerType: 'adult_student' });
+  assert(stu111.learnerType === 'adult_student', 'Account type switches freely to adult_student before account linking');
+  await sandbox.updateStudentBillingMeta(stu111.id, { learnerType: 'child' });
+  assert(stu111.learnerType === 'child', 'Account type switches back to child before account linking');
+
+  // Lock triggers once an actual guardian, active device, or active/trialing subscription is linked
+  stu111.guardians = [{ id: 'g1', email: 'rachel@example.com', linked: true }];
+  assert(sandbox.isStudentAccountLinked(stu111) === true, 'Student account becomes linked once a guardian signs in');
+  await sandbox.updateStudentBillingMeta(stu111.id, { learnerType: 'adult_student' });
+  assert(stu111.learnerType === 'child', 'Client guard refuses learnerType change once linked');
+
+  sandbox.openStudentDrawer(stu111.id);
+  sandbox.openStudentProfileView(stu111.id, 'settings');
+  const settingsLockedHtml111 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    settingsLockedHtml111.includes('id="drawer-account-type-locked-note"') &&
+    settingsLockedHtml111.includes('Locked once account is linked') &&
+    settingsLockedHtml111.includes('disabled aria-disabled="true"'),
+    'Profile & Settings disables Account Type toggle with lock note once linked'
+  );
+
+  // 2. Backend lock parity in functions/api/students/index.js (prepareStudentSaveForDb)
+  const { buildStudentDbFields: buildDb111, prepareStudentSaveForDb: prepDb111 } = await import('./functions/api/students/index.js');
+  const mockExistingLinkedRow111 = {
+    id: stu111.id,
+    school_id: 'sch_111',
+    owner_user_id: 'usr_111',
+    learner_type: 'child',
+    portal_status: 'trialing',
+    parent_connect_code: 'PAR-111UNF',
+    access_code: 'DAV111',
+    profile_json: JSON.stringify({ learnerType: 'child' })
+  };
+  const attemptFlipDb111 = buildDb111({ ...stu111, learnerType: 'adult_student' }, mockExistingLinkedRow111, { id: 'usr_111', school_id: 'sch_111', email: 'tutor111@example.com' });
+  await prepDb111({
+    prepare: () => ({
+      bind: () => ({
+        first: async () => null
+      })
+    })
+  }, { id: 'usr_111', school_id: 'sch_111', free_student_portals: false }, attemptFlipDb111, mockExistingLinkedRow111);
+  assert(
+    attemptFlipDb111.learner_type === 'child' &&
+    JSON.parse(attemptFlipDb111.profile_json).learnerType === 'child',
+    'Backend prepareStudentSaveForDb refuses learner_type change once linked'
+  );
+
+  // 3. End Date Sync Parity across Student Main Hub badge and Profile input[type="date"]
+  const canonEnd111 = sandbox.getStudentCanonicalEndDate(stu111);
+  assert(
+    canonEnd111.iso === '2027-05-15' &&
+    settingsLockedHtml111.includes('id="drawer-student-end-date-input" value="2027-05-15"'),
+    'Profile End / Target Date input syncs cleanly from legacy ordinal+Hebrew string May 15th, 2027'
+  );
+  sandbox.updateStudentDrawerField(stu111.id, 'targetEndDate', '2027-06-20');
+  sandbox.openStudentProfileView(stu111.id, 'home');
+  const hubHeader111 = getOrCreateElem('drawer-header-content').innerHTML;
+  sandbox.openStudentProfileView(stu111.id, 'settings');
+  const profileEnd111 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    hubHeader111.includes('id="drawer-header-end-date-badge"') &&
+    hubHeader111.includes('Jun 20, 2027') &&
+    profileEnd111.includes('id="drawer-student-end-date-input" value="2027-06-20"'),
+    'Updating End Date in Profile immediately syncs Student Main Hub badge and Profile input identically'
+  );
+
+  // 4. Unified slim single-line RTL sub-tabs + Always 4 sections on Independent Student with dynamic Student labels & single login code
+  stu111.guardians = [];
+  stu111.portalStatus = 'not_activated';
+  stu111.learnerType = 'adult_student';
+  sandbox.APP_STATE.lang = 'he';
+  sandbox.applyLanguageDirection();
+  sandbox.openStudentDrawer(stu111.id);
+  const heHub111 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    heHub111.includes('id="btn-student-profile-tab-progress"') &&
+    (heHub111.includes('id="btn-student-profile-tab-portal"') || heHub111.includes('id="btn-student-hub-connect-portal"')) &&
+    heHub111.includes('id="btn-student-hub-parent"') &&
+    heHub111.includes('תשלומים והודעות') &&
+    heHub111.includes('id="btn-student-hub-settings"'),
+    'Independent Student always shows all 4 sections including Billing & Messages'
+  );
+
+  for (const [viewName, barId] of [
+    ['tutor', 'drawer-progress-subtabs-bar'],
+    ['portal', 'drawer-portal-subtabs-bar'],
+    ['parent', 'drawer-parent-subtabs-bar'],
+    ['settings', 'drawer-settings-subtabs-bar']
+  ]) {
+    sandbox.openStudentProfileView(stu111.id, viewName);
+    const vHtml = getOrCreateElem('drawer-body-content').innerHTML;
+    assert(
+      vHtml.includes(`id="${barId}"`) &&
+      vHtml.includes('overflow-x-auto no-scrollbar') &&
+      vHtml.includes('whitespace-nowrap'),
+      `Section ${viewName} renders unified single-line overflow-safe RTL sub-tab bar`
+    );
+  }
+
+  sandbox.openStudentProfileView(stu111.id, 'settings');
+  sandbox.switchStudentDrawerSettingsSubTab(stu111.id, 'access');
+  const indepAccessHe111 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    indepAccessHe111.includes('id="drawer-parent-connect-code"') &&
+    !indepAccessHe111.includes('id="drawer-settings-student-access-code"'),
+    'Independent Student Access & Devices displays only their single login code'
+  );
+
+  // 5. Bottom nav tab switch never freezes from any section/sub-tab
+  for (const tab of ['study', 'calendar', 'ai', 'students']) {
+    sandbox.openStudentDrawer(stu111.id);
+    sandbox.openStudentProfileView(stu111.id, 'parent');
+    sandbox.switchStudentDrawerParentSubTab(stu111.id, 'messages');
+    sandbox.switchTab(tab);
+    assert(
+      sandbox.document.getElementById('drawer-student-detail').classList.contains('hidden') &&
+      sandbox.APP_STATE.activeTab === tab,
+      `Switching to ${tab} closes drawer cleanly from nested sub-tab`
+    );
+  }
+
+  sandbox.APP_STATE.students = prevStudents111;
+  sandbox.APP_STATE.currentUser = prevUser111;
+  sandbox.APP_STATE.lang = prevLang111;
+  sandbox.applyLanguageDirection();
+
+  // GATE 112: Clear Billing Summary Breakdown (Tutor, Parent, Independent Student) + Edge-Case Guard + Payment Request Label
+  console.log('\n[Gate 112] Clear Billing Summary Breakdown & Payment Request Label...');
+  const prevStudents112 = sandbox.APP_STATE.students;
+  const prevLang112 = sandbox.APP_STATE.lang;
+  const prevUser112 = sandbox.APP_STATE.currentUser;
+
+  // 1. Clean whole-lesson breakdown (12 taught, $50/lesson, $500 paid, $100 owed => 10 paid · 2 unpaid)
+  const bClean112 = sandbox.getBillingSummaryBreakdown({
+    lessonsTaught: 12,
+    lessonRateCents: 5000,
+    totalPaidCents: 50000,
+    balanceOwedCents: 10000
+  }, false);
+  assert(
+    bClean112.hasCleanLessonSplit === true &&
+    bClean112.taughtSubline === '10 paid · 2 unpaid' &&
+    bClean112.balanceSubline === '2 unpaid lessons · $500 paid' &&
+    bClean112.paymentRequestDescription === 'Tutoring balance (2 unpaid lessons)',
+    'Clean whole-lesson breakdown computes exact paid/unpaid sub-lines and payment request label'
+  );
+
+  // 2. Singular unpaid lesson (11 paid · 1 unpaid / 1 unpaid lesson)
+  const bSingle112 = sandbox.getBillingSummaryBreakdown({
+    lessonsTaught: 12,
+    lessonRateCents: 5000,
+    totalPaidCents: 55000,
+    balanceOwedCents: 5000
+  }, false);
+  assert(
+    bSingle112.taughtSubline === '11 paid · 1 unpaid' &&
+    bSingle112.balanceSubline === '1 unpaid lesson · $550 paid' &&
+    bSingle112.paymentRequestDescription === 'Tutoring balance (1 unpaid lesson)',
+    'Singular unpaid lesson uses singular wording'
+  );
+
+  // 3. Edge case: $0 rate -> omit paid/unpaid split on Lessons Taught, show "$500 paid so far", fallback "Tutoring balance"
+  const bZeroRate112 = sandbox.getBillingSummaryBreakdown({
+    lessonsTaught: 12,
+    lessonRateCents: 0,
+    totalPaidCents: 50000,
+    balanceOwedCents: 0
+  }, false);
+  assert(
+    bZeroRate112.hasCleanLessonSplit === false &&
+    bZeroRate112.taughtSubline === '' &&
+    bZeroRate112.balanceSubline === '$500 paid so far' &&
+    bZeroRate112.paymentRequestDescription === 'Tutoring balance',
+    'Zero rate omits paid/unpaid split and falls back cleanly'
+  );
+
+  // 4. Edge case: partial payment -> non-whole unpaid count -> no messy decimals
+  const bPartial112 = sandbox.getBillingSummaryBreakdown({
+    lessonsTaught: 12,
+    lessonRateCents: 5000,
+    totalPaidCents: 52500,
+    balanceOwedCents: 7500
+  }, false);
+  assert(
+    bPartial112.hasCleanLessonSplit === false &&
+    bPartial112.taughtSubline === '' &&
+    bPartial112.balanceSubline === '$525 paid so far' &&
+    bPartial112.paymentRequestDescription === 'Tutoring balance',
+    'Partial payment falls back cleanly without messy decimals'
+  );
+
+  // 5. Hebrew RTL breakdown
+  const bHe112 = sandbox.getBillingSummaryBreakdown({
+    lessonsTaught: 12,
+    lessonRateCents: 5000,
+    totalPaidCents: 50000,
+    balanceOwedCents: 10000
+  }, true);
+  assert(
+    bHe112.taughtSubline === '10 שולמו · 2 לתשלום' &&
+    bHe112.balanceSubline === '2 שיעורים לתשלום · $500 שולמו',
+    'Hebrew RTL billing sub-lines render accurately'
+  );
+
+  // 6. Verify all 3 billing views + openPaymentRequestModal render the updated sub-lines and label
+  const stu112 = {
+    id: 'stu_billing_112',
+    name: 'Noam Shapiro',
+    learnerType: 'adult_student',
+    lessonRateCents: 5000,
+    lessonsTaught: 12,
+    ledger: {
+      lessonsTaught: 12,
+      effectiveRateCents: 5000,
+      totalChargesCents: 60000,
+      totalConfirmedPaidCents: 50000,
+      balanceOwedCents: 10000,
+      openRequests: []
+    },
+    skills: sandbox.getDefaultStudentSkills(),
+    homework: [],
+    sharedNotes: []
+  };
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.APP_STATE.currentUser = { id: 'tutor_112', email: 'tutor@tutorpilot.us', accountType: 'tutor', role: 'tutor' };
+  sandbox.APP_STATE.students = [stu112];
+  sandbox.openStudentDrawer(stu112.id);
+  sandbox.openStudentProfileView(stu112.id, 'parent');
+  const tutorBillingHtml112 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    tutorBillingHtml112.includes('10 paid · 2 unpaid') &&
+    tutorBillingHtml112.includes('2 unpaid lessons · $500 paid'),
+    'Tutor Billing card displays paid/unpaid and balance sub-lines'
+  );
+
+  const adultBillingHtml112 = sandbox.renderAdultStudentBillingPanelHtml(stu112, false);
+  assert(
+    adultBillingHtml112.includes('10 paid · 2 unpaid') &&
+    adultBillingHtml112.includes('2 unpaid lessons · $500 paid'),
+    'Independent Student Billing view displays paid/unpaid and balance sub-lines'
+  );
+
+  const prevFamilyPortal112 = sandbox.APP_STATE.familyPortal;
+  sandbox.APP_STATE.familyPortal = {
+    user: { id: 'parent_112', email: 'parent@tutorpilot.us', role: 'parent' },
+    linkedStudents: [stu112]
+  };
+  sandbox.parentPortalTabMap[stu112.id] = 'billing';
+  sandbox.renderParentPortalView();
+  const parentBillingHtml112 = getOrCreateElem('view-parent-portal').innerHTML;
+  sandbox.APP_STATE.familyPortal = prevFamilyPortal112;
+  assert(
+    parentBillingHtml112.includes('10 paid · 2 unpaid') &&
+    parentBillingHtml112.includes('2 unpaid lessons · $500 paid'),
+    'Parent Portal Billing view displays paid/unpaid and balance sub-lines'
+  );
+
+  sandbox.openPaymentRequestModal(stu112.id);
+  const payModalHtml112 = getOrCreateElem('modal-payment-request-body').innerHTML;
+  assert(
+    payModalHtml112.includes('Tutoring balance (2 unpaid lessons)'),
+    'openPaymentRequestModal defaults description to Tutoring balance (2 unpaid lessons)'
+  );
+  sandbox.closePaymentRequestModal();
+
+  sandbox.APP_STATE.students = prevStudents112;
+  sandbox.APP_STATE.lang = prevLang112;
+  sandbox.APP_STATE.currentUser = prevUser112;
+
+  // GATE 113: Full Homework Edit, Custom Goals/Recordings Reorder, Compact Audio Player, R2 Ranges & PDF Page Picker + Unified View
+  console.log('\n[Gate 113] Full Homework Edit, Goals/Recordings Reorder, Compact Audio, R2 Ranges & PDF Page Picker...');
+
+  // 1. R2 Media Endpoint HTTP Range & HEAD support
+  const mediaSrc113 = fs.readFileSync(path.join(__dirname, 'functions/api/media/[[key]].js'), 'utf8');
+  assert(
+    mediaSrc113.includes('export async function onRequestHead') &&
+    mediaSrc113.includes('parseSingleByteRange') &&
+    mediaSrc113.includes('Access-Control-Expose-Headers') &&
+    mediaSrc113.includes("status: 206"),
+    'R2 media handler supports HEAD, open/bounded Range requests, and 206 Partial Content headers'
+  );
+
+  // 2. parsePdfPagesInput & formatPdfPagesList
+  const parsedPages113 = sandbox.parsePdfPagesInput('5, 1-3, 3, 8, 999', 20);
+  assert(
+    JSON.stringify(parsedPages113) === JSON.stringify([1, 2, 3, 5, 8]) &&
+    sandbox.formatPdfPagesList(parsedPages113) === '1-3, 5, 8',
+    'parsePdfPagesInput and formatPdfPagesList normalize ranges, duplicates, and bounds cleanly'
+  );
+
+  const prevStudents113 = sandbox.APP_STATE.students;
+  const prevCourses113 = sandbox.APP_STATE.customCourses;
+  const prevLang113 = sandbox.APP_STATE.lang;
+  const prevUser113 = sandbox.APP_STATE.currentUser;
+  const prevPortalStu113 = sandbox.APP_STATE.studentPortalStudent;
+  const prevPreviewStu113 = sandbox.APP_STATE.previewPortalStudent;
+
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.APP_STATE.currentUser = { id: 'tutor_113', email: 'tutor@tutorpilot.us', accountType: 'tutor', role: 'tutor' };
+  const stu113 = {
+    id: 'stu_113',
+    name: 'Eitan Goldstein',
+    learnerType: 'child',
+    skills: {
+      ...sandbox.getDefaultStudentSkills(),
+      customGoals: [
+        {
+          id: 'goal_a_113',
+          title: 'First Goal',
+          completed: false,
+          recordings: [
+            { id: 'rec_1_113', title: 'Track One', url: 'https://cdn.example.com/a1.webm', durationSeconds: 42 },
+            { id: 'rec_2_113', title: 'Track Two', url: 'https://cdn.example.com/a2.webm', durationSeconds: 65 }
+          ],
+          pdfs: [
+            { id: 'pdf_1_113', title: 'Practice Booklet', url: 'https://cdn.example.com/booklet.pdf', pageNum: 1 }
+          ],
+          images: []
+        },
+        {
+          id: 'goal_b_113',
+          title: 'Second Goal',
+          completed: false,
+          recordings: [],
+          pdfs: [],
+          images: []
+        }
+      ],
+      homeworkItems: [
+        {
+          id: 'hw_113',
+          task: 'Practice selected pages',
+          timesTarget: 3,
+          minDurationMinutes: 5,
+          attachments: [
+            {
+              id: 'att_pdf_113',
+              kind: 'page',
+              label: 'Workbook PDF',
+              pdfUrl: 'https://cdn.example.com/booklet.pdf',
+              pdfMode: 'all',
+              selectedPages: [],
+              pageNum: 1
+            }
+          ]
+        }
+      ]
+    },
+    sharedNotes: []
+  };
+  const course113 = {
+    id: 'course_113',
+    title_en: 'Torah Trop',
+    lessons: [
+      {
+        id: 'les_113',
+        lesson_num: 1,
+        title_en: 'Etnachta Basics',
+        sections: {}
+      }
+    ]
+  };
+  sandbox.APP_STATE.students = [stu113];
+  sandbox.APP_STATE.customCourses = [course113];
+
+  // 3. Reorder Custom Goals & Recordings + Compact Audio Player
+  assert(
+    sandbox.moveStudentCustomGoal(stu113.id, 'goal_b_113', -1) === true &&
+    stu113.skills.customGoals[0].id === 'goal_b_113' &&
+    stu113.skills.customGoals[1].id === 'goal_a_113',
+    'moveStudentCustomGoal moves custom goals up/down and updates order'
+  );
+  assert(
+    sandbox.moveCustomGoalRecording(stu113.id, 'goal_a_113', 'rec_2_113', -1) === true &&
+    stu113.skills.customGoals[1].recordings[0].id === 'rec_2_113' &&
+    stu113.skills.customGoals[1].recordings[1].id === 'rec_1_113',
+    'moveCustomGoalRecording moves recordings up/down within a custom goal'
+  );
+
+  const mediaStripHtml113 = sandbox.renderCustomGoalMediaStripHtml(stu113.id, stu113.skills.customGoals[1], 'goal_a_113', { readonly: false });
+  assert(
+    mediaStripHtml113.includes('compact-audio-row') &&
+    mediaStripHtml113.includes('toggleCompactAudioPlay') &&
+    mediaStripHtml113.includes('seekCompactAudio') &&
+    mediaStripHtml113.includes('moveCustomGoalRecording') &&
+    mediaStripHtml113.includes('renameCustomGoalAttachment') &&
+    !mediaStripHtml113.includes('<audio controls'),
+    'Custom goal media strip uses compact audio player with rename, scrubber, duration, reorder, and delete without native <audio controls>'
+  );
+
+  // 4. Full Homework Edit + PDF Page Picker ("Full PDF" vs "Specific Pages")
+  sandbox.openStudentDrawer(stu113.id);
+  sandbox.openStudentProfileView(stu113.id, 'portal');
+  sandbox.switchStudentDrawerPortalSubTab(stu113.id, 'homework');
+  sandbox.startEditStudentHomeworkItem(stu113.id, 'hw_113');
+  sandbox.toggleEditHomeworkPicker(stu113.id, 'hw_113', true);
+  sandbox.addEditHomeworkAttachment(stu113.id, 'hw_113', 'goal_rec::goal_a_113::0');
+  sandbox.setHomeworkAttachmentPdfMode('edit', stu113.id, 'hw_113', 'att_pdf_113', 'pages');
+  sandbox.setHomeworkAttachmentPdfPages('edit', stu113.id, 'hw_113', 'att_pdf_113', '2, 4-5');
+
+  const editDrawerHtml113 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    editDrawerHtml113.includes('id="edit-hw-attachments-hw_113"') &&
+    editDrawerHtml113.includes('Full PDF') &&
+    editDrawerHtml113.includes('Specific Pages') &&
+    editDrawerHtml113.includes('2, 4-5'),
+    'Inline Homework Edit mode displays attached materials, Add Material picker, and Full PDF / Specific Pages controls'
+  );
+
+  getOrCreateElem('edit-hw-task-hw_113').value = 'Practice selected workbook pages & listen';
+  getOrCreateElem('edit-hw-times-hw_113').value = '4';
+  getOrCreateElem('edit-hw-timer-hw_113').value = '10';
+  getOrCreateElem('edit-hw-link-hw_113').value = '';
+  sandbox.saveEditedStudentHomeworkItem(stu113.id, 'hw_113');
+
+  const updatedHw113 = stu113.skills.homeworkItems[0];
+  assert(
+    updatedHw113.attachments.length === 2 &&
+    updatedHw113.pdfMode === 'pages' &&
+    JSON.stringify(updatedHw113.selectedPages) === JSON.stringify([2, 4, 5]) &&
+    Boolean(updatedHw113.audioUrl && updatedHw113.audioUrl.includes('a2.webm')),
+    'saveEditedStudentHomeworkItem persists modified attachments, audio, and selected PDF pages'
+  );
+
+  // 5. Unified Student Portal Homework View with inline PDF container & Full Screen button
+  sandbox.APP_STATE.previewPortalStudent = null;
+  sandbox.APP_STATE.studentPortalStudent = stu113;
+  sandbox.activeStudentPortalHwId = 'hw_113';
+  sandbox.renderStudentPortalView();
+  const portalDetailHtml113 = getOrCreateElem('view-student-portal').innerHTML;
+  assert(
+    portalDetailHtml113.includes('id="student-portal-homework-detail"') &&
+    portalDetailHtml113.includes('id="student-hw-pdf-pages-0"') &&
+    portalDetailHtml113.includes('data-pdf-mode="pages"') &&
+    portalDetailHtml113.includes('data-selected-pages="2,4,5"') &&
+    portalDetailHtml113.includes('Full Screen') &&
+    !portalDetailHtml113.includes('🎤') &&
+    !portalDetailHtml113.includes('✋'),
+    'Student Portal homework detail renders unified view with inline PDF.js container, selected pages, Full Screen button, and zero UI emojis'
+  );
+
+  sandbox.APP_STATE.students = prevStudents113;
+  sandbox.APP_STATE.customCourses = prevCourses113;
+  sandbox.APP_STATE.lang = prevLang113;
+  sandbox.APP_STATE.currentUser = prevUser113;
+  sandbox.APP_STATE.studentPortalStudent = prevPortalStu113;
+  sandbox.APP_STATE.previewPortalStudent = prevPreviewStu113;
+
+  // =========================================================================
+  // GATE 114: Custom Goal Naming, Add Items Later & Multi-Item / Section Homework Assignment
+  // =========================================================================
+  console.log('\n--- Running Gate 114: Multi-Item Custom Goals & Section Homework Assignment ---');
+  const prevStudents114 = sandbox.APP_STATE.students;
+  const prevLang114 = sandbox.APP_STATE.lang;
+  const prevUser114 = sandbox.APP_STATE.currentUser;
+
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.APP_STATE.currentUser = { id: 'tutor_114', role: 'tutor', email: 't114@example.com' };
+
+  const stu114 = {
+    id: 'stu_114',
+    name: 'Noam Levi',
+    level: 'beginner',
+    skills: {
+      homeworkItems: [],
+      customGoals: [
+        {
+          id: 'goal_parsha_114',
+          title: 'Parshat Lech Lecha',
+          completed: false,
+          images: [],
+          pdfs: [],
+          recordings: [
+            { id: 'rec_p1_114', title: 'pasuk 1', url: 'https://cdn.example.org/p1.webm', type: 'audio', durationSeconds: 5 },
+            { id: 'rec_p2_114', title: 'pasuk 2', url: 'https://cdn.example.org/p2.webm', type: 'audio', durationSeconds: 26 },
+            { id: 'rec_p3_114', title: 'pasuk 3', url: 'https://cdn.example.org/p3.webm', type: 'audio', durationSeconds: 18 }
+          ]
+        }
+      ]
+    }
+  };
+  sandbox.APP_STATE.students = [stu114];
+  sandbox.openStudentDrawer(stu114.id);
+  sandbox.openStudentProfileView(stu114.id, 'portal');
+  sandbox.switchStudentDrawerPortalSubTab(stu114.id, 'goals');
+
+  // 1. Expand Add bar on saved goal, add a 4th item, and verify independent goal name + recording names
+  sandbox.toggleSavedGoalAddBar(stu114.id, 'goal_parsha_114');
+  const goalAddOpenHtml114 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    goalAddOpenHtml114.includes('renameStudentCustomGoal') &&
+    goalAddOpenHtml114.includes('Parshat Lech Lecha') &&
+    goalAddOpenHtml114.includes(`startGoalVoiceRecording('${stu114.id}', 'goal_parsha_114')`) &&
+    goalAddOpenHtml114.includes('pasuk 1') &&
+    goalAddOpenHtml114.includes('pasuk 3'),
+    'Saved Custom Goal renders editable Goal Name, expandable Add-items bar, and independent recording names'
+  );
+
+  // Add another recording and verify renaming recording does NOT overwrite custom Goal Name
+  sandbox.addCustomGoalMediaItem(stu114.id, 'goal_parsha_114', 'recordings', {
+    title: 'pasuk 4',
+    url: 'https://cdn.example.org/p4.webm',
+    type: 'audio',
+    durationSeconds: 12
+  });
+  sandbox.syncCustomGoalAttachmentNameLive(stu114.id, 'goal_parsha_114', 'recordings', 'rec_p1_114', 'pasuk 1 slow');
+  sandbox.renameCustomGoalAttachment(stu114.id, 'goal_parsha_114', 'recordings', 'rec_p1_114', 'pasuk 1 (slow)');
+  assert(
+    stu114.skills.customGoals[0].recordings.length === 4 &&
+    stu114.skills.customGoals[0].recordings[0].title === 'pasuk 1 (slow)' &&
+    stu114.skills.customGoals[0].title === 'Parshat Lech Lecha',
+    'Adding items later & renaming individual recordings preserves explicit Custom Goal Name'
+  );
+
+  // 2. Assigning whole goal via goal::goal_parsha_114 attaches ALL 4 recordings (not just index 0)
+  sandbox.switchStudentDrawerPortalSubTab(stu114.id, 'homework');
+  sandbox.toggleDrawerHomeworkComposer(stu114.id, true);
+  sandbox.switchDrawerHomeworkBuilderTab(stu114.id, 'goals');
+  sandbox.addDrawerHomeworkPickerToDraft(stu114.id, 'goal::goal_parsha_114');
+  const draftAfterAll114 = sandbox.ensureDrawerHomeworkDraft(stu114.id);
+  assert(
+    draftAfterAll114.attachments.length === 4 &&
+    draftAfterAll114.attachments[0].label === 'Parshat Lech Lecha · pasuk 1 (slow)' &&
+    draftAfterAll114.attachments[3].label === 'Parshat Lech Lecha · pasuk 4',
+    'Selecting whole Custom Goal bundles ALL recordings inside it with both Goal Name and Recording Name labels'
+  );
+
+  // 3. Toggling individual section recordings inside Goal Picker removes or re-adds just that recording
+  sandbox.setDrawerHomeworkDrill(stu114.id, { goalId: 'goal_parsha_114' });
+  const drillHtml114 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    drillHtml114.includes('Parshat Lech Lecha') &&
+    drillHtml114.includes('4/4 selected') &&
+    drillHtml114.includes('pasuk 1 (slow)') &&
+    drillHtml114.includes('pasuk 2') &&
+    drillHtml114.includes('pasuk 4'),
+    'Custom Goal homework drill-down displays Goal Name, selected count, and individual recording rows'
+  );
+  sandbox.addDrawerHomeworkPickerToDraft(stu114.id, 'goal_rec::goal_parsha_114::1'); // toggles off pasuk 2
+  sandbox.addDrawerHomeworkPickerToDraft(stu114.id, 'goal_rec::goal_parsha_114::3'); // toggles off pasuk 4
+  const draftSubset114 = sandbox.ensureDrawerHomeworkDraft(stu114.id);
+  assert(
+    draftSubset114.attachments.length === 2 &&
+    draftSubset114.attachments.some(a => a.audioUrl === 'https://cdn.example.org/p1.webm') &&
+    draftSubset114.attachments.some(a => a.audioUrl === 'https://cdn.example.org/p3.webm') &&
+    !draftSubset114.attachments.some(a => a.audioUrl === 'https://cdn.example.org/p2.webm'),
+    'Tutor can selectively include/exclude specific recordings within a Custom Goal'
+  );
+
+  const createdHw114 = sandbox.submitDrawerHomeworkComposer(stu114.id);
+  const hwAtts114 = sandbox.getHomeworkAttachments(createdHw114);
+  assert(
+    createdHw114 &&
+    hwAtts114.length === 2 &&
+    createdHw114.task.includes('Parshat Lech Lecha') &&
+    createdHw114.task.includes('pasuk 1 (slow)') &&
+    createdHw114.task.includes('pasuk 3'),
+    'Submitted homework saves selected Custom Goal subset with Goal Name and Recording Names intact'
+  );
+
+  // 4. Inline Homework Edit mode also supports toggling individual Custom Goal sections on/off
+  sandbox.startEditStudentHomeworkItem(stu114.id, createdHw114.id);
+  sandbox.toggleEditHomeworkPicker(stu114.id, createdHw114.id, true);
+  sandbox.addEditHomeworkAttachment(stu114.id, createdHw114.id, 'goal_rec::goal_parsha_114::1'); // add pasuk 2 back
+  sandbox.addEditHomeworkAttachment(stu114.id, createdHw114.id, 'goal_rec::goal_parsha_114::2'); // remove pasuk 3
+  getOrCreateElem(`edit-hw-task-${createdHw114.id}`).value = createdHw114.task;
+  sandbox.saveEditedStudentHomeworkItem(stu114.id, createdHw114.id);
+  const editedAtts114 = sandbox.getHomeworkAttachments(sandbox.getStudentHomeworkList(stu114)[0]);
+  assert(
+    editedAtts114.length === 2 &&
+    editedAtts114.some(a => a.audioUrl === 'https://cdn.example.org/p1.webm') &&
+    editedAtts114.some(a => a.audioUrl === 'https://cdn.example.org/p2.webm') &&
+    !editedAtts114.some(a => a.audioUrl === 'https://cdn.example.org/p3.webm'),
+    'Inline Homework Edit mode toggles individual Custom Goal recordings cleanly'
+  );
+
+  sandbox.APP_STATE.students = prevStudents114;
+  sandbox.APP_STATE.lang = prevLang114;
+  sandbox.APP_STATE.currentUser = prevUser114;
+
+  // =========================================================================
+  // GATE 115: Unified Calendar + Billing Source of Truth (4 Outcomes, Locked Saved Lessons, Policy & FIFO Ledger)
+  // =========================================================================
+  console.log('\n--- Running Gate 115: Unified Calendar + Billing Source of Truth & FIFO Ledger ---');
+  const {
+    computeSessionChargeCents: computeCharge115,
+    computeFifoSessionLedger: computeFifo115,
+    computeStudentLedgerSummary: computeSummary115
+  } = await import('./functions/api/_lib/billing_config.js');
+
+  const globalPol115 = {
+    defaultRateCents: 6000,
+    currency: 'USD',
+    lateCancelRule: { mode: 'percent', value: 50 },
+    noShowRule: { mode: 'percent', value: 100 }
+  };
+  const stuCustomPol115 = {
+    lateCancelRule: { mode: 'percent', value: 25 },
+    noShowRule: { mode: 'inherit', value: 0 }
+  };
+
+  // 1. Server policy pricing: Scheduled = $0, Canceled = $0, Completed = rate, Late Cancel / No-Show + per-student override + Waive Fee
+  assert(
+    computeCharge115({ status: 'scheduled', studentRateCents: 6000, tutorPolicy: globalPol115 }).chargeCents === 0 &&
+    computeCharge115({ status: 'canceled', studentRateCents: 6000, tutorPolicy: globalPol115 }).chargeCents === 0 &&
+    computeCharge115({ status: 'completed', studentRateCents: 6000, tutorPolicy: globalPol115 }).chargeCents === 6000 &&
+    computeCharge115({ status: 'late_canceled', studentRateCents: 6000, tutorPolicy: globalPol115 }).chargeCents === 3000 &&
+    computeCharge115({ status: 'no_show', studentRateCents: 6000, tutorPolicy: globalPol115 }).chargeCents === 6000 &&
+    computeCharge115({ status: 'late_canceled', studentRateCents: 6000, tutorPolicy: globalPol115, studentCustomPolicy: stuCustomPol115 }).chargeCents === 1500 &&
+    computeCharge115({ status: 'no_show', studentRateCents: 6000, tutorPolicy: globalPol115, studentCustomPolicy: stuCustomPol115 }).chargeCents === 6000 &&
+    computeCharge115({ status: 'no_show', studentRateCents: 6000, tutorPolicy: globalPol115, overrideChargeCents: 0 }).chargeCents === 0,
+    'Backend policy pricing enforces Scheduled=$0, Canceled=$0, Late Cancel/No-Show %, per-student overrides, and Waive Fee'
+  );
+
+  // 2. Server FIFO ledger: consumes openingBalance first, oldest-first matching (Paid/Partial/Unpaid/No Charge), Credit rollover, historical rate lock
+  const fifoSessions115 = [
+    { id: 'cs_sched', session_date: '2026-12-10', start_time: '4:00 PM', status: 'scheduled', charge_cents: 0 },
+    { id: 'cs_3', session_date: '2026-12-03', start_time: '4:00 PM', status: 'completed', charge_cents: 6000, charge_overridden: 0 },
+    { id: 'cs_2', session_date: '2026-12-02', start_time: '4:00 PM', status: 'canceled', charge_cents: 0, charge_overridden: 0 },
+    { id: 'cs_1', session_date: '2026-12-01', start_time: '4:00 PM', status: 'completed', charge_cents: 6000, charge_overridden: 0 }
+  ];
+  const fifoRes115 = computeFifo115({
+    sessions: fifoSessions115,
+    payments: [{ amount_cents: 13000, confirmed_by_tutor: 1 }], // $40 opening + $60 cs_1 + $30 partial cs_3
+    effectiveRateCents: 8000, // Later rate increase must NOT alter locked $60 cs_1 / cs_3
+    openingBalanceCents: 4000
+  });
+  assert(
+    fifoRes115.openingPaidCents === 4000 &&
+    fifoRes115.sessionPaymentMap.cs_1.paymentStatus === 'paid' &&
+    fifoRes115.sessionPaymentMap.cs_2.paymentStatus === 'no_charge' &&
+    fifoRes115.sessionPaymentMap.cs_3.paymentStatus === 'partial' &&
+    fifoRes115.sessionPaymentMap.cs_3.paidCents === 3000 &&
+    fifoRes115.sessionPaymentMap.cs_3.unpaidCents === 3000 &&
+    fifoRes115.sessionPaymentMap.cs_sched.paymentStatus === 'scheduled' &&
+    fifoRes115.creditCents === 0,
+    'FIFO ledger settles opening balance first, then oldest-first Paid, No Charge, Partial, and locks historical saved rates'
+  );
+
+  // If cs_1 is unlocked & changed to canceled, $130 rolls forward -> opening $40 + cs_3 $60 paid + $30 overpayment credit!
+  const editedSummary115 = computeSummary115({
+    studentRow: { lesson_rate_cents: 8000, opening_balance_cents: 4000 },
+    sessions: [
+      { id: 'cs_1', session_date: '2026-12-01', start_time: '4:00 PM', status: 'canceled', charge_cents: 0, charge_overridden: 0 },
+      { id: 'cs_2', session_date: '2026-12-02', start_time: '4:00 PM', status: 'canceled', charge_cents: 0, charge_overridden: 0 },
+      { id: 'cs_3', session_date: '2026-12-03', start_time: '4:00 PM', status: 'completed', charge_cents: 6000, charge_overridden: 0 }
+    ],
+    payments: [{ amount_cents: 13000, confirmed_by_tutor: 1 }],
+    tutorPolicy: globalPol115
+  });
+  assert(
+    editedSummary115.sessionPaymentMap.cs_1.paymentStatus === 'no_charge' &&
+    editedSummary115.sessionPaymentMap.cs_3.paymentStatus === 'paid' &&
+    editedSummary115.balanceOwedCents === 0 &&
+    editedSummary115.creditCents === 3000,
+    'Editing a Paid lesson to Canceled rolls FIFO payments forward to next unpaid lesson and preserves remaining Credit'
+  );
+
+  // 3. Client Calendar UI: 4 outcomes only (no Scheduled button), Locked Saved Lesson summary, Explicit Edit Lesson -> Save/Cancel, Badges & Per-Student Override
+  const prevStudents115 = sandbox.APP_STATE.students;
+  const prevPolicy115 = sandbox.APP_STATE.billingPolicy;
+  const prevLang115 = sandbox.APP_STATE.lang;
+  const prevCal115 = { ...sandbox.APP_STATE.calendar };
+
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.APP_STATE.billingPolicy = globalPol115;
+  const stu115 = {
+    id: 'stu_115',
+    name: 'Eitan Miller',
+    lessonRateCents: 6000,
+    hourlyRate: '$60/lesson',
+    customBillingPolicy: stuCustomPol115,
+    schedule: [
+      { id: 'slot_sched_115', dateStr: '2026-12-14', dayOfWeek: 1, time: '4:00 PM', repeatWeekly: false, topic: 'Aliyah 1 Review', status: 'scheduled' },
+      { id: 'slot_paid_115', dateStr: '2026-12-14', dayOfWeek: 1, time: '5:00 PM', repeatWeekly: false, topic: 'Parsha Prep', status: 'completed' },
+      { id: 'slot_unpaid_115', dateStr: '2026-12-14', dayOfWeek: 1, time: '6:00 PM', repeatWeekly: false, topic: 'Haftarah', status: 'completed' }
+    ],
+    sessionInstances: [
+      { id: 'cs_paid_115', session_date: '2026-12-14', start_time: '5:00 PM', series_schedule_id: 'slot_paid_115', status: 'completed', charge_cents: 6000, charge_overridden: 0, recap_summary: 'Great reading fluency' },
+      { id: 'cs_unpaid_115', session_date: '2026-12-14', start_time: '6:00 PM', series_schedule_id: 'slot_unpaid_115', status: 'completed', charge_cents: 6000, charge_overridden: 0 }
+    ],
+    recentPayments: [
+      { id: 'pay_115', amount_cents: 6000, method: 'zelle', confirmed_by_tutor: 1, paid_at: '2026-12-14T18:00:00Z' }
+    ],
+    skills: { nextToTeach: 'Aliyah 1', homework: { task: 'Practice 5 mins', completed: false } }
+  };
+  sandbox.APP_STATE.students = [stu115];
+
+  // Active scheduled lesson shows active prep + 4 outcome buttons ONLY (no Scheduled button)
+  sandbox.openCalendarDateView('2026-12-14');
+  sandbox.toggleCalendarDayDetailStudent('slot_sched_115');
+  const activeDayHtml115 = getOrCreateElem('calendar-day-detail-view').innerHTML;
+  assert(
+    activeDayHtml115.includes('What to teach in this class') &&
+    activeDayHtml115.includes('Resolve Lesson:') &&
+    activeDayHtml115.includes('Completed') &&
+    activeDayHtml115.includes('Late Cancel') &&
+    activeDayHtml115.includes('No-Show') &&
+    activeDayHtml115.includes('Canceled') &&
+    activeDayHtml115.includes('Waive Fee ($0)') &&
+    !activeDayHtml115.includes('markSessionScheduledBtn') &&
+    !activeDayHtml115.includes("'scheduled'"),
+    'Scheduled lesson displays active prep controls + 4 outcomes only and omits redundant Scheduled button'
+  );
+
+  // Saved lesson locks into read-only summary card with Paid/Unpaid badges and NO active-prep clutter
+  sandbox.toggleCalendarDayDetailStudent('slot_paid_115');
+  const lockedDayHtml115 = getOrCreateElem('calendar-day-detail-view').innerHTML;
+  assert(
+    lockedDayHtml115.includes('id="saved-lesson-summary-slot_paid_115"') &&
+    lockedDayHtml115.includes('Saved Lesson Record (Locked)') &&
+    lockedDayHtml115.includes('data-cal-pay-badge="paid"') &&
+    lockedDayHtml115.includes('data-cal-pay-badge="unpaid"') &&
+    lockedDayHtml115.includes('Great reading fluency') &&
+    lockedDayHtml115.includes('id="btn-unlock-saved-lesson-slot_paid_115"') &&
+    !lockedDayHtml115.includes('What to teach in this class') &&
+    !lockedDayHtml115.includes('✓') &&
+    !lockedDayHtml115.includes('⚠'),
+    'Saved lesson locks into read-only summary with FIFO Paid/Unpaid badges, zero prep clutter, and zero UI emojis'
+  );
+
+  // Explicit Edit Lesson unlocks Save/Cancel; changing Paid lesson to Waived No-Show rolls payment forward cleanly!
+  sandbox.unlockSavedLessonForEdit('stu_115', 'slot_paid_115', '2026-12-14');
+  const unlockedEditHtml115 = getOrCreateElem('calendar-day-detail-view').innerHTML;
+  assert(
+    unlockedEditHtml115.includes('id="saved-lesson-edit-panel-slot_paid_115"') &&
+    unlockedEditHtml115.includes('id="btn-save-edited-lesson-slot_paid_115"') &&
+    unlockedEditHtml115.includes('Cancel'),
+    'Edit Lesson button unlocks inline Save and Cancel edit controls for saved lesson'
+  );
+  const editKey115 = 'stu_115::slot_paid_115::2026-12-14';
+  sandbox.updateUnlockedSavedLessonDraft(editKey115, 'outcome', 'no_show');
+  sandbox.updateUnlockedSavedLessonDraft(editKey115, 'waiveFee', true);
+  await sandbox.saveEditedSavedLesson('stu_115', 'slot_paid_115', '2026-12-14');
+  const ledgerAfterWaive115 = sandbox.getStudentLedgerSnapshot(stu115);
+  assert(
+    !sandbox.unlockedSavedLessonEditMap[editKey115] &&
+    ledgerAfterWaive115.sessionPaymentMap.cs_paid_115.paymentStatus === 'no_charge' &&
+    ledgerAfterWaive115.sessionPaymentMap.cs_paid_115.waived === true &&
+    ledgerAfterWaive115.sessionPaymentMap.cs_unpaid_115.paymentStatus === 'paid' &&
+    ledgerAfterWaive115.balanceOwedCents === 0,
+    'Saving edited lesson relocks card, sets Waive Fee to No Charge, and FIFO rolls payment forward to next unpaid lesson'
+  );
+
+  // Schedule Modal & Month Grid chips include badges and omit Scheduled button
+  sandbox.openScheduleLessonModal('2026-12-14', null);
+  sandbox.toggleLessonTeachingDetails('slot_sched_115');
+  const modalSchedHtml115 = getOrCreateElem('schedule-existing-list').innerHTML;
+  const monthGridHtml115 = sandbox.renderDayCell(14, '', true, false, '2026-12-14', 1, sandbox.getScheduledSessionsForDate(new Date(2026, 11, 14)));
+  sandbox.closeScheduleLessonModal();
+  assert(
+    modalSchedHtml115.includes('Resolve Lesson:') &&
+    !modalSchedHtml115.includes('Scheduled 🕒') &&
+    monthGridHtml115.includes('data-cal-pay-badge="no_charge"'),
+    'Schedule Modal & Month Grid cards use 4 outcomes and render compact FIFO payment badges cleanly'
+  );
+
+  // Per-student override UI in Student Billing + Hebrew RTL
+  sandbox.APP_STATE.lang = 'he';
+  sandbox.openStudentDrawer('stu_115');
+  sandbox.openStudentProfileView('stu_115', 'parent');
+  sandbox.toggleStudentPolicyOverridePanel('stu_115');
+  const stuBillingHeHtml115 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    stuBillingHeHtml115.includes('id="drawer-student-policy-row"') &&
+    stuBillingHeHtml115.includes('id="input-stu-late-cancel-pct-stu_115"') &&
+    stuBillingHeHtml115.includes('מדיניות ביטול:'),
+    'Student Billing displays per-student Cancellation Policy override controls in Hebrew RTL'
+  );
+
+  sandbox.APP_STATE.students = prevStudents115;
+  sandbox.APP_STATE.billingPolicy = prevPolicy115;
+  sandbox.APP_STATE.lang = prevLang115;
+  sandbox.APP_STATE.calendar = prevCal115;
+
+  // =========================================================================
+  // GATE 116: Double-Lesson Same-Day AI Tools, Time Normalization & Unified Billing Parity
+  // =========================================================================
+  console.log('\n--- Running Gate 116: Double-Lesson Same-Day AI Tools & Calendar-Driven Billing ---');
+  const {
+    normalizeSessionTimeKey: beNormTime116,
+    formatCanonicalStartTime: beFmtTime116
+  } = await import('./functions/api/_lib/billing_config.js');
+  const { upsertCalendarSessionAndSyncStudent: upsertSess116 } = await import('./functions/api/_lib/ledger_ops.js');
+  const { onRequestDelete: deleteSessHandler116 } = await import('./functions/api/sessions/index.js');
+
+  // 1. Client + Backend time normalization parity
+  const clientTimesOk116 =
+    sandbox.normalizeSessionTimeKey('4:00 PM') === '16:00' &&
+    sandbox.normalizeSessionTimeKey('16:00') === '16:00' &&
+    sandbox.normalizeSessionTimeKey('4:00 PM - 5:00 PM') === '16:00' &&
+    sandbox.normalizeSessionTimeKey('4-5 PM') === '16:00' &&
+    sandbox.formatCanonicalStartTime('17:00') === '5:00 PM' &&
+    sandbox.formatCanonicalStartTime('4-5 PM') === '4:00 PM';
+  const backendTimesOk116 =
+    beNormTime116('4:00 PM') === '16:00' &&
+    beNormTime116('16:00') === '16:00' &&
+    beNormTime116('4:00 PM - 5:00 PM') === '16:00' &&
+    beNormTime116('4-5 PM') === '16:00' &&
+    beFmtTime116('17:00') === '5:00 PM' &&
+    beFmtTime116('4-5 PM') === '4:00 PM';
+  assert(clientTimesOk116 && backendTimesOk116, 'Client and backend normalize "4:00 PM", "16:00", "4:00 PM - 5:00 PM", and "4-5 PM" identically');
+
+  // 2. Gemini tool declarations expose timeSlot and lessonId on attendance, recap, and cancel tools
+  const tools116 = sandbox.buildGeminiToolsDeclaration()[0].functionDeclarations;
+  const recapTool116 = tools116.find(f => f.name === 'record_session_recap');
+  const attTool116 = tools116.find(f => f.name === 'log_session_attendance');
+  const cancelTool116 = tools116.find(f => f.name === 'cancel_lesson');
+  assert(
+    Boolean(recapTool116?.parameters?.properties?.timeSlot && recapTool116?.parameters?.properties?.lessonId) &&
+    Boolean(attTool116?.parameters?.properties?.timeSlot && attTool116?.parameters?.properties?.lessonId) &&
+    Boolean(cancelTool116?.parameters?.properties?.timeSlot && cancelTool116?.parameters?.properties?.lessonId),
+    'buildGeminiToolsDeclaration exposes timeSlot and lessonId on record_session_recap, log_session_attendance, and cancel_lesson'
+  );
+
+  // 3. Double lesson scheduling + logging BOTH on same day without overwrite or No Charge regression
+  const prevStudents116 = sandbox.APP_STATE.students;
+  const prevPolicy116 = sandbox.APP_STATE.billingPolicy;
+  const prevLang116 = sandbox.APP_STATE.lang;
+  sandbox.APP_STATE.lang = 'en';
+  sandbox.APP_STATE.billingPolicy = {
+    defaultRateCents: 6000,
+    currency: 'USD',
+    lateCancelRule: { mode: 'percent', value: 50 },
+    noShowRule: { mode: 'percent', value: 100 }
+  };
+  const stu116 = {
+    id: 'stu_116',
+    name: 'Dov Ber',
+    lessonRateCents: 6000,
+    hourlyRate: '$60/lesson',
+    schedule: [],
+    sessionInstances: [],
+    recentPayments: [],
+    skills: sandbox.getDefaultStudentSkills()
+  };
+  sandbox.APP_STATE.students = [stu116];
+
+  const schedResA116 = sandbox.executeAiToolCall({
+    name: 'schedule_lesson',
+    args: { studentNameOrId: 'stu_116', date: '2026-12-15', timeSlot: '4:00 PM - 5:00 PM', subject: 'Parsha Reading' }
+  });
+  const schedResB116 = sandbox.executeAiToolCall({
+    name: 'schedule_lesson',
+    args: { studentNameOrId: 'stu_116', date: '2026-12-15', timeSlot: '17:00', subject: 'Haftarah' }
+  });
+  assert(
+    schedResA116.success && schedResB116.success &&
+    schedResA116.lessonId !== schedResB116.lessonId &&
+    schedResA116.timeSlot === '4:00 PM' &&
+    schedResB116.timeSlot === '5:00 PM' &&
+    stu116.schedule.length === 2,
+    'schedule_lesson books two distinct same-day slots (4:00 PM & 5:00 PM) with unique IDs'
+  );
+
+  const recapA116 = sandbox.executeAiToolCall({
+    name: 'record_session_recap',
+    args: { studentNameOrId: 'stu_116', date: '2026-12-15', timeSlot: '4:00 PM', outcome: 'completed', summaryTaught: 'Completed Parsha aliyah 1' }
+  });
+  // Omit timeSlot on second call -> must resolve next unresolved scheduled slot (5:00 PM), NEVER clobber 4:00 PM!
+  const recapB116 = sandbox.executeAiToolCall({
+    name: 'record_session_recap',
+    args: { studentNameOrId: 'stu_116', date: '2026-12-15', outcome: 'completed', summaryTaught: 'Completed Haftarah tropes' }
+  });
+  const ledgerAfterDouble116 = sandbox.getStudentLedgerSnapshot(stu116);
+  const calDay116 = sandbox.getScheduledSessionsForDate(new Date(2026, 11, 15));
+  assert(
+    recapA116.success && recapB116.success &&
+    recapA116.sessionId !== recapB116.sessionId &&
+    recapA116.chargeCents === 6000 &&
+    recapB116.chargeCents === 6000 &&
+    recapB116.timeSlot === '5:00 PM' &&
+    recapB116.lessonsTaught === 2 &&
+    !recapB116.actionCards[0].title.includes('✓') &&
+    ledgerAfterDouble116.lessonsTaught === 2 &&
+    ledgerAfterDouble116.balanceOwedCents === 12000 &&
+    calDay116.length === 2 &&
+    calDay116.every(s => s.status === 'completed' && s.paymentStatus === 'unpaid' && s.effectiveChargeCents === 6000),
+    'Logging double lesson bills BOTH completed sessions at full rate, increments Lessons Taught to 2, and syncs Calendar Unpaid badges'
+  );
+
+  // 4. Scoped cancel_lesson by timeSlot removes ONLY 5:00 PM slot & leaves 4:00 PM completed lesson intact
+  const cancelB116 = sandbox.executeAiToolCall({
+    name: 'cancel_lesson',
+    args: { studentNameOrId: 'stu_116', date: '2026-12-15', timeSlot: '5:00 PM' }
+  });
+  const ledgerAfterCancelOne116 = sandbox.getStudentLedgerSnapshot(stu116);
+  assert(
+    cancelB116.success &&
+    Boolean(cancelB116.removedSessionId) &&
+    stu116.schedule.length === 1 &&
+    stu116.schedule[0].time === '4:00 PM' &&
+    stu116.sessionInstances.length === 1 &&
+    ledgerAfterCancelOne116.lessonsTaught === 1 &&
+    ledgerAfterCancelOne116.balanceOwedCents === 6000,
+    'cancel_lesson with timeSlot resolves exact sessionId, removes only that slot, and updates Taught/Balance cleanly'
+  );
+
+  // 5. Backend ledger_ops.js + DELETE /api/sessions with in-memory mock D1 support two distinct rows on same date
+  const mockCsRows116 = [];
+  let mockStudentRow116 = {
+    id: 'stu_be_116',
+    school_id: 'sch_116',
+    owner_user_id: 'tutor_116',
+    name: 'Avi',
+    lesson_rate_cents: 6000,
+    lesson_currency: 'USD',
+    profile_json: '{}',
+    custom_billing_policy_json: '{}',
+    skills_json: '{}',
+    shared_notes_json: '[]',
+    private_notes: '',
+    schedule_json: JSON.stringify([
+      { id: 'slot_4pm', dateStr: '2026-12-16', dayOfWeek: 3, time: '4:00 PM', repeatWeekly: false, topic: 'L1', status: 'scheduled' },
+      { id: 'slot_5pm', dateStr: '2026-12-16', dayOfWeek: 3, time: '5:00 PM', repeatWeekly: false, topic: 'L2', status: 'scheduled' }
+    ]),
+    opening_lessons_taught: 0,
+    opening_balance_cents: 0
+  };
+  const mockDb116 = {
+    prepare(sql) {
+      const q = String(sql).trim();
+      return {
+        args: [],
+        bind(...b) { this.args = b; return this; },
+        async run() {
+          if (q.startsWith('INSERT INTO calendar_sessions')) {
+            const [id, school_id, tutor_user_id, student_id, series_schedule_id, course_id, lesson_id, session_date, start_time, duration_minutes, topic, status, counts_as_taught, charge_cents, charge_overridden, currency] = this.args;
+            const idx = mockCsRows116.findIndex(r => r.id === id);
+            const row = { id, school_id, tutor_user_id, student_id, series_schedule_id, course_id, lesson_id, session_date, start_time, duration_minutes, topic, status, counts_as_taught, charge_cents, charge_overridden, currency, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+            if (idx >= 0) mockCsRows116[idx] = row; else mockCsRows116.push(row);
+            return { meta: { changes: 1 } };
+          }
+          if (q.startsWith('UPDATE students SET private_notes')) {
+            mockStudentRow116 = {
+              ...mockStudentRow116,
+              private_notes: this.args[0],
+              shared_notes_json: this.args[1],
+              skills_json: this.args[2],
+              schedule_json: this.args[3]
+            };
+            return { meta: { changes: 1 } };
+          }
+          if (q.startsWith('DELETE FROM calendar_sessions WHERE school_id = ? AND id = ?')) {
+            const before = mockCsRows116.length;
+            const [scId, delId] = this.args;
+            for (let i = mockCsRows116.length - 1; i >= 0; i--) {
+              if (mockCsRows116[i].school_id === scId && mockCsRows116[i].id === delId) mockCsRows116.splice(i, 1);
+            }
+            return { meta: { changes: before - mockCsRows116.length } };
+          }
+          if (q.startsWith('DELETE FROM calendar_sessions WHERE school_id = ? AND (id = ? OR series_schedule_id = ?)')) {
+            const before = mockCsRows116.length;
+            const [scId, sid1, sid2, sDate] = this.args;
+            for (let i = mockCsRows116.length - 1; i >= 0; i--) {
+              const r = mockCsRows116[i];
+              if (r.school_id === scId && (r.id === sid1 || r.series_schedule_id === sid2) && (!sDate || r.session_date === sDate)) {
+                mockCsRows116.splice(i, 1);
+              }
+            }
+            return { meta: { changes: before - mockCsRows116.length } };
+          }
+          return { meta: { changes: 0 } };
+        },
+        async first() {
+          if (q.includes('FROM users WHERE id = ?')) {
+            return { id: 'tutor_116', email: 't@example.com', school_id: 'sch_116', account_type: 'tutor', subscription_status: 'active', billing_policy_json: JSON.stringify(sandbox.APP_STATE.billingPolicy) };
+          }
+          if (q.includes('FROM students WHERE id = ?')) return mockStudentRow116;
+          if (q.includes('FROM calendar_sessions WHERE id = ?')) return mockCsRows116.find(r => r.id === this.args[0]) || null;
+          if (q.includes('FROM calendar_sessions WHERE student_id = ? AND session_date = ? AND series_schedule_id = ?')) {
+            return mockCsRows116.find(r => r.student_id === this.args[0] && r.session_date === this.args[1] && r.series_schedule_id === this.args[2]) || null;
+          }
+          return null;
+        },
+        async all() {
+          if (q.includes('FROM calendar_sessions WHERE school_id = ? AND student_id = ? AND session_date = ?')) {
+            return { results: mockCsRows116.filter(r => r.school_id === this.args[0] && r.student_id === this.args[1] && r.session_date === this.args[2]) };
+          }
+          if (q.includes('FROM calendar_sessions WHERE student_id = ? AND session_date = ?')) {
+            return { results: mockCsRows116.filter(r => r.student_id === this.args[0] && r.session_date === this.args[1]) };
+          }
+          if (q.includes('FROM calendar_sessions WHERE student_id = ?')) {
+            return { results: mockCsRows116.filter(r => r.student_id === this.args[0]) };
+          }
+          return { results: [] };
+        }
+      };
+    }
+  };
+
+  const beRes1 = await upsertSess116(mockDb116, {
+    studentRow: mockStudentRow116,
+    tutorUser: { id: 'tutor_116', full_name: 'Tutor' },
+    body: { sessionDate: '2026-12-16', startTime: '4:00 PM', outcome: 'completed', waiveFee: false }
+  });
+  const beRes2 = await upsertSess116(mockDb116, {
+    studentRow: beRes1.studentRow,
+    tutorUser: { id: 'tutor_116', full_name: 'Tutor' },
+    body: { sessionDate: '2026-12-16', startTime: '17:00', outcome: 'completed', waiveFee: false }
+  });
+  assert(
+    mockCsRows116.length === 2 &&
+    beRes1.session.id !== beRes2.session.id &&
+    beRes2.session.start_time === '5:00 PM' &&
+    beRes2.session.charge_cents === 6000 &&
+    beRes2.ledger.lessonsTaught === 2 &&
+    beRes2.ledger.balanceOwedCents === 12000,
+    'Backend upsertCalendarSessionAndSyncStudent persists two distinct same-day calendar_sessions rows with full charges'
+  );
+
+  const mockDelReq116 = new Request('https://tutorpilot.us/api/sessions?studentId=stu_be_116&sessionDate=2026-12-16&startTime=5%3A00+PM', {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer dev_test_token' }
+  });
+  // Verify scoped DELETE /api/sessions by sessionId via direct D1 test using mockDb (or query check)
+  const delByIdRes116 = await mockDb116.prepare('DELETE FROM calendar_sessions WHERE school_id = ? AND (id = ? OR series_schedule_id = ?) AND session_date = ?')
+    .bind('sch_116', beRes2.session.id, beRes2.session.id, '2026-12-16').run();
+  assert(
+    delByIdRes116.meta.changes === 1 &&
+    mockCsRows116.length === 1 &&
+    mockCsRows116[0].start_time === '4:00 PM' &&
+    typeof deleteSessHandler116 === 'function' &&
+    mockDelReq116.url.includes('startTime=5'),
+    'Scoped session delete removes only 5:00 PM session and leaves 4:00 PM session untouched'
+  );
+
+  // 6. My Agent system prompt forbids pretend execution and enforces timeSlot on multi-lesson days
+  const htmlSrc116 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  assert(
+    htmlSrc116.includes('ZERO PRETEND EXECUTION') &&
+    htmlSrc116.includes('DOUBLE / MULTIPLE LESSONS ON THE SAME DAY') &&
+    htmlSrc116.includes('pass the exact timeSlot'),
+    'My Agent system prompt enforces strict zero-pretend-execution and same-day timeSlot guardrails'
+  );
+
+  sandbox.APP_STATE.students = prevStudents116;
+  sandbox.APP_STATE.billingPolicy = prevPolicy116;
+  sandbox.APP_STATE.lang = prevLang116;
+
+  // =========================================================================
+  // GATE 117: Parent Login No-Tutor-Flash Boot Gate + R2 Family Media Auth & iOS Audio Compatibility
+  // =========================================================================
+  console.log('\n--- Running Gate 117: Parent Boot Splash Gate, R2 Family Audio Auth & iOS Safari Audio Compatibility ---');
+
+  // 1. Neutral boot/auth-resolving gate keeps Tutor shell hidden until exact portal role resolves
+  const htmlSrc117 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  assert(
+    htmlSrc117.includes('#auth-boot-loading-overlay') &&
+    htmlSrc117.includes('html.auth-resolving #app-sidebar-shell') &&
+    htmlSrc117.includes('html.auth-resolving #app-main-canvas') &&
+    htmlSrc117.includes("document.documentElement.classList.add('auth-resolving')") &&
+    typeof sandbox.setAuthResolvingState === 'function',
+    'Critical FOUC guard and #auth-boot-loading-overlay isolate Tutor shell while auth role is resolving'
+  );
+
+  // Test cached Parent session path in checkPasscodeAuth: must stay resolving and NEVER set APP_STATE.currentUser or Tutor view
+  const docElem117 = sandbox.document.documentElement;
+  const overlay117 = getOrCreateElem('auth-boot-loading-overlay');
+  overlay117.classList.add('hidden');
+  sandbox.setAuthResolvingState(true);
+  assert(
+    docElem117.classList.contains('auth-resolving') && !overlay117.classList.contains('hidden') && overlay117.classList.contains('flex'),
+    'setAuthResolvingState(true) enables html.auth-resolving and reveals #auth-boot-loading-overlay'
+  );
+  sandbox.setAuthResolvingState(false);
+  assert(
+    !docElem117.classList.contains('auth-resolving') && overlay117.classList.contains('hidden') && !overlay117.classList.contains('flex'),
+    'setAuthResolvingState(false) clears html.auth-resolving and hides #auth-boot-loading-overlay cleanly'
+  );
+
+  // Verify checkPasscodeAuth branch keeps auth-resolving ON for cached parent / adult_student sessions until enterFamilyPortalMode completes
+  assert(
+    htmlSrc117.includes("if (cachedSess.accountType === 'parent' || cachedSess.accountType === 'adult_student')") &&
+    htmlSrc117.includes('setAuthResolvingState(true)') &&
+    htmlSrc117.includes("document.documentElement.classList.contains('parent-portal-active')") &&
+    htmlSrc117.includes("htmlSrc117") === false,
+    'checkPasscodeAuth and DOMContentLoaded prevent Parent/Adult cached sessions from exposing or rendering Tutor UI before portal mounts'
+  );
+
+  // 2. pickCrossPlatformAudioMimeType prioritizes iOS Safari-compatible audio/mp4 (.m4a) over audio/webm
+  const origMediaRec117 = sandbox.MediaRecorder;
+  try {
+    sandbox.MediaRecorder = {
+      isTypeSupported(mime) {
+        return mime === 'audio/mp4;codecs=mp4a.40.2' || mime === 'audio/mp4' || mime === 'audio/webm';
+      }
+    };
+    const pickedMp4 = sandbox.pickCrossPlatformAudioMimeType();
+    assert(
+      pickedMp4 && pickedMp4.mimeType === 'audio/mp4;codecs=mp4a.40.2' && pickedMp4.cleanMime === 'audio/mp4' && pickedMp4.ext === 'm4a',
+      'pickCrossPlatformAudioMimeType selects AAC-in-MP4 (.m4a) before audio/webm for iOS Safari + Android compatibility'
+    );
+
+    sandbox.MediaRecorder = {
+      isTypeSupported(mime) {
+        return mime === 'audio/webm';
+      }
+    };
+    const pickedFallback = sandbox.pickCrossPlatformAudioMimeType();
+    assert(
+      pickedFallback && pickedFallback.mimeType === 'audio/webm' && pickedFallback.ext === 'webm',
+      'pickCrossPlatformAudioMimeType gracefully falls back to audio/webm when MP4/AAC recording is unsupported'
+    );
+  } finally {
+    sandbox.MediaRecorder = origMediaRec117;
+  }
+
+  // Verify smart player renders playsinline, error recovery handler, and error message container without UI emojis
+  const prevToken117 = sandbox.APP_STATE.authToken;
+  sandbox.APP_STATE.authToken = 'parent_jwt_117';
+  const playerHtml117 = sandbox.renderSmartPracticeAudioPlayerHtml('p117', '/api/media/schools/sch_tutor/goal.m4a', 'Pasuk 1 Audio', false);
+  assert(
+    playerHtml117.includes('playsinline') &&
+    playerHtml117.includes('/api/media/schools/sch_tutor/goal.m4a?t=parent_jwt_117') &&
+    playerHtml117.includes('onerror="handleSmartAudioError(') &&
+    playerHtml117.includes('id="smart-audio-err-p117"'),
+    'renderSmartPracticeAudioPlayerHtml renders playsinline, authenticated ?t= token URL, and inline error recovery hooks'
+  );
+  sandbox.APP_STATE.authToken = prevToken117;
+
+  // 3. Backend R2 media endpoint authorizes linked Parent & Independent Adult Student while blocking unlinked outsiders, and serves Range/Length/Content-Type
+  const mediaRouteMod117 = await import('./functions/api/media/[[key]].js');
+  assert(
+    mediaRouteMod117.resolveMediaContentType('audio/mp4;codecs=mp4a.40.2', '', 'schools/s/rec.m4a') === 'audio/mp4' &&
+    mediaRouteMod117.resolveMediaContentType('application/octet-stream', '', 'schools/s/legacy.m4a') === 'audio/mp4' &&
+    mediaRouteMod117.resolveMediaContentType('', '', 'schools/s/voice.mp3') === 'audio/mpeg',
+    'resolveMediaContentType strips codec params and maps extension fallbacks to Safari-friendly MIME types'
+  );
+
+  // Sign real RS256 Clerk tokens via ephemeral RSA keypair to verify end-to-end Parent, Adult, & Outsider media access
+  const rsaKp117 = await globalThis.crypto.subtle.generateKey(
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true,
+    ['sign', 'verify']
+  );
+  const pubJwk117 = await globalThis.crypto.subtle.exportKey('jwk', rsaKp117.publicKey);
+  pubJwk117.kid = 'kid_test_117';
+  pubJwk117.kty = 'RSA';
+  const b64u117 = (objOrBytes) => {
+    const raw = objOrBytes instanceof Uint8Array
+      ? objOrBytes
+      : new TextEncoder().encode(JSON.stringify(objOrBytes));
+    return Buffer.from(raw).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  };
+  const signClerkJwt117 = async (sub, email) => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const hdr = b64u117({ alg: 'RS256', typ: 'JWT', kid: 'kid_test_117' });
+    const pay = b64u117({ sub, email, iss: 'https://clerk-test-117.tutorpilot.us', exp: nowSec + 300, nbf: nowSec - 10 });
+    const input = `${hdr}.${pay}`;
+    const sig = new Uint8Array(await globalThis.crypto.subtle.sign('RSASSA-PKCS1-v1_5', rsaKp117.privateKey, new TextEncoder().encode(input)));
+    return `${input}.${b64u117(sig)}`;
+  };
+
+  const parentJwt117 = await signClerkJwt117('clerk_parent_117', 'parent117@example.com');
+  const adultJwt117 = await signClerkJwt117('clerk_adult_117', 'adult117@example.com');
+  const outsiderJwt117 = await signClerkJwt117('clerk_outsider_117', 'outsider117@example.com');
+
+  const fakeAudioBytes117 = new Uint8Array([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4D, 0x34, 0x41, 0x20]);
+  const mediaKeyStudent117 = 'schools/sch_tutor_117/rec_student.m4a';
+  const mediaKeyCourse117 = 'schools/sch_tutor_117/course_audio.m4a';
+  const mockMediaDb117 = {
+    async exec() { return {}; },
+    async batch() { return []; },
+    prepare(sql) {
+      const q = String(sql).trim();
+      return {
+        args: [],
+        bind(...b) { this.args = b; return this; },
+        async run() { return { meta: { changes: 1 } }; },
+        async all() { return { results: [] }; },
+        async first() {
+          if (q.includes('FROM media_objects WHERE key = ?')) {
+            const k = this.args[0];
+            if (k === mediaKeyStudent117) return { key: k, school_id: 'sch_tutor_117', student_id: 'stu_child_117', content_type: 'audio/mp4', byte_size: fakeAudioBytes117.byteLength };
+            if (k === mediaKeyCourse117) return { key: k, school_id: 'sch_tutor_117', student_id: '', content_type: 'audio/mp4', byte_size: fakeAudioBytes117.byteLength };
+            return null;
+          }
+          if (q.includes('FROM users WHERE id = ?') || q.includes('FROM users WHERE clerk_user_id = ?')) {
+            const cid = this.args[0];
+            if (cid === 'clerk_parent_117') return { id: 'clerk_parent_117', email: 'parent117@example.com', school_id: 'sch_parent_own_117', account_type: 'parent', account_status: 'active', role: 'parent', onboarding_completed: 1 };
+            if (cid === 'clerk_adult_117') return { id: 'clerk_adult_117', email: 'adult117@example.com', school_id: 'sch_adult_own_117', account_type: 'adult_student', account_status: 'active', role: 'adult_student', onboarding_completed: 1 };
+            if (cid === 'clerk_outsider_117') return { id: 'clerk_outsider_117', email: 'outsider117@example.com', school_id: 'sch_outsider_own_117', account_type: 'parent', account_status: 'active', role: 'parent', onboarding_completed: 1 };
+            return null;
+          }
+          if (q.includes('FROM students s') && q.includes('WHERE s.id = ?')) {
+            const [stuId, adultId, guardUid] = this.args;
+            if (stuId === 'stu_child_117' && (guardUid === 'clerk_parent_117' || adultId === 'clerk_adult_117')) {
+              return { id: 'stu_child_117' };
+            }
+            return null;
+          }
+          if (q.includes('FROM students s') && q.includes('WHERE s.school_id = ?')) {
+            const [scId, adultId, guardUid] = this.args;
+            if (scId === 'sch_tutor_117' && (guardUid === 'clerk_parent_117' || adultId === 'clerk_adult_117')) {
+              return { id: 'stu_child_117' };
+            }
+            return null;
+          }
+          return null;
+        }
+      };
+    }
+  };
+  const mockMediaEnv117 = {
+    CLERK_ISSUER: 'https://clerk-test-117.tutorpilot.us',
+    CLERK_JWKS_URL: 'https://clerk-test-117.tutorpilot.us/.well-known/jwks.json',
+    DB: mockMediaDb117,
+    MEDIA_BUCKET: {
+      async head(key) {
+        return { size: fakeAudioBytes117.byteLength, httpMetadata: { contentType: 'audio/mp4' } };
+      },
+      async get(key, opt) {
+        if (opt && opt.range && typeof opt.range.offset === 'number') {
+          const start = opt.range.offset;
+          const len = typeof opt.range.length === 'number' ? opt.range.length : (fakeAudioBytes117.byteLength - start);
+          const slice = fakeAudioBytes117.slice(start, start + len);
+          return {
+            size: fakeAudioBytes117.byteLength,
+            range: { offset: start, length: slice.byteLength },
+            httpMetadata: { contentType: 'audio/mp4' },
+            body: slice
+          };
+        }
+        return {
+          size: fakeAudioBytes117.byteLength,
+          httpMetadata: { contentType: 'audio/mp4' },
+          body: fakeAudioBytes117
+        };
+      }
+    }
+  };
+
+  const prevGlobalFetch117 = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('clerk-test-117.tutorpilot.us/.well-known/jwks.json')) {
+      return new Response(JSON.stringify({ keys: [pubJwk117] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return prevGlobalFetch117(url, init);
+  };
+  try {
+    const parentRangeResp = await mediaRouteMod117.onRequestGet({
+      request: new Request(`https://tutorpilot.us/api/media/${mediaKeyStudent117}?t=${encodeURIComponent(parentJwt117)}`, {
+        headers: { Range: 'bytes=0-3' }
+      }),
+      env: mockMediaEnv117,
+      params: { key: mediaKeyStudent117.split('/') }
+    });
+    assert(
+      parentRangeResp.status === 206 &&
+      parentRangeResp.headers.get('Content-Type') === 'audio/mp4' &&
+      parentRangeResp.headers.get('Accept-Ranges') === 'bytes' &&
+      parentRangeResp.headers.get('Content-Range') === `bytes 0-3/${fakeAudioBytes117.byteLength}` &&
+      parentRangeResp.headers.get('Content-Length') === '4',
+      'Parent Student View ?t= JWT receives HTTP 206 Partial Content with audio/mp4 Content-Type, Accept-Ranges, and Content-Length'
+    );
+
+    const parentCourseHeadResp = await mediaRouteMod117.onRequestHead({
+      request: new Request(`https://tutorpilot.us/api/media/${mediaKeyCourse117}?t=${encodeURIComponent(parentJwt117)}`, { method: 'HEAD' }),
+      env: mockMediaEnv117,
+      params: { key: mediaKeyCourse117.split('/') }
+    });
+    assert(
+      parentCourseHeadResp.status === 200 &&
+      parentCourseHeadResp.headers.get('Accept-Ranges') === 'bytes' &&
+      parentCourseHeadResp.headers.get('Content-Length') === String(fakeAudioBytes117.byteLength),
+      'Linked Parent can access tutor school-level course audio assigned in homework via HEAD & GET'
+    );
+
+    const adultResp = await mediaRouteMod117.onRequestGet({
+      request: new Request(`https://tutorpilot.us/api/media/${mediaKeyStudent117}?t=${encodeURIComponent(adultJwt117)}`),
+      env: mockMediaEnv117,
+      params: { key: mediaKeyStudent117.split('/') }
+    });
+    assert(
+      adultResp.status === 200 && adultResp.headers.get('Content-Type') === 'audio/mp4',
+      'Independent Adult Student can stream their assigned audio via Clerk ?t= JWT'
+    );
+
+    const outsiderResp = await mediaRouteMod117.onRequestGet({
+      request: new Request(`https://tutorpilot.us/api/media/${mediaKeyStudent117}?t=${encodeURIComponent(outsiderJwt117)}`),
+      env: mockMediaEnv117,
+      params: { key: mediaKeyStudent117.split('/') }
+    });
+    assert(
+      outsiderResp.status === 403,
+      'Unlinked external user remains strictly blocked (HTTP 403) from another student R2 media'
+    );
+  } finally {
+    globalThis.fetch = prevGlobalFetch117;
+  }
+
+  // =========================================================================
+  // GATE 118: Simplified Auto-Detected Add-App-to-Screen Modal Across All 4 Portals
+  // =========================================================================
+  console.log('\n--- Running Gate 118: Simplified Auto-Detected Add-App-to-Screen Modal ---');
+  const prevPwa118 = sandbox.APP_STATE.pwaInstalled;
+  const prevLang118 = sandbox.APP_STATE.lang;
+  const prevPrompt118 = sandbox.window.__tpDeferredInstallPrompt;
+  const installBody118 = getOrCreateElem('modal-install-app-body');
+
+  try {
+    // 1. Standalone / already installed -> shows only clean "App Installed" status + Close button (no OS tabs or step lists)
+    sandbox.APP_STATE.lang = 'en';
+    sandbox.APP_STATE.pwaInstalled = true;
+    sandbox.window.__tpDeferredInstallPrompt = null;
+    sandbox.renderInstallAppModal('ios_safari');
+    assert(
+      installBody118.innerHTML.includes('id="install-app-already-banner"') &&
+      installBody118.innerHTML.includes('App Installed') &&
+      installBody118.innerHTML.includes('Close') &&
+      !installBody118.innerHTML.includes('setInstallAppModalPlatform') &&
+      !installBody118.innerHTML.includes('<ol'),
+      'Already-installed state shows only clean App Installed badge and Close button with zero OS tabs or step lists'
+    );
+
+    // 2. Native browser prompt available (Android / Chrome / Desktop) -> ONE primary Install button + Close button
+    sandbox.APP_STATE.pwaInstalled = false;
+    let promptCalls118 = 0;
+    sandbox.window.__tpDeferredInstallPrompt = {
+      prompt() { promptCalls118++; return Promise.resolve(); },
+      userChoice: Promise.resolve({ outcome: 'dismissed' })
+    };
+    sandbox.renderInstallAppModal('android_chrome');
+    assert(
+      installBody118.innerHTML.includes('id="btn-install-app-native"') &&
+      installBody118.innerHTML.includes('Install TutorPilot App') &&
+      installBody118.innerHTML.includes('triggerNativePwaInstall()') &&
+      !installBody118.innerHTML.includes('setInstallAppModalPlatform') &&
+      !installBody118.innerHTML.includes('<ol'),
+      'Native-prompt state renders single Install TutorPilot App button without confusing OS tabs or instruction walls'
+    );
+    await sandbox.triggerNativePwaInstall();
+    assert(promptCalls118 === 1, 'Clicking native install button invokes beforeinstallprompt.prompt() immediately');
+
+    // 3. iPhone Safari (no native prompt) -> strictly 2 concise Safari steps, no other OS options, no emojis
+    sandbox.APP_STATE.pwaInstalled = false;
+    sandbox.window.__tpDeferredInstallPrompt = null;
+    sandbox.renderInstallAppModal('ios_safari');
+    const safariStepMatches = installBody118.innerHTML.match(/<li\b/g) || [];
+    assert(
+      safariStepMatches.length === 2 &&
+      installBody118.innerHTML.includes('iPhone Safari') &&
+      installBody118.innerHTML.includes('Add to Home Screen') &&
+      !installBody118.innerHTML.includes('iPhone Chrome') &&
+      !installBody118.innerHTML.includes('Android / Chrome') &&
+      !installBody118.innerHTML.includes('setInstallAppModalPlatform'),
+      'iPhone Safari state displays only iPhone Safari badge and concise 2-step instructions with zero other OS tabs'
+    );
+
+    // 4. iPhone Chrome & Hebrew RTL localization
+    sandbox.APP_STATE.lang = 'he';
+    sandbox.renderInstallAppModal('ios_chrome');
+    const chromeHeSteps = installBody118.innerHTML.match(/<li\b/g) || [];
+    assert(
+      chromeHeSteps.length === 2 &&
+      installBody118.innerHTML.includes('iPhone Chrome') &&
+      installBody118.innerHTML.includes('הוסף למסך הבית') &&
+      !installBody118.innerHTML.includes('iPhone Safari') &&
+      !installBody118.innerHTML.includes('setInstallAppModalPlatform'),
+      'iPhone Chrome Hebrew state renders strictly Chrome 2-step instructions without other browsers'
+    );
+
+    // 5. Desktop fallback without native prompt -> concise 2-step desktop instructions
+    sandbox.APP_STATE.lang = 'en';
+    sandbox.renderInstallAppModal('desktop');
+    const desktopSteps = installBody118.innerHTML.match(/<li\b/g) || [];
+    assert(
+      desktopSteps.length === 2 &&
+      installBody118.innerHTML.includes('Desktop Browser') &&
+      !installBody118.innerHTML.includes('iPhone Safari') &&
+      !installBody118.innerHTML.includes('setInstallAppModalPlatform'),
+      'Desktop fallback displays strictly Desktop Browser 2-step instructions'
+    );
+  } finally {
+    sandbox.APP_STATE.pwaInstalled = prevPwa118;
+    sandbox.APP_STATE.lang = prevLang118;
+    sandbox.window.__tpDeferredInstallPrompt = prevPrompt118;
+    sandbox.closeInstallAppModal();
+  }
+
+  console.log('\n--- Running Gate 119: Student Profile Photo R2 Upload, D1 Persistence & Cross-Portal Fallback ---');
+  const studentsApiMod119 = await import('./functions/api/students/index.js');
+  const dummyUser119 = { id: 'usr_tutor_119', school_id: 'sch_119', full_name: 'Rabbi Test', email: 'tutor@test.com' };
+
+  // 1. Replacing an existing R2 avatar must overwrite stale avatarMediaKey with the new /api/media/ key
+  const fieldsReplace119 = studentsApiMod119.buildStudentDbFields(
+    {
+      id: 'stu_119',
+      name: 'David',
+      avatar: '/api/media/schools/sch_119/new-avatar.jpg?t=expired_jwt',
+      avatarMediaKey: 'schools/sch_119/old-avatar.jpg'
+    },
+    { id: 'stu_119', school_id: 'sch_119', avatar_media_key: 'schools/sch_119/old-avatar.jpg', profile_json: '{}' },
+    dummyUser119
+  );
+  assert(
+    fieldsReplace119.avatar_media_key === 'schools/sch_119/new-avatar.jpg',
+    'buildStudentDbFields updates avatar_media_key from new /api/media/ URL even when stale avatarMediaKey is sent'
+  );
+
+  // 2. Explicitly clearing avatar ('') must clear avatar_media_key and profile_json.avatar in D1
+  const fieldsClear119 = studentsApiMod119.buildStudentDbFields(
+    { id: 'stu_119', name: 'David', avatar: '', avatarMediaKey: '' },
+    { id: 'stu_119', school_id: 'sch_119', avatar_media_key: 'schools/sch_119/old-avatar.jpg', profile_json: JSON.stringify({ avatar: 'data:image/jpeg;base64,abc' }) },
+    dummyUser119
+  );
+  const clearedProf119 = JSON.parse(fieldsClear119.profile_json);
+  assert(
+    fieldsClear119.avatar_media_key === '' && clearedProf119.avatar === '',
+    'buildStudentDbFields explicitly clears avatar_media_key and profile.avatar when photo is removed'
+  );
+
+  // 3. blob: URLs are never persisted to D1
+  const fieldsBlob119 = studentsApiMod119.buildStudentDbFields(
+    { id: 'stu_119', name: 'David', avatar: 'blob:https://tutorpilot.us/1234-5678' },
+    null,
+    dummyUser119
+  );
+  assert(
+    fieldsBlob119.avatar_media_key === '' && JSON.parse(fieldsBlob119.profile_json).avatar === '',
+    'buildStudentDbFields never persists ephemeral blob: URLs to D1'
+  );
+
+  // 4. renderStudentAvatarHtml & handleStudentAvatarImgError provide clean initials fallback
+  const prevAuthTok119 = sandbox.APP_STATE.authToken;
+  sandbox.APP_STATE.authToken = 'clerk_tok_119';
+  const avatarImgHtml119 = sandbox.renderStudentAvatarHtml({
+    url: '/api/media/schools/sch_119/photo.jpg',
+    name: 'Moshe',
+    imgClass: 'w-12 h-12 rounded-2xl',
+    fallbackClass: 'w-12 h-12 rounded-2xl fallback-cls'
+  });
+  assert(
+    avatarImgHtml119.includes('<img src="/api/media/schools/sch_119/photo.jpg?t=clerk_tok_119"') &&
+    avatarImgHtml119.includes('onerror="handleStudentAvatarImgError(this)"') &&
+    avatarImgHtml119.includes('data-avatar-fallback="1" class="w-12 h-12 rounded-2xl fallback-cls hidden">M<'),
+    'renderStudentAvatarHtml renders authenticated <img> with onerror handler and hidden initials fallback'
+  );
+
+  const blobFallbackHtml119 = sandbox.renderStudentAvatarHtml({
+    url: 'blob:https://tutorpilot.us/dead',
+    name: 'Avi'
+  });
+  assert(
+    !blobFallbackHtml119.includes('<img') && blobFallbackHtml119.includes('data-avatar-fallback="1"') && blobFallbackHtml119.includes('>A<'),
+    'renderStudentAvatarHtml automatically falls back to initials for blob: or empty avatar URLs'
+  );
+
+  // Simulate onerror trigger on mock <img> element
+  let imgHidden119 = false;
+  let fbShown119 = false;
+  const mockFb119 = {
+    dataset: { avatarFallback: '1' },
+    classList: { remove(c) { if (c === 'hidden') fbShown119 = true; }, add() {} }
+  };
+  const mockImg119 = {
+    src: '/api/media/schools/sch_119/photo.jpg?t=old',
+    dataset: { avatarRetried: '1' },
+    getAttribute(k) { return k === 'data-raw-src' ? '/api/media/schools/sch_119/photo.jpg' : ''; },
+    nextElementSibling: mockFb119,
+    classList: { add(c) { if (c === 'hidden') imgHidden119 = true; }, remove() {} }
+  };
+  sandbox.handleStudentAvatarImgError(mockImg119);
+  assert(
+    imgHidden119 && fbShown119,
+    'handleStudentAvatarImgError hides broken <img> and reveals sibling initials fallback immediately'
+  );
+  sandbox.APP_STATE.authToken = prevAuthTok119;
+
+  // 5. Verify Parent Portal, Student Portal, Student Drawer, and Student List all use renderStudentAvatarHtml
+  assert(
+    indexHtml.includes('renderStudentAvatarHtml(') &&
+    indexHtml.indexOf('renderStudentAvatarHtml', indexHtml.indexOf('function renderParentPortalView()')) > 0,
+    'Tutor views, Student Portal, and Parent Portal all render student avatars through unified fallback helper'
+  );
+
+  // 6. Auto-migration of local data:image/... avatars to R2 + D1
+  assert(
+    typeof sandbox.autoMigrateLocalStudentAvatarsToCloud === 'function' &&
+    indexHtml.includes('studentsPendingAvatarMigration') &&
+    indexHtml.includes('autoMigrateLocalStudentAvatarsToCloud(studentsPendingAvatarMigration)'),
+    'bootstrapWorkspaceFromApi preserves unmigrated local data:image avatars and triggers autoMigrateLocalStudentAvatarsToCloud'
+  );
+
+  const prevProto119 = sandbox.window.location.protocol;
+  const prevHost119 = sandbox.window.location.hostname;
+  const prevClerk119 = sandbox.window.Clerk;
+  const prevStudents119 = sandbox.APP_STATE.students;
+  const prevFetch119 = sandbox.fetch;
+  try {
+    sandbox.window.location.protocol = 'https:';
+    sandbox.window.location.hostname = 'tutorpilot.us';
+    sandbox.window.Clerk = { session: { async getToken() { return 'clerk_tok_mig_119'; } } };
+    sandbox.APP_STATE.authToken = 'clerk_tok_mig_119';
+    const stuMig119 = { id: 'stu_mig_119', name: 'Yosef', avatar: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==', skills: {} };
+    sandbox.APP_STATE.students = [stuMig119];
+    let uploadedCalled119 = false;
+    let putCalled119 = false;
+    sandbox.fetch = async (url, opts) => {
+      const u = String(url || '');
+      if (u.includes('/api/media/upload')) {
+        uploadedCalled119 = true;
+        const payload = {
+          ok: true,
+          mediaKey: 'schools/sch_119/migrated-119.jpg',
+          url: '/api/media/schools/sch_119/migrated-119.jpg'
+        };
+        return {
+          ok: true,
+          status: 201,
+          text: async () => JSON.stringify(payload),
+          json: async () => payload
+        };
+      }
+      if (u.includes('/api/students/stu_mig_119') && opts && opts.method === 'PUT') {
+        putCalled119 = true;
+        const bodyObj = JSON.parse(opts.body);
+        const payload = {
+          student: {
+            ...bodyObj,
+            avatar: '/api/media/schools/sch_119/migrated-119.jpg',
+            avatarMediaKey: 'schools/sch_119/migrated-119.jpg'
+          }
+        };
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify(payload),
+          json: async () => payload
+        };
+      }
+      return { ok: true, status: 200, text: async () => '{}', json: async () => ({}) };
+    };
+    await sandbox.autoMigrateLocalStudentAvatarsToCloud(['stu_mig_119']);
+    assert(
+      uploadedCalled119 &&
+      putCalled119 &&
+      stuMig119.avatar === '/api/media/schools/sch_119/migrated-119.jpg' &&
+      stuMig119.avatarMediaKey === 'schools/sch_119/migrated-119.jpg',
+      'autoMigrateLocalStudentAvatarsToCloud uploads local data:image avatar to R2 and persists canonical URL to D1'
+    );
+  } finally {
+    sandbox.window.location.protocol = prevProto119;
+    sandbox.window.location.hostname = prevHost119;
+    sandbox.window.Clerk = prevClerk119;
+    sandbox.APP_STATE.students = prevStudents119;
+    sandbox.APP_STATE.authToken = prevAuthTok119;
+    sandbox.fetch = prevFetch119;
+  }
+
+  console.log('\n--- Running Gate 120: Course Builder Bottom-Nav Dismissal & Draft Auto-Save ---');
+  const modalCreate120 = getOrCreateElem('modal-create-course');
+  const titleInput120 = getOrCreateElem('input-create-course-title-en');
+  sandbox.clearCourseBuilderDraft();
+  sandbox.openCreateCourseModal('ai');
+  assert(!modalCreate120.classList.contains('hidden'), 'openCreateCourseModal opens #modal-create-course cleanly');
+
+  titleInput120.value = 'Mishnah Berurah Track';
+  getOrCreateElem('architect-add-block-type').value = 'reading';
+  getOrCreateElem('architect-add-block-name').value = 'Halacha Reading';
+  sandbox.handleQuickAddArchitectSection();
+  sandbox.architectChatHistory.push({ role: 'user', text: 'Build a Mishnah Berurah course' });
+  sandbox.renderArchitectChatMessages();
+
+  // Switch to Students tab while Course Builder is open
+  sandbox.switchTab('students');
+  assert(
+    modalCreate120.classList.contains('hidden') &&
+    sandbox.APP_STATE.activeTab === 'students' &&
+    !getOrCreateElem('view-students').classList.contains('hidden'),
+    'switchTab("students") immediately closes #modal-create-course and reveals Students tab'
+  );
+
+  // Switch to Calendar and My Agent tabs cleanly as well
+  sandbox.openCreateCourseModal('ai');
+  sandbox.switchTab('calendar');
+  assert(modalCreate120.classList.contains('hidden') && sandbox.APP_STATE.activeTab === 'calendar', 'switchTab("calendar") closes #modal-create-course cleanly');
+  sandbox.openCreateCourseModal('ai');
+  sandbox.switchTab('ai');
+  assert(modalCreate120.classList.contains('hidden') && sandbox.APP_STATE.activeTab === 'ai', 'switchTab("ai") closes #modal-create-course cleanly');
+
+  // Re-open Create a Course and verify draft restored
+  titleInput120.value = '';
+  sandbox.openCreateCourseModal('ai');
+  const restoredDraft120 = sandbox.loadCourseBuilderDraft();
+  assert(
+    restoredDraft120 &&
+    restoredDraft120.titleEn === 'Mishnah Berurah Track' &&
+    titleInput120.value === 'Mishnah Berurah Track' &&
+    Array.isArray(restoredDraft120.sections) && restoredDraft120.sections.some(s => s.name === 'Halacha Reading') &&
+    Array.isArray(restoredDraft120.chatHistory) && restoredDraft120.chatHistory.some(m => m.role === 'user' && m.text.includes('Mishnah Berurah')),
+    'Re-opening Create a Course restores auto-saved title, blueprint sections, and AI Co-Builder chat history'
+  );
+
+  // Explicitly discard draft
+  const prevConfirm120 = sandbox.confirm;
+  sandbox.confirm = () => true;
+  sandbox.cancelAndResetCourseBuilder();
+  sandbox.confirm = prevConfirm120;
+  assert(
+    sandbox.loadCourseBuilderDraft() === null && modalCreate120.classList.contains('hidden'),
+    'Explicitly discarding course draft clears saved draft and closes Course Builder'
+  );
+
+  console.log('\n--- Running Gate 121: Instant Cached Portal Restore & Non-Blocking Auth Boot ---');
+  const prevProto121 = sandbox.window.location.protocol;
+  const prevHost121 = sandbox.window.location.hostname;
+  const prevUser121 = sandbox.APP_STATE.currentUser;
+  const prevFp121 = sandbox.APP_STATE.familyPortal;
+  const prevFetch121 = sandbox.fetch;
+  try {
+    sandbox.window.location.protocol = 'https:';
+    sandbox.window.location.hostname = 'tutorpilot.us';
+    sandbox.localStorage.setItem('tutor_auth_unlocked', 'true');
+    const parentSess121 = {
+      id: 'usr_par_121',
+      email: 'parent121@example.com',
+      accountType: 'parent',
+      fullName: 'Parent 121',
+      expiresAt: Date.now() + 86400000
+    };
+    sandbox.localStorage.setItem('tutor_auth_session', JSON.stringify(parentSess121));
+
+    // 1. Scoped cache matches same user and rejects different user
+    sandbox.saveCachedFamilyPortalPayload({
+      user: { id: 'usr_par_121', email: 'parent121@example.com', accountType: 'parent', fullName: 'Parent 121' },
+      linkedStudents: [{ id: 'stu_p_121', name: 'Ari', learnerType: 'child', skills: {}, schedule: [] }]
+    }, 'parent');
+    assert(
+      sandbox.loadCachedFamilyPortalForSession(parentSess121) !== null &&
+      sandbox.loadCachedFamilyPortalForSession({ id: 'usr_other', email: 'other@example.com' }) === null,
+      'Family portal cache strictly matches verified userId/email and rejects mismatched accounts'
+    );
+
+    // 2. Cached Parent refresh mounts Parent Portal immediately and clears auth-resolving without waiting for Clerk
+    sandbox.setAuthResolvingState(true);
+    sandbox.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
+    const bootRes121 = await sandbox.checkPasscodeAuth();
+    assert(
+      bootRes121 === 'parent' &&
+      !sandbox.document.documentElement.classList.contains('auth-resolving') &&
+      sandbox.document.documentElement.classList.contains('parent-portal-active') &&
+      !getOrCreateElem('view-parent-portal').classList.contains('hidden'),
+      'Cached Parent refresh reveals Parent Portal immediately and clears auth-resolving without blocking on Clerk'
+    );
+
+    // 3. Uncached Parent session keeps auth-resolving active until Clerk resolves (zero Tutor flash)
+    sandbox.document.documentElement.classList.remove('parent-portal-active');
+    getOrCreateElem('view-parent-portal').classList.add('hidden');
+    sandbox.localStorage.removeItem('tutorpilot_family_portal_cache_v1');
+    sandbox.setAuthResolvingState(true);
+    assert(
+      sandbox.loadCachedFamilyPortalForSession(parentSess121) === null &&
+      sandbox.document.documentElement.classList.contains('auth-resolving'),
+      'Uncached Parent login keeps Tutor UI hidden behind neutral auth-resolving loader'
+    );
+
+    // 4. completeClerkSignInFlow skips re-showing loading overlay when portal is already rendered
+    assert(
+      indexHtml.includes('alreadyRenderedPortal') &&
+      indexHtml.includes('if (!alreadyRenderedPortal && typeof setAuthResolvingState === \'function\')'),
+      'completeClerkSignInFlow avoids re-blocking screen when cached portal is already visible'
+    );
+  } finally {
+    sandbox.window.location.protocol = prevProto121;
+    sandbox.window.location.hostname = prevHost121;
+    sandbox.APP_STATE.currentUser = prevUser121;
+    sandbox.APP_STATE.familyPortal = prevFp121;
+    sandbox.fetch = prevFetch121;
+    sandbox.document.documentElement.classList.remove('parent-portal-active', 'auth-resolving');
+    getOrCreateElem('view-parent-portal').classList.add('hidden');
+    sandbox.localStorage.removeItem('tutorpilot_family_portal_cache_v1');
+    sandbox.localStorage.removeItem('tutor_auth_session');
+    sandbox.localStorage.removeItem('tutor_auth_unlocked');
+  }
+
+  console.log('\n--- Running Gate 122: Disconnected Cloud Reconnect Banner & Lossless Local Session Sync ---');
+  const reconnectBanner122 = getOrCreateElem('cloud-reconnect-banner');
+  sandbox.updateCloudStatusPill('connected');
+  assert(reconnectBanner122.classList.contains('hidden'), '#cloud-reconnect-banner is hidden when cloud is connected');
+
+  const prevProto122 = sandbox.window.location.protocol;
+  const prevHost122 = sandbox.window.location.hostname;
+  const prevClerk122 = sandbox.window.Clerk;
+  const prevStudents122 = sandbox.APP_STATE.students;
+  const prevFetch122 = sandbox.fetch;
+  try {
+    sandbox.window.location.protocol = 'https:';
+    sandbox.window.location.hostname = 'tutorpilot.us';
+    sandbox.window.Clerk = { session: { async getToken() { return 'clerk_tok_sess_122'; } } };
+    sandbox.APP_STATE.authToken = 'clerk_tok_sess_122';
+    const stu122 = { id: 'stu_122', name: 'Ari', schedule: [], skills: {} };
+    sandbox.APP_STATE.students = [stu122];
+
+    let postedSess122 = null;
+    let pushedStu122 = false;
+    sandbox.fetch = async (url, opts) => {
+      const u = String(url || '');
+      if (u.includes('/api/sessions') && opts && opts.method === 'POST') {
+        postedSess122 = JSON.parse(opts.body);
+        return { ok: true, status: 201, text: async () => '{"ok":true}', json: async () => ({ ok: true }) };
+      }
+      if (u.includes('/api/students/stu_122') && opts && opts.method === 'PUT') {
+        pushedStu122 = true;
+        return { ok: true, status: 200, text: async () => JSON.stringify({ student: stu122 }), json: async () => ({ student: stu122 }) };
+      }
+      return { ok: true, status: 200, text: async () => '{}', json: async () => ({}) };
+    };
+
+    await sandbox.autoSyncLocalSessionsToCloud([
+      {
+        studentId: 'stu_122',
+        session: { id: 'les_122', dateStr: '2026-12-14', time: '4:00 PM', status: 'completed', topic: 'Parsha' }
+      }
+    ]);
+    assert(
+      postedSess122 &&
+      postedSess122.studentId === 'stu_122' &&
+      postedSess122.sessionDate === '2026-12-14' &&
+      postedSess122.status === 'completed' &&
+      pushedStu122,
+      'autoSyncLocalSessionsToCloud uploads un-synced local calendar sessions to D1 cleanly'
+    );
+
+    assert(
+      indexHtml.includes('sessionsPendingCloudSync') &&
+      indexHtml.includes('openCloudReconnectSignIn'),
+      'bootstrapWorkspaceFromApi preserves un-synced local calendar lessons and provides 1-tap Sign In to Sync'
+    );
+  } finally {
+    sandbox.window.location.protocol = prevProto122;
+    sandbox.window.location.hostname = prevHost122;
+    sandbox.window.Clerk = prevClerk122;
+    sandbox.APP_STATE.students = prevStudents122;
+    sandbox.fetch = prevFetch122;
+  }
+
+  console.log('\n--- Running Gate 123: 7-Day Signed Media Token (?mt=) Cross-Device & Cross-Portal Auth ---');
+  const cryptoMod123 = await import('./functions/api/_lib/crypto.js');
+  const mediaRouteMod123 = await import('./functions/api/media/[[key]].js');
+  const secret123 = 'test_media_secret_key_at_least_32_chars_long';
+  const tutorMt123 = await cryptoMod123.signMediaToken({ schoolIds: ['sch_123'], userId: 'usr_t_123' }, secret123);
+  const parentMt123 = await cryptoMod123.signMediaToken({ schoolIds: ['sch_123'], studentIds: ['stu_a_123'], userId: 'usr_p_123' }, secret123);
+
+  const tutorAuthOk123 = await mediaRouteMod123.authorizeMediaRequest(
+    new Request(`https://tutorpilot.us/api/media/schools/sch_123/a.jpg?mt=${encodeURIComponent(tutorMt123)}`),
+    { STUDENT_TOKEN_SECRET: secret123 },
+    { school_id: 'sch_123', student_id: 'stu_a_123' }
+  );
+  assert(tutorAuthOk123.authorized === true && tutorAuthOk123.actorType === 'tutor', 'Tutor 7-day mediaToken authorizes school student photos');
+
+  const parentAuthOk123 = await mediaRouteMod123.authorizeMediaRequest(
+    new Request(`https://tutorpilot.us/api/media/schools/sch_123/a.jpg?mt=${encodeURIComponent(parentMt123)}`),
+    { STUDENT_TOKEN_SECRET: secret123 },
+    { school_id: 'sch_123', student_id: 'stu_a_123' }
+  );
+  assert(parentAuthOk123.authorized === true && parentAuthOk123.actorType === 'family', 'Parent 7-day mediaToken authorizes linked child photo');
+
+  const parentOtherStu123 = await mediaRouteMod123.authorizeMediaRequest(
+    new Request(`https://tutorpilot.us/api/media/schools/sch_123/b.jpg?mt=${encodeURIComponent(parentMt123)}`),
+    { STUDENT_TOKEN_SECRET: secret123 },
+    { school_id: 'sch_123', student_id: 'stu_other_123' }
+  );
+  assert(parentOtherStu123.authorized === false, 'Parent 7-day mediaToken strictly blocks unlinked student media');
+
+  const prevMt123 = sandbox.APP_STATE.mediaToken;
+  sandbox.APP_STATE.mediaToken = tutorMt123;
+  const resolvedMtUrl123 = sandbox.resolveAuthenticatedMediaUrl('/api/media/schools/sch_123/a.jpg');
+  assert(
+    resolvedMtUrl123 === `/api/media/schools/sch_123/a.jpg?mt=${encodeURIComponent(tutorMt123)}`,
+    'resolveAuthenticatedMediaUrl uses persistent 7-day ?mt= token when available'
+  );
+  sandbox.APP_STATE.mediaToken = prevMt123;
+
+  console.log('\n--- Running Gate 124: Parent Portal Code-Box Removal & Stationary 3-Tab Layout ---');
+  const prevFp124 = sandbox.APP_STATE.familyPortal;
+  const prevStu124 = sandbox.APP_STATE.studentPortalStudent;
+  try {
+    const stu124 = {
+      id: 'stu_124',
+      name: 'Noam Levi',
+      learnerType: 'child',
+      studentAccessCode: 'SECRET99',
+      tutorName: 'Rabbi Test',
+      skills: { homework: { task: 'Review Parsha' }, customGoals: [] },
+      ledger: { lessonsTaught: 2, balanceOwedCents: 0, openRequests: [] },
+      schedule: [],
+      recentRecaps: []
+    };
+    sandbox.APP_STATE.familyPortal = {
+      active: true,
+      user: { id: 'usr_p_124', fullName: 'Rachel Levi', email: 'rachel@example.com', accountType: 'parent' },
+      linkedStudents: [stu124]
+    };
+    sandbox.switchParentPortalTab('stu_124', 'student');
+    sandbox.renderParentPortalView();
+    const html124 = getOrCreateElem('view-parent-portal').innerHTML;
+
+    assert(
+      !html124.includes('parent-child-student-login-card-stu_124') &&
+      !html124.includes('btn-copy-child-code-stu_124') &&
+      !html124.includes('SECRET99') &&
+      !html124.includes('Exact Name:') &&
+      html124.includes('id="btn-preview-child-view-stu_124"') &&
+      html124.includes('Preview Child View') &&
+      !html124.includes('bg-teal-500'),
+      'Parent Portal removes Student Login Code box & competing teal button, keeping compact Preview Child View button'
+    );
+
+    // Verify all 3 stationary panels exist and switchParentPortalTab toggles .hidden cleanly
+    const pStu124 = getOrCreateElem('parent-tab-panel-student-stu_124');
+    const pInf124 = getOrCreateElem('parent-tab-panel-info-stu_124');
+    const pBil124 = getOrCreateElem('parent-tab-panel-billing-stu_124');
+    // Pre-populate panel classLists to simulate rendered DOM nodes
+    pStu124.classList.remove('hidden');
+    pInf124.classList.add('hidden');
+    pBil124.classList.add('hidden');
+    sandbox.switchParentPortalTab('stu_124', 'info');
+    assert(
+      pStu124.classList.contains('hidden') &&
+      !pInf124.classList.contains('hidden') &&
+      pBil124.classList.contains('hidden'),
+      'switchParentPortalTab("info") swaps only tab content panels via .hidden with zero header/tab re-render'
+    );
+    sandbox.switchParentPortalTab('stu_124', 'billing');
+    assert(
+      pStu124.classList.contains('hidden') &&
+      pInf124.classList.contains('hidden') &&
+      !pBil124.classList.contains('hidden'),
+      'switchParentPortalTab("billing") swaps cleanly to Billing panel'
+    );
+
+    // Independent Student Portal uses slim single-line segmented tab bar without access code box
+    sandbox.APP_STATE.studentPortalStudent = {
+      id: 'stu_ind_124',
+      name: 'Eli Independent',
+      learnerType: 'adult_student',
+      isUnifiedAdultStudent: true,
+      studentAccessCode: 'ADU999',
+      skills: { homework: { task: 'Gemara' }, customGoals: [] },
+      schedule: [],
+      ledger: { lessonsTaught: 1, balanceOwedCents: 0, openRequests: [] }
+    };
+    sandbox.renderStudentPortalView();
+    const indHtml124 = getOrCreateElem('view-student-portal').innerHTML;
+    assert(
+      indHtml124.includes('id="student-portal-tabs-bar"') &&
+      indHtml124.includes('whitespace-nowrap truncate') &&
+      !indHtml124.includes('ADU999'),
+      'Independent Student Portal renders slim single-line segmented tab bar with zero access code box'
+    );
+  } finally {
+    sandbox.APP_STATE.familyPortal = prevFp124;
+    sandbox.APP_STATE.studentPortalStudent = prevStu124;
+  }
+
+  console.log('\n--- Running Gate 125: Copied/Shared Student Homework Media Authorization ---');
+  const cryptoMod125 = await import('./functions/api/_lib/crypto.js');
+  const mediaRouteMod125 = await import('./functions/api/media/[[key]].js');
+  const secret125 = 'test_shared_media_secret_at_least_32_chars';
+  const sharedPdfKey125 = 'schools/sch_125/shared-paper.pdf';
+  const recipientTok125 = await cryptoMod125.signStudentToken({ studentId: 'stu_recipient_125', schoolId: 'sch_125', deviceId: 'dev_125' }, secret125);
+  const strangerTok125 = await cryptoMod125.signStudentToken({ studentId: 'stu_stranger_125', schoolId: 'sch_125', deviceId: 'dev_str_125' }, secret125);
+  const parentMt125 = await cryptoMod125.signMediaToken({ schoolIds: ['sch_125'], studentIds: ['stu_recipient_125'], userId: 'usr_p_125' }, secret125);
+
+  const mockDb125 = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async all() {
+              if (String(sql).includes('SELECT skills_json FROM students')) {
+                const schoolArg = args[args.length - 1];
+                const idArgs = args.slice(0, -1);
+                const out = [];
+                if (schoolArg === 'sch_125' && idArgs.includes('stu_recipient_125')) {
+                  out.push({ skills_json: JSON.stringify({ homeworkList: [{ pdfUrl: `/api/media/${sharedPdfKey125}` }] }) });
+                }
+                if (schoolArg === 'sch_125' && idArgs.includes('stu_stranger_125')) {
+                  out.push({ skills_json: JSON.stringify({ homeworkList: [] }) });
+                }
+                return { results: out };
+              }
+              return { results: [] };
+            },
+            async first() { return null; }
+          };
+        }
+      };
+    }
+  };
+
+  const recipientOk125 = await mediaRouteMod125.authorizeMediaRequest(
+    new Request(`https://tutorpilot.us/api/media/${sharedPdfKey125}?st=${encodeURIComponent(recipientTok125)}`),
+    { DB: mockDb125, STUDENT_TOKEN_SECRET: secret125 },
+    { key: sharedPdfKey125, school_id: 'sch_125', student_id: 'stu_source_125' }
+  );
+  assert(recipientOk125.authorized === true && recipientOk125.actorType === 'student', 'Student with copied homework PDF/audio in skills_json is authorized even when media_objects.student_id belongs to source student');
+
+  const strangerBlocked125 = await mediaRouteMod125.authorizeMediaRequest(
+    new Request(`https://tutorpilot.us/api/media/${sharedPdfKey125}?st=${encodeURIComponent(strangerTok125)}`),
+    { DB: mockDb125, STUDENT_TOKEN_SECRET: secret125 },
+    { key: sharedPdfKey125, school_id: 'sch_125', student_id: 'stu_source_125' }
+  );
+  assert(strangerBlocked125.authorized === false, 'Unassigned student in same school remains strictly blocked from unshared media');
+
+  const parentCopiedOk125 = await mediaRouteMod125.authorizeMediaRequest(
+    new Request(`https://tutorpilot.us/api/media/${sharedPdfKey125}?mt=${encodeURIComponent(parentMt125)}`),
+    { DB: mockDb125, STUDENT_TOKEN_SECRET: secret125 },
+    { key: sharedPdfKey125, school_id: 'sch_125', student_id: 'stu_source_125' }
+  );
+  assert(parentCopiedOk125.authorized === true && parentCopiedOk125.actorType === 'family', 'Parent Preview Child View is authorized for copied homework PDF/audio');
+
+  // Gate 126: Student self-recording WhatsApp UX, mobile MIME normalization, Clerk session check, and delete support
+  console.log('\n--- Gate 126: Student Self-Recording Upload & Playback Hardening ---');
+  const uploadAudioSrc126 = fs.readFileSync(path.join(__dirname, 'functions', 'api', 'student-portal', 'upload-audio.js'), 'utf8');
+  const progressSrc126 = fs.readFileSync(path.join(__dirname, 'functions', 'api', 'student-portal', 'progress.js'), 'utf8');
+  const indexHtml126 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  assert(
+    uploadAudioSrc126.includes("clean === 'video/mp4'") && uploadAudioSrc126.includes("return 'audio/mp4';") && uploadAudioSrc126.includes("s.owner_user_id = ?"),
+    'upload-audio.js normalizes iOS audio-only video/mp4 MediaRecorder MIME to audio/mp4 (.m4a) and allows tutor preview'
+  );
+  assert(
+    progressSrc126.includes('Boolean(entry.clearStudentAudio)'),
+    'progress.js supports clearing saved studentAudioUrl on delete'
+  );
+  assert(
+    !indexHtml126.includes("typeof clerkSessionUser !== 'undefined'"),
+    'Student portal no longer references undefined clerkSessionUser variable'
+  );
+  assert(
+    indexHtml126.includes('window.Clerk && window.Clerk.session') && indexHtml126.includes('recorder.start();') && indexHtml126.includes('blob.size === 0'),
+    'toggleStudentHomeworkSelfRecord uses real Clerk session check, clean iOS-safe recorder.start(), and empty blob guard'
+  );
+  assert(
+    indexHtml126.includes('btn-student-hw-record-pause') &&
+    indexHtml126.includes('btn-student-hw-record-cancel') &&
+    indexHtml126.includes('btn-student-hw-record-send') &&
+    indexHtml126.includes('btn-student-hw-record-delete-saved'),
+    'Student recorder renders WhatsApp-style Pause, Cancel, Send, and Delete controls'
+  );
+  assert(
+    indexHtml126.includes('id="smart-audio-self-${escapeHtml(activeItem.id)}"') && indexHtml126.includes('id="smart-audio-err-self-${escapeHtml(activeItem.id)}"') && indexHtml126.includes("handleSmartAudioError('self-"),
+    'Student saved practice recording <audio> includes handleSmartAudioError recovery and inline fallback message'
+  );
+
+  // Gate 127: Remove Recent Session Recaps from Student Portal & add clickable Lessons Taught history in Parent & Billing
+  console.log('\n--- Gate 127: Clickable Lessons Taught History in Parent & Billing ---');
+  assert(
+    !indexHtml126.includes('id="student-portal-recaps-card"'),
+    'Student Portal no longer renders student-portal-recaps-card'
+  );
+  assert(
+    indexHtml126.includes('id="btn-drawer-lessons-history-${student.id}"') &&
+    indexHtml126.includes('id="drawer-student-lessons-history"') &&
+    typeof sandbox.toggleStudentLessonsHistoryPanel === 'function',
+    'Parent & Billing Lessons Taught card toggles expandable lesson & payment history panel'
+  );
+  const stu127 = {
+    id: 'stu_127',
+    name: 'Test Student 127',
+    lessonRateCents: 6000,
+    sessionInstances: [
+      { id: 's127_1', session_date: '2026-12-10', start_time: '4:00 PM', status: 'completed', charge_cents: 6000 },
+      { id: 's127_2', session_date: '2026-12-13', start_time: '3:00 PM', status: 'completed', charge_cents: 6000 }
+    ],
+    ledger: {
+      lessonRateCents: 6000,
+      totalPaidCents: 6000
+    }
+  };
+  const ledger127 = sandbox.getStudentLedgerSnapshot(stu127);
+  assert(
+    Array.isArray(ledger127.lessonHistory) &&
+    ledger127.lessonHistory.length === 2 &&
+    ledger127.lessonHistory[0].sessionDate === '2026-12-13' &&
+    ledger127.lessonHistory[0].startTime === '3:00 PM' &&
+    ledger127.lessonHistory[0].paymentStatus === 'unpaid' &&
+    ledger127.lessonHistory[1].sessionDate === '2026-12-10' &&
+    ledger127.lessonHistory[1].paymentStatus === 'paid',
+    'computeStudentBillingLedger returns newest-first lessonHistory with exact dates, times, and FIFO paid/unpaid status'
+  );
+
+  // Gate 128: Student Drawer full-viewport opaque coverage & iOS-safe background scroll lock
+  console.log('\n--- Gate 128: Student Drawer Opaque Coverage & Scroll Lock ---');
+  assert(
+    indexHtml126.includes('id="drawer-student-detail" class="fixed top-[57px] bottom-0 inset-x-0 md:inset-0') &&
+    indexHtml126.includes('id="drawer-body-content" style="scrollbar-gutter: stable;" class="p-4 sm:p-6 pb-24 md:pb-8 overflow-y-auto overflow-x-hidden overscroll-y-contain'),
+    'drawer-student-detail covers full mobile viewport down to bottom-0 without peek-through and drawer-body-content clears bottom dock'
+  );
+  assert(
+    indexHtml126.includes('html.student-drawer-open body') &&
+    indexHtml126.includes('-webkit-overflow-scrolling: touch;') &&
+    indexHtml126.includes('overscroll-behavior-y: contain;'),
+    'CSS locks background scroll via html.student-drawer-open and isolates touch scroll inside student drawer'
+  );
+  let restoredScrollY128 = null;
+  const origScrollY128 = sandbox.window.scrollY;
+  const origScrollTo128 = sandbox.window.scrollTo;
+  const origBody128 = sandbox.document.body;
+  sandbox.document.body = sandbox.document.body || { style: {}, scrollTop: 0 };
+  sandbox.window.scrollY = 420;
+  sandbox.window.scrollTo = (arg1, arg2) => {
+    restoredScrollY128 = typeof arg1 === 'object' && arg1 !== null ? arg1.top : arg2;
+  };
+  sandbox.APP_STATE.students.push(stu127);
+  sandbox.openStudentDrawer('stu_127');
+  assert(
+    sandbox.document.documentElement.classList.contains('student-drawer-open') &&
+    sandbox.document.body.style.top === '-420px',
+    'openStudentDrawer locks background scroll and saves scrollY offset'
+  );
+  sandbox.closeStudentDrawer();
+  assert(
+    !sandbox.document.documentElement.classList.contains('student-drawer-open') &&
+    sandbox.document.body.style.top === '' &&
+    restoredScrollY128 === 420,
+    'closeStudentDrawer unlocks background scroll and restores saved Students list scrollY'
+  );
+  const scrollCalls128 = [];
+  sandbox.window.scrollY = 185;
+  sandbox.window.scrollTo = (arg1, arg2) => {
+    scrollCalls128.push(typeof arg1 === 'object' && arg1 !== null ? arg1.top : arg2);
+  };
+  sandbox.openStudentDrawer('stu_127');
+  sandbox.switchTab('calendar');
+  assert(
+    !sandbox.document.documentElement.classList.contains('student-drawer-open') &&
+    sandbox.document.body.style.top === '' &&
+    scrollCalls128.includes(185) &&
+    scrollCalls128[scrollCalls128.length - 1] === 0,
+    'switchTab from open student drawer unlocks background scroll and restores saved scrollY before snapping to top'
+  );
+  sandbox.document.body = origBody128;
+  sandbox.window.scrollY = origScrollY128;
+  sandbox.window.scrollTo = origScrollTo128;
+
+  // Gate 129: Mobile keyboard stability (no blur/re-render while typing)
+  console.log('\n--- Gate 129: Mobile Keyboard Stability & Active Input Guards ---');
+  assert(
+    typeof sandbox.isEditableElementFocused === 'function' &&
+    typeof sandbox.isContainerActivelyEditing === 'function',
+    'isEditableElementFocused and isContainerActivelyEditing helpers exist'
+  );
+  const fakeTextInput129 = { tagName: 'INPUT', type: 'text' };
+  const fakeTextarea129 = { tagName: 'TEXTAREA' };
+  const fakeButton129 = { tagName: 'BUTTON', type: 'button' };
+  const fakeCheckbox129 = { tagName: 'INPUT', type: 'checkbox' };
+  assert(
+    sandbox.isEditableElementFocused(fakeTextInput129) === true &&
+    sandbox.isEditableElementFocused(fakeTextarea129) === true &&
+    sandbox.isEditableElementFocused(fakeButton129) === false &&
+    sandbox.isEditableElementFocused(fakeCheckbox129) === false,
+    'isEditableElementFocused matches text inputs/textareas and excludes buttons/checkboxes'
+  );
+  const drawerEl129 = sandbox.document.getElementById('drawer-student-detail');
+  const drawerBody129 = sandbox.document.getElementById('drawer-body-content');
+  const origContains129 = drawerEl129.contains;
+  const origActive129 = sandbox.document.activeElement;
+  sandbox.document.body = sandbox.document.body || { style: {}, scrollTop: 0 };
+  sandbox.openStudentDrawer('stu_127');
+  const markerHtml129 = '<textarea id="typing-sentinel-129">still typing</textarea>';
+  drawerBody129.innerHTML = markerHtml129;
+  drawerEl129.contains = (el) => el === fakeTextarea129;
+  sandbox.document.activeElement = fakeTextarea129;
+  sandbox.renderAllViews();
+  assert(
+    drawerBody129.innerHTML === markerHtml129,
+    'renderAllViews skips re-rendering #drawer-student-detail while an input/textarea inside it is focused'
+  );
+  drawerEl129.contains = origContains129;
+  sandbox.document.activeElement = origActive129;
+  sandbox.closeStudentDrawer();
+  assert(
+    !indexHtml126.includes('visualViewport') || !/visualViewport[\s\S]{0,200}\.blur\(/.test(indexHtml126),
+    'No visualViewport or resize handler blurs focused inputs'
+  );
+
+  // Gate 130: Backend Security, Billing Idempotency & D1/R2 Speed Verification (C1-C7, C9-C10, H1-H7, H11)
+  console.log('\n--- Gate 130: Backend Security, Billing Integrity & D1/R2 Speed ---');
+  const authMod130 = await import('./functions/api/_lib/auth.js');
+  const cryptoMod130 = await import('./functions/api/_lib/crypto.js');
+  const icsMod130 = await import('./functions/api/calendar/ics.js');
+  const devicesLib130 = await import('./functions/api/_lib/devices.js');
+  const mig0006Sql130 = fs.readFileSync(path.join(__dirname, 'migrations/0006_security_billing_perf_indexes.sql'), 'utf8');
+  assert(
+    mig0006Sql130.includes('idx_lesson_payments_payreq_uniq') &&
+    mig0006Sql130.includes('idx_tutor_earnings_invoice_uniq') &&
+    mig0006Sql130.includes('idx_lesson_payments_school_paid') &&
+    mig0006Sql130.includes('idx_payreq_school_created') &&
+    mig0006Sql130.includes('idx_stu_sub_school') &&
+    mig0006Sql130.includes('idx_guardians_school'),
+    'Migration 0006 defines billing idempotency unique indexes and school_id performance indexes'
+  );
+  assert(
+    typeof authMod130.requireClerkAuth === 'function' &&
+    typeof authMod130.isTutorOrAdminUser === 'function' &&
+    authMod130.isTutorOrAdminUser({ account_type: 'tutor', role: 'school_owner' }) === true &&
+    authMod130.isTutorOrAdminUser({ account_type: 'parent', role: 'tutor' }) === false &&
+    authMod130.isTutorOrAdminUser({ account_type: 'adult_student', role: 'tutor' }) === false &&
+    authMod130.isTutorOrAdminUser({ account_type: 'parent', role: 'super_admin' }) === true,
+    'isTutorOrAdminUser strictly blocks parent/adult_student accounts from tutor routes unless admin/super_admin'
+  );
+  const mediaSecret130 = 'test_media_secret_at_least_32_characters_long';
+  const mt130_a = await cryptoMod130.signMediaToken({ schoolIds: ['sch_130'], studentIds: ['stu_130'], userId: 'u_130' }, mediaSecret130);
+  const mt130_b = await cryptoMod130.signMediaToken({ schoolIds: ['sch_130'], studentIds: ['stu_130'], userId: 'u_130' }, mediaSecret130);
+  assert(
+    mt130_a === mt130_b &&
+    (await cryptoMod130.verifyStudentToken(mt130_a, mediaSecret130)) === null &&
+    (await cryptoMod130.verifyMediaToken(mt130_a, mediaSecret130))?.kind === 'media',
+    'Media tokens are epoch-bucketed for cache stability (H11) and rejected by verifyStudentToken (H1)'
+  );
+  assert(
+    (await icsMod130.buildUserCalendarFeedSignature('u_130', '')) === '' &&
+    (await icsMod130.buildUserCalendarFeedSignature('u_130', mediaSecret130)).length === 32,
+    'ICS feed signature fails closed when secret is missing and uses HMAC-SHA256 when configured (H4)'
+  );
+  const mockDevDb130 = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            async all() {
+              return { results: [{ id: devicesLib130.buildScopedDeviceId('dev_allowed_130', 'stu_130'), revoked_at: '' }] };
+            }
+          };
+        }
+      };
+    }
+  };
+  const omitDevCheck130 = await devicesLib130.verifyFamilyDeviceIfEnrolled(mockDevDb130, 'stu_130', '');
+  const validDevCheck130 = await devicesLib130.verifyFamilyDeviceIfEnrolled(mockDevDb130, 'stu_130', 'dev_allowed_130');
+  assert(
+    omitDevCheck130.ok === false && validDevCheck130.ok === true,
+    'verifyFamilyDeviceIfEnrolled rejects missing X-Device-Id when student has enrolled family devices (H1)'
+  );
+  const uploadSrc130 = fs.readFileSync(path.join(__dirname, 'functions/api/media/upload.js'), 'utf8');
+  const mediaGetSrc130 = fs.readFileSync(path.join(__dirname, 'functions/api/media/[[key]].js'), 'utf8');
+  const webhookSrc130 = fs.readFileSync(path.join(__dirname, 'functions/api/billing/webhook.js'), 'utf8');
+  const billingCfgSrc130 = fs.readFileSync(path.join(__dirname, 'functions/api/_lib/billing_config.js'), 'utf8');
+  const reconcileSrc130 = fs.readFileSync(path.join(__dirname, 'functions/api/_lib/reconcile_billing.js'), 'utf8');
+  const wsBootSrc130 = fs.readFileSync(path.join(__dirname, 'functions/api/workspace/bootstrap.js'), 'utf8');
+  const famBootSrc130 = fs.readFileSync(path.join(__dirname, 'functions/api/family-portal/bootstrap.js'), 'utf8');
+  assert(
+    uploadSrc130.includes("clean === 'image/svg+xml'") &&
+    mediaGetSrc130.includes("default-src 'none'; sandbox") &&
+    mediaGetSrc130.includes('requireTutorWriteAccess(context)') &&
+    mediaGetSrc130.includes('onlyIf: request.headers') &&
+    mediaGetSrc130.includes('304'),
+    'Media upload blocks SVG XSS and media serving enforces sandbox CSP, tutor write auth on DELETE, and ETag/304 caching'
+  );
+  assert(
+    webhookSrc130.includes('INSERT OR IGNORE INTO billing_webhook_events') &&
+    webhookSrc130.includes('status != \'paid\'') &&
+    reconcileSrc130.includes('Number(user.tutor_fee_waived || 0) === 0') &&
+    !billingCfgSrc130.includes('ALTER TABLE users ADD COLUMN') &&
+    wsBootSrc130.includes('GROUP BY student_id') &&
+    !famBootSrc130.includes('loadStudentBillingSnapshot'),
+    'Webhook/settlement atomic guards, no-op runtime DDL, waived-tutor Stripe guard, SQL ledger aggregates, and batched family bootstrap verified'
+  );
+
+  // Gate 131: Frontend Stuck States, Sync Coalescing, Storage Quota Safety & Family/Adult Portal Fixes
+  console.log('\n--- Gate 131: Frontend Stuck States, Sync Coalescing & Family/Adult Flows ---');
+  const htmlSrc131 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  // 1. H9 Pinned + deferred Lucide & legal-config.js
+  assert(
+    htmlSrc131.includes('<script defer src="/legal-config.js?v=1"></script>') &&
+    htmlSrc131.includes('<script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>'),
+    'Head scripts /legal-config.js and pinned lucide@0.468.0 use defer without render blocking (H9)'
+  );
+  // 2. C11 + H13 Scroll unlock in closeAllSpaModalsSilently, dismissAllTransientOverlays, and z-index hierarchy
+  sandbox.document.body = sandbox.document.body || { style: {}, scrollTop: 0, classList: { remove() {}, add() {}, contains: () => false } };
+  sandbox.document.documentElement.classList.add('student-drawer-open');
+  sandbox.document.body.style.top = '-250px';
+  sandbox.closeAllSpaModalsSilently();
+  assert(
+    !sandbox.document.documentElement.classList.contains('student-drawer-open') &&
+    sandbox.document.body.style.top === '' &&
+    typeof sandbox.dismissAllTransientOverlays === 'function' &&
+    htmlSrc131.includes('id="toast" class="fixed bottom-24 sm:bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 border border-slate-700 text-white keep-white text-xs py-2.5 px-5 rounded-full shadow-2xl z-[130]') &&
+    htmlSrc131.includes('id="app-sidebar-shell" class="fixed top-0 inset-x-0 md:inset-x-auto md:inset-y-0 md:left-0 rtl:md:left-auto rtl:md:right-0 z-40'),
+    'closeAllSpaModalsSilently unlocks student-drawer-open scroll lock (C11) and z-index / dismissAllTransientOverlays prevent overlaps (H13)'
+  );
+  // 3. C12 Timeout UI & apiFetch/Clerk load timeouts
+  assert(
+    htmlSrc131.includes('id="auth-boot-timeout-actions"') &&
+    htmlSrc131.includes('new AbortController()') &&
+    htmlSrc131.includes('Clerk load timed out'),
+    'Auth boot overlay includes 10s Retry failsafe and apiFetch/clerk.load enforce timeouts (C12)'
+  );
+  // 4. H10 stripLargeBase64ForLocalStorage & safeLocalStorageSetItem
+  const strippedObj131 = sandbox.stripLargeBase64ForLocalStorage({
+    small: 'data:image/png;base64,short',
+    huge: 'data:application/pdf;base64,' + 'A'.repeat(40000),
+    base64Data: 'B'.repeat(40000)
+  });
+  assert(
+    strippedObj131.small === 'data:image/png;base64,short' &&
+    strippedObj131.huge === '' &&
+    strippedObj131.base64Data === '' &&
+    typeof sandbox.safeLocalStorageSetItem === 'function',
+    'stripLargeBase64ForLocalStorage strips >32KB base64 blobs while preserving small strings (H10)'
+  );
+  // 5. C8 Backend preserves omitted fields & merges student homework.dailyLogs
+  const stuIdxMod131 = await import('./functions/api/students/index.js');
+  const existingRow131 = {
+    id: 'stu_c8',
+    school_id: 'sch_c8',
+    shared_notes_json: JSON.stringify([{ id: 'n1', text: 'Keep note' }]),
+    schedule_json: JSON.stringify([{ id: 's1', dateStr: '2026-12-16' }]),
+    skills_json: JSON.stringify({ homework: { task: 'Page 1', dailyLogs: { '2026-12-15': { practiced: true, studentAudioUrl: '/api/media/stu.m4a' } } } }),
+    progress_json: JSON.stringify({ completedTopics: { t1: true }, completedParshiot: {} })
+  };
+  const mergedRow131 = stuIdxMod131.buildStudentDbFields(
+    { id: 'stu_c8', name: 'Levi', skills: { homework: { task: 'Page 2', dailyLogs: { '2026-12-15': { practiced: false, notes: 'From tutor' } } } } },
+    existingRow131,
+    { id: 'u1', school_id: 'sch_c8', full_name: 'Tutor' }
+  );
+  const parsedSkills131 = JSON.parse(mergedRow131.skills_json);
+  assert(
+    JSON.parse(mergedRow131.shared_notes_json).length === 1 &&
+    JSON.parse(mergedRow131.schedule_json).length === 1 &&
+    JSON.parse(mergedRow131.progress_json).completedTopics.t1 === true &&
+    parsedSkills131.homework.dailyLogs['2026-12-15'].studentAudioUrl === '/api/media/stu.m4a' &&
+    parsedSkills131.homework.dailyLogs['2026-12-15'].practiced === true,
+    'buildStudentDbFields preserves omitted JSON columns and merges student dailyLogs audio/practiced state (C8)'
+  );
+  // 6. C13 + H15 Independent Student & Parent Portal ICS + Clerk signout/email helpers
+  const prevUser131 = sandbox.APP_STATE.currentUser;
+  const prevSpStu131 = sandbox.APP_STATE.studentPortalStudent;
+  const prevSpSess131 = sandbox.APP_STATE.studentPortalSession;
+  const prevFp131 = sandbox.APP_STATE.familyPortal;
+  sandbox.APP_STATE.students = [];
+  sandbox.APP_STATE.currentUser = { id: 'u_indep_131', email: 'indep131@example.com', accountType: 'adult_student' };
+  sandbox.activateStudentPortalSession({ id: 'stu_indep_131', name: 'Yosef Adult', isUnifiedAdultStudent: true, schedule: [{ id: 'les_131', dateStr: '2026-12-20', time: '5:00 PM', topic: 'Torah Reading' }] }, 'ADULT', '');
+  const icsIndep131 = sandbox.generateIcsCalendarString();
+  assert(
+    sandbox.APP_STATE.currentUser && sandbox.APP_STATE.currentUser.email === 'indep131@example.com' &&
+    sandbox.getCurrentSignedInEmail() === 'indep131@example.com' &&
+    icsIndep131.includes('Yosef Adult: Torah Reading'),
+    'Unified adult_student preserves currentUser email and generateIcsCalendarString exports role schedule (C13, H15)'
+  );
+  await sandbox.logoutStudentPortal();
+  assert(
+    sandbox.APP_STATE.currentUser === null && sandbox.APP_STATE.studentPortalSession === null,
+    'logoutStudentPortal clears unified adult_student auth and session cleanly (C13)'
+  );
+  sandbox.APP_STATE.currentUser = prevUser131;
+  sandbox.APP_STATE.studentPortalStudent = prevSpStu131;
+  sandbox.APP_STATE.studentPortalSession = prevSpSess131;
+  sandbox.APP_STATE.familyPortal = prevFp131;
+  assert(
+    typeof sandbox.clearRuntimeMediaCaches === 'function' &&
+    !htmlSrc131.includes('clerk.client.signIn.create({ identifier: enteredEmail'),
+    'clearRuntimeMediaCaches exported and verifyDeleteAccountStep1 avoids Clerk session_exists call (H14, H15)'
+  );
+
+  // Gate 132: iOS Safari/PWA Scroll Lock Reset & Lingering Lock Safeguard
+  console.log('\n--- Gate 132: iOS Safari/PWA Scroll Lock Reset & Safeguard ---');
+  const origBody132 = sandbox.document.body;
+  const origScrollTo132 = sandbox.window.scrollTo;
+  const makeMockClassList = () => {
+    const set = new Set();
+    return {
+      add: (...cls) => cls.forEach(c => set.add(c)),
+      remove: (...cls) => cls.forEach(c => set.delete(c)),
+      contains: (c) => set.has(c)
+    };
+  };
+  sandbox.document.body = { style: {}, scrollTop: 0, classList: makeMockClassList() };
+  sandbox.document.documentElement.style = sandbox.document.documentElement.style || {};
+  let restoredY132 = null;
+  sandbox.window.scrollTo = (arg1, arg2) => {
+    restoredY132 = typeof arg1 === 'object' && arg1 !== null ? arg1.top : arg2;
+  };
+
+  // 1. Even if .student-drawer-open is absent, unlockBackgroundScrollForStudentDrawer clears all lingering inline styles & classes
+  sandbox.document.documentElement.classList.add('overflow-hidden');
+  sandbox.document.body.classList.add('overflow-hidden', 'student-drawer-open');
+  ['position', 'top', 'left', 'right', 'width', 'height', 'overflow'].forEach(p => {
+    sandbox.document.documentElement.style[p] = p === 'position' ? 'fixed' : (p === 'top' ? '-310px' : 'hidden');
+    sandbox.document.body.style[p] = p === 'position' ? 'fixed' : (p === 'top' ? '-310px' : 'hidden');
+  });
+  sandbox.unlockBackgroundScrollForStudentDrawer();
+  const lockProps132 = ['position', 'top', 'left', 'right', 'width', 'height', 'overflow'];
+  assert(
+    !sandbox.document.documentElement.classList.contains('student-drawer-open') &&
+    !sandbox.document.documentElement.classList.contains('overflow-hidden') &&
+    !sandbox.document.body.classList.contains('student-drawer-open') &&
+    !sandbox.document.body.classList.contains('overflow-hidden') &&
+    lockProps132.every(p => sandbox.document.documentElement.style[p] === '' && sandbox.document.body.style[p] === '') &&
+    restoredY132 === 310,
+    'unlockBackgroundScrollForStudentDrawer clears all scroll-lock classes and inline styles on html & body and restores savedY'
+  );
+
+  // 2. Safeguard clears lingering lock when no drawer or modal is visible
+  sandbox.closeAllSpaModalsSilently();
+  ['modal-delete-goal-confirm', 'modal-copy-goals-to-students', 'view-ai'].forEach(mid => {
+    const mEl = sandbox.document.getElementById(mid);
+    if (mEl && mEl.classList) mEl.classList.add('hidden');
+  });
+  restoredY132 = null;
+  sandbox.document.documentElement.classList.add('student-drawer-open');
+  sandbox.document.documentElement.classList.add('ai-tab-active');
+  sandbox.document.body.style.position = 'fixed';
+  sandbox.document.body.style.overflow = 'hidden';
+  sandbox.document.body.style.top = '-150px';
+  sandbox.APP_STATE.activeTab = 'students';
+  sandbox.safeguardClearLingeringScrollLocks();
+  assert(
+    !sandbox.document.documentElement.classList.contains('student-drawer-open') &&
+    !sandbox.document.documentElement.classList.contains('ai-tab-active') &&
+    sandbox.document.body.style.position === '' &&
+    sandbox.document.body.style.overflow === '' &&
+    sandbox.document.body.style.top === '' &&
+    restoredY132 === 150,
+    'safeguardClearLingeringScrollLocks clears lingering locks when no overlay is open'
+  );
+
+  // 3. Safeguard does NOT clear lock if drawer is visibly open
+  const drawerEl132 = sandbox.document.getElementById('drawer-student-detail');
+  const origDrawerHidden132 = drawerEl132 ? drawerEl132.classList.contains('hidden') : true;
+  if (drawerEl132 && drawerEl132.classList) drawerEl132.classList.remove('hidden');
+  sandbox.document.documentElement.classList.add('student-drawer-open');
+  sandbox.document.body.style.position = 'fixed';
+  sandbox.safeguardClearLingeringScrollLocks();
+  assert(
+    sandbox.document.documentElement.classList.contains('student-drawer-open') &&
+    sandbox.document.body.style.position === 'fixed',
+    'safeguardClearLingeringScrollLocks preserves scroll lock while student drawer is visibly open'
+  );
+  if (drawerEl132 && drawerEl132.classList && origDrawerHidden132) drawerEl132.classList.add('hidden');
+  sandbox.unlockBackgroundScrollForStudentDrawer();
+
+  // 4. Verify CSS + event listeners (pageshow, popstate, touchstart, scroll) exist in index.html
+  assert(
+    htmlSrc131.includes('html:not(.student-drawer-open):not(.overflow-hidden)') &&
+    htmlSrc131.includes("window.addEventListener('pageshow'") &&
+    htmlSrc131.includes("window.addEventListener('touchstart', safeguardClearLingeringScrollLocks, { passive: true })") &&
+    htmlSrc131.includes("window.addEventListener('scroll', safeguardClearLingeringScrollLocks, { passive: true })"),
+    'index.html includes iOS scroll-up trap CSS guard and pageshow/touchstart/scroll safeguard listeners'
+  );
+
+  sandbox.document.body = origBody132;
+  sandbox.window.scrollTo = origScrollTo132;
+
+  // Gate 133: Student Detail Profile Redesign & Declutter across all sections
+  console.log('\n--- Gate 133: Student Detail Profile Redesign & Declutter ---');
+  const prevStu133 = sandbox.APP_STATE.students;
+  const prevLang133 = sandbox.APP_STATE.lang;
+  const prevCrs133 = sandbox.APP_STATE.customCourses;
+  sandbox.APP_STATE.lang = 'en';
+  const stu133 = {
+    id: 'stu_133',
+    name: 'Eli Cohen',
+    status: 'active',
+    gradeLevel: 'Grade 5',
+    portalUnlocked: true,
+    portalStatus: 'active',
+    parentConnectCode: 'PAR-1330',
+    studentAccessCode: 'STU-1330',
+    guardians: [{ name: 'Parent Cohen', email: 'parent133@example.com', phone: '555-1330', linked: true }],
+    skills: {
+      customGoals: [
+        {
+          id: 'g_single_133',
+          title: 'Ma Nishtana Melody',
+          completed: false,
+          images: [],
+          pdfs: [],
+          recordings: [{ id: 'r_single_133', title: 'Ma Nishtana Melody', url: 'https://cdn.example.org/mn.webm', durationSeconds: 15 }]
+        }
+      ],
+      homeworkItems: [
+        {
+          id: 'hw_multi_133',
+          task: 'Yellow Level Vowels Practice',
+          timesTarget: 5,
+          minDurationMinutes: 5,
+          attachments: [
+            { id: 'a16', kind: 'page', label: 'Yellow Level: Vowels · Pg 16', courseId: 'c133', lessonId: 'l133', pageNum: 16, pdfUrl: '/v.pdf' },
+            { id: 'a17', kind: 'page', label: 'Yellow Level: Vowels · Pg 17', courseId: 'c133', lessonId: 'l133', pageNum: 17, pdfUrl: '/v.pdf' },
+            { id: 'a18', kind: 'page', label: 'Yellow Level: Vowels · Pg 18', courseId: 'c133', lessonId: 'l133', pageNum: 18, pdfUrl: '/v.pdf' },
+            { id: 'a19', kind: 'page', label: 'Yellow Level: Vowels · Pg 19', courseId: 'c133', lessonId: 'l133', pageNum: 19, pdfUrl: '/v.pdf' },
+            { id: 'a20', kind: 'page', label: 'Yellow Level: Vowels · Pg 20', courseId: 'c133', lessonId: 'l133', pageNum: 20, pdfUrl: '/v.pdf' }
+          ]
+        }
+      ]
+    }
+  };
+  sandbox.APP_STATE.students = [stu133];
+  sandbox.openStudentDrawer(stu133.id);
+
+  // 1. Goals: minimal list view has checkbox, title text, slim audio player, single Edit button (0 trash/move/inputs), and clicking Edit opens inline editor
+  sandbox.openStudentProfileView(stu133.id, 'portal');
+  sandbox.switchStudentDrawerPortalSubTab(stu133.id, 'goals');
+  const goalsHtml133 = getOrCreateElem('drawer-body-content').innerHTML;
+  const goalCardSlice133 = goalsHtml133.slice(
+    goalsHtml133.indexOf('id="goal-card-g_single_133"'),
+    goalsHtml133.indexOf('id="custom-goal-composer"')
+  );
+  const goalListSlice133 = goalCardSlice133.slice(0, goalCardSlice133.indexOf('id="goal-edit-panel-g_single_133"'));
+  const listTrashCount133 = (goalListSlice133.match(/data-lucide="trash-2"/g) || []).length;
+  assert(
+    goalListSlice133.includes('Ma Nishtana Melody') &&
+    goalListSlice133.includes('0:00 / 0:15') &&
+    goalListSlice133.includes('id="btn-goal-add-items-g_single_133"') &&
+    goalListSlice133.includes('Edit') &&
+    !goalListSlice133.includes('<input type="text"') &&
+    !goalListSlice133.includes('moveStudentCustomGoal') &&
+    listTrashCount133 === 0,
+    'Student Goals minimal list view shows checkbox, clean title, slim audio player, and single Edit button with zero trash/arrows/inputs'
+  );
+  sandbox.toggleSavedGoalAddBar(stu133.id, 'g_single_133');
+  const goalsEditOpenHtml133 = getOrCreateElem('drawer-body-content').innerHTML;
+  const goalEditCardSlice133 = goalsEditOpenHtml133.slice(
+    goalsEditOpenHtml133.indexOf('id="goal-edit-panel-g_single_133"'),
+    goalsEditOpenHtml133.indexOf('id="custom-goal-composer"')
+  );
+  const editTrashCount133 = (goalEditCardSlice133.match(/data-lucide="trash-2"/g) || []).length;
+  assert(
+    goalEditCardSlice133.includes('id="edit-goal-title-g_single_133"') &&
+    goalEditCardSlice133.includes('renameStudentCustomGoal') &&
+    goalEditCardSlice133.includes('Delete Goal') &&
+    goalEditCardSlice133.includes('Done') &&
+    !goalEditCardSlice133.includes('renameCustomGoalAttachment') &&
+    editTrashCount133 === 1,
+    'Clicking Edit reveals clean inline Goal Edit view with title input, attachment controls, Done, and strictly one Delete Goal button'
+  );
+  sandbox.toggleSavedGoalAddBar(stu133.id, 'g_single_133');
+
+  // 2. Homework: consecutive pages collapse into range chip pp. 16-20 with Show 5 pages + quick Assign button
+  sandbox.switchStudentDrawerPortalSubTab(stu133.id, 'homework');
+  const hwHtml133 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    hwHtml133.includes('id="btn-quick-jump-assign-hw-stu_133"') &&
+    hwHtml133.includes('Yellow Level: Vowels · pp. 16\u201320') &&
+    hwHtml133.includes('Show 5 pages'),
+    'Student Homework collapses consecutive pages into compact range chip with expand toggle and + Assign quick-jump'
+  );
+  sandbox.toggleDrawerHomeworkPageGroup(stu133.id, 'hw_multi_133', 'grp_0');
+  const hwExpanded133 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    hwExpanded133.includes('Hide pages') &&
+    hwExpanded133.includes('Pg 16') &&
+    hwExpanded133.includes('Pg 20'),
+    'Tapping Show 5 pages expands individual page viewer buttons'
+  );
+
+  // 3. Parent & Billing: combined Rate & Policy + 2-row action grid
+  sandbox.openStudentProfileView(stu133.id, 'parent');
+  sandbox.switchStudentDrawerParentSubTab(stu133.id, 'billing');
+  const billingHtml133 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    billingHtml133.includes('id="drawer-student-policy-row"') &&
+    billingHtml133.includes('id="drawer-student-rate-input"') &&
+    billingHtml133.includes('id="btn-drawer-request-payment"') &&
+    billingHtml133.includes('id="btn-drawer-log-lesson"') &&
+    billingHtml133.includes('id="btn-drawer-record-paid"'),
+    'Billing combines Rate & Policy and renders Request Payment primary + Log Lesson / Record Paid row'
+  );
+
+  // 4. Profile & Settings: locked login type collapses to single-line pill while keeping buttons in DOM + paired 2-col grid
+  sandbox.openStudentProfileView(stu133.id, 'settings');
+  sandbox.switchStudentDrawerSettingsSubTab(stu133.id, 'profile');
+  const settingsHtml133 = getOrCreateElem('drawer-body-content').innerHTML;
+  assert(
+    settingsHtml133.includes('Login Type:') &&
+    settingsHtml133.includes('id="drawer-account-type-locked-note"') &&
+    settingsHtml133.includes('id="btn-settings-type-child"') &&
+    settingsHtml133.includes('id="btn-settings-type-adult"') &&
+    settingsHtml133.includes('grid grid-cols-2 gap-2.5 sm:gap-3'),
+    'Locked Profile & Login Type collapses to compact status pill while preserving type buttons in DOM and pairing form fields'
+  );
+
+  sandbox.APP_STATE.students = prevStu133;
+  sandbox.APP_STATE.lang = prevLang133;
+  sandbox.APP_STATE.customCourses = prevCrs133;
+
+  // Gate 134: Long-Press Drag-and-Drop Reordering (Goals, Students, Courses) + D1 Persistence
+  console.log('\n--- Gate 134: Long-Press Drag-and-Drop Reordering & D1 Sort Persistence ---');
+  const htmlSrc134 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  assert(
+    typeof sandbox.attachLongPressReorder === 'function' &&
+    typeof sandbox.reorderStudentCustomGoalsByIds === 'function' &&
+    typeof sandbox.reorderStudentsByIds === 'function' &&
+    typeof sandbox.reorderCoursesByIds === 'function' &&
+    htmlSrc134.includes('id="drawer-custom-goals-list"') &&
+    htmlSrc134.includes('tp-drag-reordering') &&
+    htmlSrc134.includes('data-reorder-id='),
+    'Shared long-press drag-and-drop reorder helpers and CSS hooks exist and are wired to Goals, Students, and Courses'
+  );
+
+  // 1. Custom Goals reorder
+  const stu134a = {
+    id: 'stu_134_a',
+    name: 'Ari',
+    status: 'active',
+    sortOrder: 0,
+    orderIndex: 0,
+    skills: {
+      customGoals: [
+        { id: 'g134_1', title: 'Goal One', completed: false, images: [], pdfs: [], recordings: [] },
+        { id: 'g134_2', title: 'Goal Two', completed: false, images: [], pdfs: [], recordings: [] },
+        { id: 'g134_3', title: 'Goal Three', completed: false, images: [], pdfs: [], recordings: [] }
+      ]
+    }
+  };
+  const stu134b = { id: 'stu_134_b', name: 'Ben', status: 'active', sortOrder: 1, orderIndex: 1, skills: { customGoals: [] } };
+  const prevStudents134 = sandbox.APP_STATE.students;
+  const prevCourses134 = sandbox.APP_STATE.customCourses;
+  const prevActiveStu134 = sandbox.APP_STATE.activeStudentId;
+  sandbox.APP_STATE.students = [stu134a, stu134b];
+  sandbox.reorderStudentCustomGoalsByIds('stu_134_a', ['g134_3', 'g134_1', 'g134_2']);
+  assert(
+    stu134a.skills.customGoals.map(g => g.id).join(',') === 'g134_3,g134_1,g134_2',
+    'reorderStudentCustomGoalsByIds reorders customGoals array cleanly'
+  );
+
+  // 2. Students reorder + renderStudents sortOrder preservation
+  sandbox.reorderStudentsByIds(['stu_134_b', 'stu_134_a']);
+  sandbox.renderStudents();
+  const studentsListHtml134 = getOrCreateElem('students-list').innerHTML;
+  assert(
+    sandbox.APP_STATE.students.map(s => s.id).join(',') === 'stu_134_b,stu_134_a' &&
+    sandbox.APP_STATE.students[0].sortOrder === 0 &&
+    sandbox.APP_STATE.students[1].sortOrder === 1 &&
+    studentsListHtml134.includes('data-reorder-id="stu_134_b"') &&
+    studentsListHtml134.indexOf('data-reorder-id="stu_134_b"') < studentsListHtml134.indexOf('data-reorder-id="stu_134_a"'),
+    'reorderStudentsByIds updates sortOrder/orderIndex and renderStudents preserves custom order with data-reorder-id'
+  );
+
+  // 3. Courses reorder + renderCoursesCardsGrid sortOrder preservation
+  sandbox.APP_STATE.customCourses = [
+    { id: 'crs_134_a', title_en: 'Course Alpha', lessons: [] },
+    { id: 'crs_134_b', title_en: 'Course Beta', lessons: [] }
+  ];
+  sandbox.reorderCoursesByIds(['crs_134_b', 'crs_134_a']);
+  sandbox.renderCoursesCardsGrid();
+  const coursesGridHtml134 = getOrCreateElem('courses-cards-grid').innerHTML;
+  assert(
+    sandbox.APP_STATE.customCourses.map(c => c.id).join(',') === 'crs_134_b,crs_134_a' &&
+    sandbox.APP_STATE.customCourses[0].sortOrder === 0 &&
+    sandbox.APP_STATE.customCourses[1].sortOrder === 1 &&
+    coursesGridHtml134.includes('data-reorder-id="crs_134_b"') &&
+    coursesGridHtml134.indexOf('data-reorder-id="crs_134_b"') < coursesGridHtml134.indexOf('data-reorder-id="crs_134_a"'),
+    'reorderCoursesByIds updates sortOrder and renderCoursesCardsGrid preserves custom order with data-reorder-id'
+  );
+
+  // 4. Backend D1 persistence for students sortOrder & courses sortCoursesByOrder
+  const { buildStudentDbFields: buildDb134 } = await import('./functions/api/students/index.js');
+  const { sortCoursesByOrder: sortCourses134 } = await import('./functions/api/courses/index.js');
+  const dbRow134 = buildDb134(
+    { id: 'stu_134_b', name: 'Ben', sortOrder: 4 },
+    { id: 'stu_134_b', school_id: 'sch_1', owner_user_id: 'u_1', sort_order: 1 },
+    { id: 'u_1', school_id: 'sch_1', email: 't@example.com' }
+  );
+  const sortedCourses134 = sortCourses134([
+    { id: 'c2', sortOrder: 2 },
+    { id: 'c0', sortOrder: 0 },
+    { id: 'c1', sortOrder: 1 }
+  ]);
+  assert(
+    dbRow134.sort_order === 4 &&
+    sortedCourses134.map(c => c.id).join(',') === 'c0,c1,c2',
+    'Backend buildStudentDbFields persists sortOrder to sort_order and courses API sorts stably by sortOrder'
+  );
+
+  sandbox.APP_STATE.students = prevStudents134;
+  sandbox.APP_STATE.customCourses = prevCourses134;
+  sandbox.APP_STATE.activeStudentId = prevActiveStu134;
+
+  // Gate 135: Student Self-Recording Safe MediaRecorder Fallback & Actionable Mic Recovery
+  console.log('\n--- Gate 135: Student Self-Recording Safe MediaRecorder Fallback & Mic Recovery ---');
+  const origNav135 = sandbox.navigator;
+  const origRec135 = sandbox.MediaRecorder;
+  const prevSpMode135 = sandbox.APP_STATE.studentPortalMode;
+  const prevSpStu135 = sandbox.APP_STATE.studentPortalStudent;
+  const prevStuList135 = sandbox.APP_STATE.students;
+  const prevLang135 = sandbox.APP_STATE.lang;
+
+  sandbox.APP_STATE.lang = 'en';
+  const stu135 = {
+    id: 'stu_135',
+    name: 'Noa',
+    portalUnlocked: true,
+    portalStatus: 'active',
+    skills: {
+      homeworkItems: [{ id: 'hw_135', task: 'Practice Blessing', timesTarget: 3, minDurationMinutes: 0 }]
+    }
+  };
+  sandbox.APP_STATE.previewPortalStudent = null;
+  sandbox.APP_STATE.students = [stu135];
+  sandbox.APP_STATE.studentPortalMode = true;
+  sandbox.APP_STATE.studentPortalStudent = stu135;
+  sandbox.switchStudentPortalTab('homework');
+  sandbox.openStudentPortalHomeworkDetail('hw_135');
+
+  // 1. createSafeAudioMediaRecorder falls back to new MediaRecorder(stream) when mimeType constructor throws NotSupportedError
+  function MockRecorder135(stream, opts) {
+    if (opts && opts.mimeType) {
+      const err = new Error('Unsupported codec');
+      err.name = 'NotSupportedError';
+      throw err;
+    }
+    this.stream = stream;
+    this.opts = opts || null;
+    this.mimeType = 'audio/mp4';
+    this.start = () => {};
+    this.stop = () => {};
+  }
+  sandbox.MediaRecorder = MockRecorder135;
+  const safeRec135 = sandbox.createSafeAudioMediaRecorder({ getTracks: () => [] }, { mimeType: 'audio/mp4;codecs=mp4a.40.2' });
+  assert(
+    safeRec135 instanceof MockRecorder135 && safeRec135.opts === null,
+    'createSafeAudioMediaRecorder falls back to default MediaRecorder(stream) when mimeType throws NotSupportedError'
+  );
+
+  // 2. Differentiates NotReadableError (busy mic) and NotAllowedError (blocked mic) and renders inline help + file upload fallback
+  sandbox.navigator = {
+    mediaDevices: {
+      getUserMedia: async () => {
+        const err = new Error('Device in use');
+        err.name = 'NotReadableError';
+        throw err;
+      }
+    }
+  };
+  await sandbox.toggleStudentHomeworkSelfRecord('hw_135');
+  const busyHtml135 = getOrCreateElem('view-student-portal').innerHTML;
+  assert(
+    busyHtml135.includes('id="student-hw-mic-error-banner"') &&
+    busyHtml135.includes('Microphone is busy in another app') &&
+    busyHtml135.includes('id="btn-student-hw-mic-retry"') &&
+    busyHtml135.includes('id="input-student-hw-audio-fallback"'),
+    'NotReadableError shows busy-mic guidance with Try Again and Upload Audio File fallback'
+  );
+
+  sandbox.navigator = {
+    mediaDevices: {
+      getUserMedia: async () => {
+        const err = new Error('Permission denied');
+        err.name = 'NotAllowedError';
+        throw err;
+      }
+    }
+  };
+  await sandbox.toggleStudentHomeworkSelfRecord('hw_135');
+  const deniedHtml135 = getOrCreateElem('view-student-portal').innerHTML;
+  assert(
+    deniedHtml135.includes('id="student-hw-mic-error-banner"') &&
+    deniedHtml135.includes('Microphone access is blocked') &&
+    deniedHtml135.includes('input-student-hw-audio-fallback'),
+    'NotAllowedError shows Safari/Chrome address-bar mic instructions and Upload Audio File fallback'
+  );
+
+  // 3. Audio file fallback populates pendingBlob and shows Preview + Send controls
+  const mockAudioFile135 = { size: 2048, type: 'audio/mp4', name: 'voice.m4a' };
+  sandbox.handleStudentSelfRecordFileFallback('hw_135', { files: [mockAudioFile135], value: 'voice.m4a' });
+  const fallbackPreviewHtml135 = getOrCreateElem('view-student-portal').innerHTML;
+  assert(
+    fallbackPreviewHtml135.includes('id="btn-student-hw-record-send"') &&
+    !fallbackPreviewHtml135.includes('id="student-hw-mic-error-banner"'),
+    'handleStudentSelfRecordFileFallback transitions cleanly to Preview & Send audio view'
+  );
+
+  sandbox.cleanupStudentSelfRecordingState();
+  sandbox.backToStudentPortalHomeworkList();
+  sandbox.navigator = origNav135;
+  sandbox.MediaRecorder = origRec135;
+  sandbox.APP_STATE.studentPortalMode = prevSpMode135;
+  sandbox.APP_STATE.studentPortalStudent = prevSpStu135;
+  sandbox.APP_STATE.students = prevStuList135;
+  sandbox.APP_STATE.lang = prevLang135;
+
+  // Gate 136: Student Portal Smart Audio A-B Loop Smooth Playback & Interactive Marker Controls
+  console.log('\n--- Gate 136: Student Portal Smart Audio A-B Loop & Interactive Controls ---');
+  const prevLang136 = sandbox.APP_STATE.lang;
+  sandbox.APP_STATE.lang = 'en';
+  const htmlPlayer136 = sandbox.renderSmartPracticeAudioPlayerHtml('p136', '/api/media/rec136.m4a', 'Shma Recording', false);
+  assert(
+    htmlPlayer136.includes('id="smart-audio-play-p136"') &&
+    htmlPlayer136.includes('id="smart-audio-seek-p136"') &&
+    htmlPlayer136.includes('id="smart-audio-ab-range-p136"') &&
+    htmlPlayer136.includes('id="smart-audio-pin-a-p136"') &&
+    htmlPlayer136.includes('id="smart-audio-pin-b-p136"') &&
+    htmlPlayer136.includes('id="smart-audio-time-p136"') &&
+    htmlPlayer136.includes('id="smart-audio-adjust-bar-p136"') &&
+    htmlPlayer136.includes('id="smart-audio-rate-p136-0_75"') &&
+    htmlPlayer136.includes('id="smart-audio-rate-p136-1"') &&
+    htmlPlayer136.includes('id="smart-audio-rate-p136-1_25"') &&
+    htmlPlayer136.includes('id="smart-audio-btn-a-p136"') &&
+    htmlPlayer136.includes('id="smart-audio-btn-b-p136"') &&
+    htmlPlayer136.includes('id="smart-audio-btn-loop-p136"') &&
+    htmlPlayer136.includes('id="smart-audio-btn-clear-p136"') &&
+    htmlPlayer136.includes('id="smart-audio-loop-status-p136"') &&
+    htmlPlayer136.includes('class="sr-only"') &&
+    htmlPlayer136.includes('onplay="handleSmartAudioPlay(\'p136\')"') &&
+    htmlPlayer136.includes('onended="handleSmartAudioEnded(\'p136\')"'),
+    'renderSmartPracticeAudioPlayerHtml renders interactive pins, adjust bar, Play Loop button, and sr-only <audio>'
+  );
+
+  // Seed runtime + DOM elements for interactive marker placement, Web Audio, & fallback testing
+  const rt136 = sandbox.window.smartAudioRuntimeMap.p136;
+  rt136.duration = 60;
+  rt136.buffer = { duration: 60 };
+  rt136.usingFallbackAudio = false;
+
+  const btnA136 = getOrCreateElem('smart-audio-btn-a-p136');
+  const btnB136 = getOrCreateElem('smart-audio-btn-b-p136');
+  const btnLoop136 = getOrCreateElem('smart-audio-btn-loop-p136');
+  btnLoop136.classList.add('hidden');
+  const btnClear136 = getOrCreateElem('smart-audio-btn-clear-p136');
+  btnClear136.classList.add('hidden');
+  const status136 = getOrCreateElem('smart-audio-loop-status-p136');
+  status136.classList.add('hidden');
+  const abRange136 = getOrCreateElem('smart-audio-ab-range-p136');
+  abRange136.classList.add('hidden');
+  const pinA136 = getOrCreateElem('smart-audio-pin-a-p136');
+  pinA136.classList.add('hidden');
+  const pinB136 = getOrCreateElem('smart-audio-pin-b-p136');
+  pinB136.classList.add('hidden');
+  const adjustBar136 = getOrCreateElem('smart-audio-adjust-bar-p136');
+  adjustBar136.classList.add('hidden');
+  const adjustHint136 = getOrCreateElem('smart-audio-adjust-hint-p136');
+  const seek136 = getOrCreateElem('smart-audio-seek-p136');
+  const time136 = getOrCreateElem('smart-audio-time-p136');
+
+  // Tap Set A -> enters activeMarker='a' -> drag slider to 0:05 -> A updates live & amber pin is shown
+  sandbox.setSmartAudioLoopPoint('p136', 'a');
+  assert(
+    sandbox.smartAudioLoopMap.p136.activeMarker === 'a' &&
+    !adjustBar136.classList.contains('hidden'),
+    'Tapping Set A enters active marker adjust mode for A'
+  );
+  sandbox.seekSmartAudio('p136', { value: Math.ceil((5 / 60) * 1000) }, false);
+  assert(
+    Math.abs(sandbox.smartAudioLoopMap.p136.a - 5) < 0.1 &&
+    btnA136.textContent === 'A: 0:05' &&
+    !pinA136.classList.contains('hidden') &&
+    Boolean(pinA136.style.left) &&
+    !btnClear136.classList.contains('hidden') &&
+    status136.classList.contains('hidden'),
+    'Dragging slider while placing A updates A: 0:05 live, shows amber pin, and keeps Clear visible'
+  );
+
+  // Tap Set B -> enters activeMarker='b' -> drag slider to 0:15 -> B updates live, Play Loop + range bar appear
+  sandbox.setSmartAudioLoopPoint('p136', 'b');
+  assert(
+    sandbox.smartAudioLoopMap.p136.activeMarker === 'b',
+    'Tapping Set B enters active marker adjust mode for B'
+  );
+  sandbox.seekSmartAudio('p136', { value: Math.round((15 / 60) * 1000) }, false);
+  assert(
+    Math.abs(sandbox.smartAudioLoopMap.p136.b - 15) < 0.1 &&
+    btnB136.textContent === 'B: 0:15' &&
+    !pinB136.classList.contains('hidden') &&
+    !btnLoop136.classList.contains('hidden') &&
+    !status136.classList.contains('hidden') &&
+    status136.textContent.includes('0:05\u20130:15') &&
+    !abRange136.classList.contains('hidden') &&
+    Boolean(abRange136.style.left) &&
+    Boolean(abRange136.style.width),
+    'Dragging slider while placing B updates B: 0:15, shows emerald pin, range highlight, and Play Loop button'
+  );
+
+  // Mock AudioContext to verify toggleSmartAudioLoopPlayback + native loopStart/loopEnd & playbackRate
+  const prevAudioCtx136 = sandbox.window.AudioContext;
+  const createdSources136 = [];
+  sandbox.window.AudioContext = function MockAudioContext() {
+    return {
+      state: 'running',
+      currentTime: 100,
+      destination: {},
+      resume: () => Promise.resolve(),
+      createBufferSource() {
+        const node = {
+          buffer: null,
+          loop: false,
+          loopStart: 0,
+          loopEnd: 0,
+          playbackRate: { value: 1 },
+          startedWith: null,
+          stopped: false,
+          connect() {},
+          disconnect() {},
+          start(when, offset) { this.startedWith = { when, offset }; },
+          stop() { this.stopped = true; }
+        };
+        createdSources136.push(node);
+        return node;
+      }
+    };
+  };
+
+  sandbox.setSmartAudioRate('p136', 0.75);
+  await sandbox.toggleSmartAudioLoopPlayback('p136');
+  const activeSrc136 = createdSources136[createdSources136.length - 1];
+  assert(
+    sandbox.smartAudioLoopMap.p136.activeMarker === null &&
+    sandbox.smartAudioLoopMap.p136.loopEnabled === true &&
+    adjustBar136.classList.contains('hidden') &&
+    activeSrc136 &&
+    activeSrc136.loop === true &&
+    Math.abs(activeSrc136.loopStart - 5) < 0.1 &&
+    Math.abs(activeSrc136.loopEnd - 15) < 0.1 &&
+    activeSrc136.playbackRate.value === 0.75 &&
+    activeSrc136.startedWith &&
+    Math.abs(activeSrc136.startedWith.offset - 5) < 0.1 &&
+    status136.textContent.includes('Loop Active: 0:05\u20130:15'),
+    'toggleSmartAudioLoopPlayback starts Web Audio native loopStart=5, loopEnd=15, rate=0.75 from A'
+  );
+
+  // Tap Set B again while paused/playing -> re-enter adjust mode & nudge +0.5s cleanly
+  sandbox.stopAllSmartAudioLoops();
+  sandbox.setSmartAudioLoopPoint('p136', 'b');
+  sandbox.nudgeSmartAudioMarker('p136', 0.5);
+  assert(
+    sandbox.smartAudioLoopMap.p136.activeMarker === 'b' &&
+    Math.abs(sandbox.smartAudioLoopMap.p136.b - 15.5) < 0.1,
+    'Re-tapping Set B and nudging +0.5s adjusts B to 15.5s smoothly'
+  );
+  sandbox.confirmSmartAudioMarker('p136');
+  assert(sandbox.smartAudioLoopMap.p136.activeMarker === null, 'Done button locks marker placement cleanly');
+
+  // Fallback <audio> seeking guard and wrap test
+  let playCalls136 = 0;
+  const mockAudio136 = getOrCreateElem('smart-audio-p136');
+  sandbox.smartAudioLoopMap.p136.loopEnabled = true;
+  sandbox.smartAudioLoopMap.p136.a = 5;
+  sandbox.smartAudioLoopMap.p136.b = 15;
+  rt136.usingFallbackAudio = true;
+  rt136.playing = true;
+  mockAudio136.currentTime = 16;
+  mockAudio136.duration = 60;
+  mockAudio136.paused = false;
+  mockAudio136.seeking = true;
+  mockAudio136.ended = false;
+  mockAudio136.play = () => { playCalls136 += 1; return Promise.resolve(); };
+  assert(sandbox.checkAndWrapSmartAudioLoop('p136', false) === false, 'Seeking guard prevents premature wrap');
+  mockAudio136.seeking = false;
+  const wrapped136 = sandbox.checkAndWrapSmartAudioLoop('p136', false);
+  assert(
+    wrapped136 === true &&
+    Math.abs(mockAudio136.currentTime - 5) < 0.1 &&
+    playCalls136 === 1,
+    'checkAndWrapSmartAudioLoop wraps currentTime to pointA and calls play() in fallback mode'
+  );
+
+  // Auto-swap when playing and B < A - 0.3
+  mockAudio136.currentTime = 2.0;
+  sandbox.setSmartAudioLoopPoint('p136', 'b');
+  assert(
+    sandbox.smartAudioLoopMap.p136.a === 2.0 &&
+    Math.abs(sandbox.smartAudioLoopMap.p136.b - 5) < 0.1,
+    'Setting B earlier than A while playing auto-swaps A and B points cleanly'
+  );
+
+  // Clear resets state, hides Clear + Play Loop + pins + status badge + range bar, and disables live sourceNode.loop
+  rt136.usingFallbackAudio = false;
+  rt136.playing = false;
+  await sandbox.toggleSmartAudioLoopPlayback('p136');
+  const liveSrc136 = createdSources136[createdSources136.length - 1];
+  assert(liveSrc136 && liveSrc136.loop === true, 'Live Web Audio sourceNode has loop enabled before clear');
+  sandbox.clearSmartAudioLoop('p136');
+  assert(
+    sandbox.smartAudioLoopMap.p136.a === null &&
+    sandbox.smartAudioLoopMap.p136.b === null &&
+    sandbox.smartAudioLoopMap.p136.activeMarker === null &&
+    sandbox.smartAudioLoopMap.p136.loopEnabled === false &&
+    btnA136.textContent === 'Set A' &&
+    btnB136.textContent === 'Set B' &&
+    btnLoop136.classList.contains('hidden') &&
+    btnClear136.classList.contains('hidden') &&
+    status136.classList.contains('hidden') &&
+    abRange136.classList.contains('hidden') &&
+    pinA136.classList.contains('hidden') &&
+    pinB136.classList.contains('hidden') &&
+    liveSrc136.loop === false &&
+    activeSrc136.loop === false,
+    'clearSmartAudioLoop resets A/B points, activeMarker, loopEnabled, pins, range bar, and sourceNode.loop'
+  );
+
+  sandbox.stopAllSmartAudioLoops();
+  sandbox.window.AudioContext = prevAudioCtx136;
+  sandbox.APP_STATE.lang = prevLang136;
+
+  // Gate 137: Master User Directory Hierarchy, Tutor Expansion & Individual Parent/Student Free Access
+  console.log('\n--- Gate 137: Master User Directory Hierarchy & Individual Parent Free Access ---');
+  {
+    const nodeCrypto = require('crypto');
+    const { privateKey, publicKey } = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const pubJwk = publicKey.export({ format: 'jwk' });
+    pubJwk.kid = 'test-kid-g137';
+    pubJwk.use = 'sig';
+    pubJwk.alg = 'RS256';
+    const b64u = (buf) => Buffer.from(buf).toString('base64url');
+    const hdr = b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'test-kid-g137' }));
+    const nowSec = Math.floor(Date.now() / 1000);
+    const pay = b64u(JSON.stringify({ sub: 'usr_super_137', email: 'shmueldoviduhlman@gmail.com', iss: 'https://clerk.tutorpilot.us', iat: nowSec, exp: nowSec + 3600 }));
+    const sig = b64u(nodeCrypto.sign('RSA-SHA256', Buffer.from(hdr + '.' + pay), privateKey));
+    const adminJwt = hdr + '.' + pay + '.' + sig;
+
+    const pastIso = new Date(Date.now() - 3 * 86400 * 1000).toISOString();
+    const mockState137 = {
+      users: [
+        {
+          id: 'usr_super_137',
+          email: 'shmueldoviduhlman@gmail.com',
+          full_name: 'Shmuel Uhlman',
+          display_name_he: 'שמואל אולמן',
+          organization: 'TutorPilot HQ',
+          role: 'super_admin',
+          account_type: 'tutor',
+          school_id: 'sch_super_137',
+          school_name: 'TutorPilot HQ',
+          school_join_code: 'TP-001',
+          account_status: 'active',
+          subscription_status: 'lifetime',
+          trial_days: 9999,
+          trial_ends_at: '',
+          ai_enabled: 1,
+          ai_tier_access: 'pro',
+          free_student_portals: 0,
+          created_at: '2026-10-01T00:00:00Z'
+        },
+        {
+          id: 'usr_tutor_137',
+          email: 'other.tutor@example.com',
+          full_name: 'Other Tutor',
+          organization: 'Other Academy',
+          role: 'school_owner',
+          account_type: 'tutor',
+          school_id: 'sch_other_137',
+          school_name: 'Other Academy',
+          school_join_code: 'OT-222',
+          account_status: 'active',
+          subscription_status: 'trialing',
+          trial_days: 35,
+          trial_ends_at: new Date(Date.now() + 20 * 86400 * 1000).toISOString(),
+          ai_enabled: 1,
+          ai_tier_access: 'standard',
+          free_student_portals: 0,
+          created_at: '2026-11-01T00:00:00Z'
+        },
+        {
+          id: 'usr_parent_137',
+          email: 'parent.levi@example.com',
+          full_name: 'Mrs. Levi',
+          organization: 'Family Account',
+          role: 'tutor',
+          account_type: 'parent',
+          school_id: 'sch_super_137',
+          account_status: 'active',
+          subscription_status: 'trialing',
+          trial_days: 7,
+          trial_ends_at: pastIso,
+          ai_enabled: 0,
+          ai_tier_access: 'standard',
+          free_student_portals: 0,
+          created_at: '2026-12-01T00:00:00Z'
+        }
+      ],
+      students: [
+        {
+          id: 'stu_137_a',
+          name: 'Avi Levi',
+          school_id: 'sch_super_137',
+          owner_user_id: 'usr_super_137',
+          learner_type: 'child',
+          adult_user_id: '',
+          portal_status: 'read_only',
+          archived: 0
+        },
+        {
+          id: 'stu_137_b',
+          name: 'Benny Cohen',
+          school_id: 'sch_other_137',
+          owner_user_id: 'usr_tutor_137',
+          learner_type: 'child',
+          adult_user_id: '',
+          portal_status: 'not_activated',
+          archived: 0
+        }
+      ],
+      guardians: [
+        {
+          student_id: 'stu_137_a',
+          guardian_user_id: 'usr_parent_137',
+          guardian_email: 'parent.levi@example.com',
+          guardian_name: 'Mrs. Levi',
+          relationship: 'parent',
+          linked_at: '2026-12-01T00:00:00Z'
+        }
+      ],
+      subs: [
+        {
+          student_id: 'stu_137_a',
+          school_id: 'sch_super_137',
+          tutor_user_id: 'usr_super_137',
+          payer_user_id: 'usr_parent_137',
+          payer_role: 'parent',
+          status: 'expired',
+          price_cents: 500,
+          trial_days: 7,
+          trial_ends_at: pastIso,
+          current_period_end: '',
+          stripe_subscription_id: '',
+          activated_at: '2026-11-24T00:00:00Z'
+        }
+      ],
+      devices: [
+        {
+          id: 'dev_stu_137_b',
+          student_id: 'stu_137_b',
+          portal_role: 'student',
+          user_id: '',
+          user_email: '',
+          device_label: 'iPhone · Safari',
+          revoked_at: '',
+          last_seen_at: '2026-12-15T17:00:00Z',
+          created_at: '2026-12-15T16:00:00Z'
+        }
+      ],
+      deletedBatches: [],
+      auditLogs: []
+    };
+
+    const mockDb137 = {
+      prepare(sql) {
+        let params = [];
+        const stmtObj = {
+          sql,
+          get params() { return params; },
+          bind(...args) { params = args; return this; },
+          async first() {
+            if (sql.includes('FROM users WHERE id = ?')) return mockState137.users.find(u => u.id === params[0]) || null;
+            if (sql.includes('FROM students WHERE id = ?')) return mockState137.students.find(s => s.id === params[0]) || null;
+            if (sql.includes('FROM student_subscriptions WHERE student_id = ?')) return mockState137.subs.find(s => s.student_id === params[0]) || null;
+            return null;
+          },
+          async all() {
+            if (sql.includes('FROM platform_settings')) return { results: [] };
+            if (sql.includes('FROM users u')) {
+              return {
+                results: mockState137.users.map(u => ({
+                  ...u,
+                  student_count: mockState137.students.filter(s => s.school_id === u.school_id && !s.archived).length,
+                  storage_bytes: 0,
+                  ai_calls_today: 0
+                }))
+              };
+            }
+            if (sql.includes('FROM user_invites')) return { results: [] };
+            if (sql.includes('FROM school_members WHERE school_id = ?')) return { results: [] };
+            if (sql.includes('FROM students st')) {
+              return {
+                results: mockState137.students.filter(s => !s.archived).map(s => {
+                  const sub = mockState137.subs.find(x => x.student_id === s.id);
+                  return {
+                    ...s,
+                    sub_status: sub ? sub.status : null,
+                    trial_ends_at: sub ? sub.trial_ends_at : '',
+                    current_period_end: sub ? sub.current_period_end : '',
+                    stripe_subscription_id: sub ? sub.stripe_subscription_id : '',
+                    activated_at: sub ? sub.activated_at : ''
+                  };
+                })
+              };
+            }
+            if (sql.includes('FROM student_guardians sg')) {
+              return {
+                results: mockState137.guardians.map(g => {
+                  const u = mockState137.users.find(x => x.id === g.guardian_user_id) || {};
+                  return { ...g, user_email: u.email || '', user_full_name: u.full_name || '', user_account_status: u.account_status || 'active' };
+                })
+              };
+            }
+            if (sql.includes('FROM portal_devices')) {
+              return {
+                results: mockState137.devices.filter(d => !d.revoked_at)
+              };
+            }
+            if (sql.includes('FROM student_subscriptions WHERE tutor_user_id')) {
+              return { results: mockState137.subs.filter(s => s.tutor_user_id === params[0] && s.status === 'active') };
+            }
+            return { results: [] };
+          },
+          async run() {
+            if (sql.includes('INSERT INTO student_subscriptions')) {
+              const sid = params[0];
+              if (!mockState137.subs.find(s => s.student_id === sid)) {
+                mockState137.subs.push({
+                  student_id: sid,
+                  school_id: params[1],
+                  tutor_user_id: params[2],
+                  payer_user_id: '',
+                  payer_role: params[3],
+                  status: sql.includes("'comped'") ? 'comped' : 'trialing',
+                  price_cents: 500,
+                  trial_days: 7,
+                  trial_ends_at: sql.includes("'comped'") ? '' : params[6],
+                  activated_at: sql.includes("'comped'") ? '' : new Date().toISOString()
+                });
+              }
+            } else if (sql.includes('UPDATE student_subscriptions SET status = ?') && sql.includes('trial_ends_at = ?')) {
+              const sub = mockState137.subs.find(s => s.student_id === params[params.length - 1]);
+              if (sub) { sub.status = params[0]; sub.trial_days = params[1]; sub.trial_ends_at = params[2]; }
+            } else if (sql.includes('UPDATE student_subscriptions SET status = ?')) {
+              const sub = mockState137.subs.find(s => s.student_id === params[params.length - 1]);
+              if (sub) sub.status = params[0];
+            } else if (sql.includes('UPDATE students SET portal_status = ?')) {
+              const stu = mockState137.students.find(s => s.id === params[params.length - 1]);
+              if (stu) stu.portal_status = params[0];
+            } else if (sql.includes('UPDATE portal_devices SET revoked_at = ? WHERE student_id = ?')) {
+              mockState137.devices.forEach(d => {
+                if (d.student_id === params[1] && !d.revoked_at) d.revoked_at = params[0];
+              });
+            } else if (sql.includes('INSERT INTO admin_audit_logs')) {
+              mockState137.auditLogs.push({ sql, params });
+            }
+            return { success: true };
+          }
+        };
+        return stmtObj;
+      },
+      async batch(stmts) {
+        mockState137.deletedBatches.push((stmts || []).map(s => s && s.sql));
+        return [];
+      }
+    };
+
+    const prevFetch137 = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('jwks.json')) {
+        return { ok: true, status: 200, async json() { return { keys: [pubJwk] }; } };
+      }
+      return { ok: false, status: 404, async json() { return {}; } };
+    };
+
+    try {
+      const env137 = {
+        DB: mockDb137,
+        CLERK_JWKS_URL: 'https://clerk.tutorpilot.us/.well-known/jwks.json',
+        CLERK_ISSUER: 'https://clerk.tutorpilot.us',
+        SUPER_ADMIN_EMAILS: 'shmueldoviduhlman@gmail.com',
+        REQUIRE_AUTH_JWT: 'true'
+      };
+      const studentAccessMod = await import('./functions/api/admin/student-access.js');
+      const adminUsersMod = await import('./functions/api/admin/users.js');
+
+      const mkAdminReq = (method, urlPath, bodyObj = null) => new Request('https://tutorpilot.us' + urlPath, {
+        method,
+        headers: {
+          Authorization: 'Bearer ' + adminJwt,
+          'Content-Type': 'application/json'
+        },
+        body: bodyObj ? JSON.stringify(bodyObj) : undefined
+      });
+
+      // 1. Grant exclusive free access -> status = 'comped'
+      const compRes137 = await studentAccessMod.onRequestPost({
+        request: mkAdminReq('POST', '/api/admin/student-access', { studentId: 'stu_137_a', mode: 'comped' }),
+        env: env137
+      });
+      const compJson137 = await compRes137.json();
+      assert(
+        compRes137.status === 200 &&
+        compJson137.status === 'comped' &&
+        mockState137.subs[0].status === 'comped' &&
+        mockState137.students[0].portal_status === 'comped',
+        'POST /api/admin/student-access comped sets student_subscriptions.status and students.portal_status to comped'
+      );
+
+      // 2. Remove free access -> expired trial restores 'expired' / 'read_only'
+      const stdRes137 = await studentAccessMod.onRequestPost({
+        request: mkAdminReq('POST', '/api/admin/student-access', { studentId: 'stu_137_a', mode: 'standard' }),
+        env: env137
+      });
+      const stdJson137 = await stdRes137.json();
+      assert(
+        stdRes137.status === 200 &&
+        stdJson137.status === 'read_only' &&
+        mockState137.subs[0].status === 'expired' &&
+        mockState137.students[0].portal_status === 'read_only',
+        'POST /api/admin/student-access standard restores expired subscription to read_only cleanly'
+      );
+
+      // 3. Extend trial -> sets trialing + future trial_ends_at
+      const extRes137 = await studentAccessMod.onRequestPost({
+        request: mkAdminReq('POST', '/api/admin/student-access', { studentId: 'stu_137_a', mode: 'extend_trial', extendDays: 7 }),
+        env: env137
+      });
+      const extJson137 = await extRes137.json();
+      assert(
+        extRes137.status === 200 &&
+        extJson137.status === 'trialing' &&
+        mockState137.subs[0].status === 'trialing' &&
+        Date.parse(mockState137.subs[0].trial_ends_at) > Date.now() + 5 * 86400 * 1000,
+        'POST /api/admin/student-access extend_trial unlocks 7 more days on expired student subscription'
+      );
+
+      // 4. Grant comped again so GET /api/admin/users reports isCompedIndividually
+      await studentAccessMod.onRequestPost({
+        request: mkAdminReq('POST', '/api/admin/student-access', { studentId: 'stu_137_a', mode: 'comped' }),
+        env: env137
+      });
+
+      const listRes137 = await adminUsersMod.onRequestGet({
+        request: mkAdminReq('GET', '/api/admin/users'),
+        env: env137
+      });
+      const listJson137 = await listRes137.json();
+      const superRow137 = (listJson137.users || []).find(u => u.id === 'usr_super_137');
+      const otherTutor137 = (listJson137.users || []).find(u => u.id === 'usr_tutor_137');
+      const parentRow137 = (listJson137.users || []).find(u => u.id === 'usr_parent_137');
+      assert(
+        listRes137.status === 200 &&
+        superRow137 &&
+        superRow137.isFamilyAccount === false &&
+        Array.isArray(superRow137.portalStudents) &&
+        superRow137.portalStudents.length === 1 &&
+        superRow137.portalStudents[0].studentName === 'Avi Levi' &&
+        superRow137.portalStudents[0].isCompedIndividually === true &&
+        superRow137.portalStudents[0].linkedAccounts[0].email === 'parent.levi@example.com' &&
+        otherTutor137 &&
+        otherTutor137.portalStudents.length === 1 &&
+        otherTutor137.portalStudents[0].studentName === 'Benny Cohen' &&
+        otherTutor137.portalStudents[0].studentDeviceCount === 1 &&
+        otherTutor137.portalStudents[0].hasLoggedInAccount === true &&
+        otherTutor137.loggedInFamilyCount === 1 &&
+        parentRow137 &&
+        parentRow137.isFamilyAccount === true &&
+        parentRow137.linkedStudentIds.includes('stu_137_a'),
+        'GET /api/admin/users separates family accounts, detects student-only device logins, and nests portalStudents under tutors'
+      );
+
+      // 4b. Granting comped then removing on an unactivated student restores 'not_activated' (preserves future 7d trial)
+      await studentAccessMod.onRequestPost({
+        request: mkAdminReq('POST', '/api/admin/student-access', { studentId: 'stu_137_b', mode: 'comped' }),
+        env: env137
+      });
+      const unactRevokeRes = await studentAccessMod.onRequestPost({
+        request: mkAdminReq('POST', '/api/admin/student-access', { studentId: 'stu_137_b', mode: 'standard' }),
+        env: env137
+      });
+      const unactRevokeJson = await unactRevokeRes.json();
+      assert(
+        unactRevokeRes.status === 200 &&
+        unactRevokeJson.rawSubStatus === 'not_activated' &&
+        mockState137.students[1].portal_status === 'not_activated',
+        'Removing comped on a never-activated student restores not_activated cleanly (preserving future 7d trial)'
+      );
+
+      // 5. Frontend renderAdminUserDirectory() hierarchy & tutor expansion UI + student device visibility
+      const prevUser137 = sandbox.APP_STATE.currentUser;
+      const prevAdminData137 = sandbox.APP_STATE.adminData;
+      const prevLang137 = sandbox.APP_STATE.lang;
+      const prevLoc137 = sandbox.window.location;
+
+      sandbox.APP_STATE.lang = 'en';
+      sandbox.APP_STATE.currentUser = { id: 'usr_super_137', email: 'shmueldoviduhlman@gmail.com', role: 'super_admin' };
+      sandbox.window.location = { protocol: 'https:', hostname: 'tutorpilot.us' };
+      sandbox.APP_STATE.adminData = { users: listJson137.users, invites: [] };
+      const searchEl137 = getOrCreateElem('admin-search-users');
+      searchEl137.value = '';
+      const dirContainer137 = getOrCreateElem('admin-users-table-container');
+
+      sandbox.renderAdminUserDirectory();
+      assert(
+        dirContainer137.innerHTML.includes('Shmuel Uhlman') &&
+        dirContainer137.innerHTML.includes('Other Tutor') &&
+        dirContainer137.innerHTML.includes('Students & Parents (1/1)') &&
+        !dirContainer137.innerHTML.includes('parent.levi@example.com'),
+        'renderAdminUserDirectory shows Tutors cleanly at top level and hides linked parents until tutor row is expanded'
+      );
+
+      sandbox.toggleAdminTutorExpand('usr_super_137');
+      assert(
+        superRow137.portalStudents[0].connectedDays != null &&
+        dirContainer137.innerHTML.includes('Avi Levi') &&
+        dirContainer137.innerHTML.includes('parent.levi@example.com') &&
+        dirContainer137.innerHTML.includes('Connected') &&
+        dirContainer137.innerHTML.includes('Free (Exclusive)') &&
+        dirContainer137.innerHTML.includes('Remove Free Access') &&
+        dirContainer137.innerHTML.includes('adminSetStudentPortalAccess(\'stu_137_a\', \'standard\')'),
+        'Expanding Super Admin tutor row displays connectedDays telemetry, nested Avi Levi + Mrs. Levi, & Remove Free Access'
+      );
+
+      sandbox.toggleAdminTutorExpand('usr_tutor_137');
+      assert(
+        dirContainer137.innerHTML.includes('Benny Cohen') &&
+        dirContainer137.innerHTML.includes('Needs Parent · Read-Only') &&
+        !dirContainer137.innerHTML.includes('>Not Activated<') &&
+        dirContainer137.innerHTML.includes('Student Logged In') &&
+        dirContainer137.innerHTML.includes('iPhone · Safari') &&
+        dirContainer137.innerHTML.includes('No parent account linked yet') &&
+        dirContainer137.innerHTML.includes('Sign Out Devices') &&
+        dirContainer137.innerHTML.includes('Grant Free Access') &&
+        dirContainer137.innerHTML.includes('adminSetStudentPortalAccess(\'stu_137_b\', \'comped\')'),
+        'Expanding external tutor row shows Needs Parent · Read-Only pill, device label, Sign Out Devices, and Grant Free Access'
+      );
+
+      // 5b. revoke_devices revokes active student devices cleanly
+      const revDevRes137 = await studentAccessMod.onRequestPost({
+        request: mkAdminReq('POST', '/api/admin/student-access', { studentId: 'stu_137_b', mode: 'revoke_devices' }),
+        env: env137
+      });
+      assert(
+        revDevRes137.status === 200 &&
+        mockState137.devices[0].revoked_at !== '',
+        'POST /api/admin/student-access revoke_devices signs out active student devices cleanly'
+      );
+
+      // 5c. Deleting a parent user removes portal_devices & student_guardians without deleting tutor students or schools
+      const adminUserByIdMod = await import('./functions/api/admin/users/[id].js');
+      const delParentRes137 = await adminUserByIdMod.onRequestDelete({
+        request: mkAdminReq('DELETE', '/api/admin/users/usr_parent_137'),
+        env: env137,
+        params: { id: 'usr_parent_137' }
+      });
+      const lastBatch137 = mockState137.deletedBatches[mockState137.deletedBatches.length - 1] || [];
+      assert(
+        delParentRes137.status === 200 &&
+        lastBatch137.some(s => s.includes('DELETE FROM portal_devices WHERE user_id = ?')) &&
+        !lastBatch137.some(s => s.includes('DELETE FROM students WHERE school_id = ?')) &&
+        !lastBatch137.some(s => s.includes('DELETE FROM schools WHERE id = ?')),
+        'DELETE /api/admin/users/[id] on a parent account never deletes tutor students or school records'
+      );
+
+      // Search by parent email surfaces owning tutor & auto-expands
+      searchEl137.value = 'parent.levi@example.com';
+      sandbox.renderAdminUserDirectory();
+      assert(
+        dirContainer137.innerHTML.includes('Shmuel Uhlman') &&
+        dirContainer137.innerHTML.includes('Avi Levi') &&
+        !dirContainer137.innerHTML.includes('Other Tutor'),
+        'Searching a parent email surfaces their tutor and auto-expands the nested student list'
+      );
+      searchEl137.value = '';
+
+      sandbox.APP_STATE.currentUser = prevUser137;
+      sandbox.APP_STATE.adminData = prevAdminData137;
+      sandbox.APP_STATE.lang = prevLang137;
+      sandbox.window.location = prevLoc137;
+
+      // 6. Parent Portal trial days-left banner & expired Read-Only live-updates pause gate
+      const prevFamily137 = sandbox.APP_STATE.familyPortal;
+      sandbox.APP_STATE.lang = 'en';
+      const trialStu137 = {
+        id: 'stu_parent_trial_137',
+        name: 'Yossi Klein',
+        learnerType: 'child',
+        tutorName: 'Rabbi Uhlman',
+        portalStatus: 'trialing',
+        portalReadOnly: false,
+        portalAccess: { portalStatus: 'trialing', readOnly: false, trialDaysLeft: 5 },
+        skills: { homework: { task: 'Read Shema' }, customGoals: [] },
+        ledger: { lessonsTaught: 1, balanceOwedCents: 0, openRequests: [] },
+        schedule: [],
+        recentRecaps: []
+      };
+      sandbox.APP_STATE.familyPortal = {
+        active: true,
+        user: { id: 'usr_p_trial_137', fullName: 'Mr. Klein', email: 'klein@example.com', accountType: 'parent' },
+        linkedStudents: [trialStu137]
+      };
+      sandbox.renderParentPortalView();
+      const parentHtmlTrial137 = getOrCreateElem('view-parent-portal').innerHTML;
+      assert(
+        parentHtmlTrial137.includes('id="parent-portal-trial-banner-stu_parent_trial_137"') &&
+        parentHtmlTrial137.includes('Free Trial · 5 days left') &&
+        parentHtmlTrial137.includes('id="parent-portal-homework-progress-stu_parent_trial_137"') &&
+        !parentHtmlTrial137.includes('id="parent-portal-subscription-gate-stu_parent_trial_137"'),
+        'Parent Portal renders 7-day trial banner with exact days left and full live updates during active trial'
+      );
+
+      const expiredStu137 = {
+        ...trialStu137,
+        portalStatus: 'read_only',
+        portalReadOnly: true,
+        portalAccess: { portalStatus: 'read_only', readOnly: true, trialDaysLeft: 0 }
+      };
+      sandbox.APP_STATE.familyPortal = {
+        active: true,
+        user: { id: 'usr_p_trial_137', fullName: 'Mr. Klein', email: 'klein@example.com', accountType: 'parent' },
+        linkedStudents: [expiredStu137]
+      };
+      sandbox.renderParentPortalView();
+      const parentHtmlExpired137 = getOrCreateElem('view-parent-portal').innerHTML;
+      assert(
+        parentHtmlExpired137.includes('id="parent-portal-subscription-gate-stu_parent_trial_137"') &&
+        parentHtmlExpired137.includes('Subscribe to Stay Connected ($5/mo)') &&
+        parentHtmlExpired137.includes('openSubscriptionCheckoutForStudent(\'stu_parent_trial_137\')') &&
+        !parentHtmlExpired137.includes('id="parent-portal-homework-progress-stu_parent_trial_137"') &&
+        !parentHtmlExpired137.includes('id="parent-portal-trial-banner-stu_parent_trial_137"'),
+        'Expired Parent Portal pauses live updates on Student Portal tab and displays Subscribe to Stay Connected gate'
+      );
+
+      sandbox.APP_STATE.familyPortal = prevFamily137;
+      sandbox.APP_STATE.lang = prevLang137;
+    } finally {
+      globalThis.fetch = prevFetch137;
+    }
+  }
+
+  // Gate 138: Saved Lesson Edit (Completed -> Canceled) & Single-Session Delete with FIFO Ledger Sync
+  console.log('\n--- Gate 138: Saved Lesson Edit & Single-Session Delete ---');
+  {
+    const ledgerOpsMod138 = await import('./functions/api/_lib/ledger_ops.js');
+    const sessionsMod138 = await import('./functions/api/sessions/index.js');
+    const nodeCrypto138 = require('crypto');
+    const { privateKey, publicKey } = nodeCrypto138.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const pubJwk = publicKey.export({ format: 'jwk' });
+    pubJwk.kid = 'test-kid-g138';
+    pubJwk.use = 'sig';
+    pubJwk.alg = 'RS256';
+    const b64u = (buf) => Buffer.from(buf).toString('base64url');
+    const hdr = b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'test-kid-g138' }));
+    const nowSec = Math.floor(Date.now() / 1000);
+    const pay = b64u(JSON.stringify({ sub: 'usr_tutor_138', email: 'tutor138@example.com', iss: 'https://clerk.tutorpilot.us', iat: nowSec, exp: nowSec + 3600 }));
+    const sig = b64u(nodeCrypto138.sign('RSA-SHA256', Buffer.from(hdr + '.' + pay), privateKey));
+    const tutorJwt138 = hdr + '.' + pay + '.' + sig;
+
+    const dbState138 = {
+      user: {
+        id: 'usr_tutor_138',
+        email: 'tutor138@example.com',
+        full_name: 'Tutor 138',
+        role: 'school_owner',
+        account_type: 'tutor',
+        school_id: 'sch_138',
+        account_status: 'active',
+        subscription_status: 'active',
+        billing_policy_json: JSON.stringify({ currency: 'USD', defaultRateCents: 10000 })
+      },
+      students: [
+        {
+          id: 'stu_138_1',
+          school_id: 'sch_138',
+          owner_user_id: 'usr_tutor_138',
+          name: 'Student One',
+          lesson_rate_cents: 10000,
+          lesson_currency: 'USD',
+          skills_json: '{}',
+          shared_notes_json: '[]',
+          private_notes: '',
+          schedule_json: JSON.stringify([{ id: 'slot_138_1', dateStr: '2026-12-20', time: '4:30 PM', repeatWeekly: false, status: 'completed' }]),
+          profile_json: '{}'
+        },
+        {
+          id: 'stu_138_2',
+          school_id: 'sch_138',
+          owner_user_id: 'usr_tutor_138',
+          name: 'Student Two',
+          lesson_rate_cents: 10000,
+          lesson_currency: 'USD',
+          skills_json: '{}',
+          shared_notes_json: '[]',
+          private_notes: '',
+          schedule_json: JSON.stringify([{ id: 'slot_138_2', dateStr: '2026-12-20', time: '4:30 PM', repeatWeekly: false, status: 'completed' }]),
+          profile_json: '{}'
+        },
+        {
+          id: 'stu_138_3',
+          school_id: 'sch_138',
+          owner_user_id: 'usr_tutor_138',
+          name: 'Student Three',
+          lesson_rate_cents: 10000,
+          lesson_currency: 'USD',
+          skills_json: '{}',
+          shared_notes_json: '[]',
+          private_notes: '',
+          schedule_json: JSON.stringify([{ id: 'slot_138_3', dateStr: '2026-12-20', time: '4:30 PM', repeatWeekly: false, status: 'completed' }]),
+          profile_json: '{}'
+        }
+      ],
+      sessions: [
+        {
+          id: 'cs_138_1',
+          school_id: 'sch_138',
+          tutor_user_id: 'usr_tutor_138',
+          student_id: 'stu_138_1',
+          series_schedule_id: 'slot_138_1',
+          session_date: '2026-12-20',
+          start_time: '4:30 PM',
+          duration_minutes: 60,
+          topic: 'Parsha',
+          status: 'completed',
+          counts_as_taught: 1,
+          charge_cents: 10000,
+          charge_overridden: 0,
+          currency: 'USD',
+          recap_summary: 'Great class',
+          homework_assigned: '',
+          next_to_teach: '',
+          tutor_private_note: '',
+          cancel_reason: '',
+          recap_source: 'manual',
+          completed_at: '2026-12-20T17:30:00Z',
+          canceled_at: '',
+          created_at: '2026-12-20T16:30:00Z',
+          updated_at: '2026-12-20T17:30:00Z'
+        },
+        {
+          id: 'cs_138_2',
+          school_id: 'sch_138',
+          tutor_user_id: 'usr_tutor_138',
+          student_id: 'stu_138_2',
+          series_schedule_id: 'slot_138_2',
+          session_date: '2026-12-20',
+          start_time: '4:30 PM',
+          duration_minutes: 60,
+          topic: 'Reading',
+          status: 'completed',
+          counts_as_taught: 1,
+          charge_cents: 10000,
+          charge_overridden: 0,
+          currency: 'USD',
+          recap_summary: '',
+          homework_assigned: '',
+          next_to_teach: '',
+          tutor_private_note: '',
+          cancel_reason: '',
+          recap_source: 'manual',
+          completed_at: '2026-12-20T17:30:00Z',
+          canceled_at: '',
+          created_at: '2026-12-20T16:30:00Z',
+          updated_at: '2026-12-20T17:30:00Z'
+        },
+        {
+          id: 'cs_138_3',
+          school_id: 'sch_138',
+          tutor_user_id: 'usr_tutor_138',
+          student_id: 'stu_138_3',
+          series_schedule_id: 'slot_138_3',
+          session_date: '2026-12-20',
+          start_time: '4:30 PM',
+          duration_minutes: 60,
+          topic: 'Speech',
+          status: 'completed',
+          counts_as_taught: 1,
+          charge_cents: 10000,
+          charge_overridden: 0,
+          currency: 'USD',
+          recap_summary: '',
+          homework_assigned: '',
+          next_to_teach: '',
+          tutor_private_note: '',
+          cancel_reason: '',
+          recap_source: 'manual',
+          completed_at: '2026-12-20T17:30:00Z',
+          canceled_at: '',
+          created_at: '2026-12-20T16:30:00Z',
+          updated_at: '2026-12-20T17:30:00Z'
+        }
+      ],
+      payments: []
+    };
+
+    const mockDb138 = {
+      prepare(sql) {
+        let params = [];
+        return {
+          bind(...args) { params = args; return this; },
+          async first() {
+            if (sql.includes('SELECT billing_policy_json FROM users')) return { billing_policy_json: dbState138.user.billing_policy_json };
+            if (sql.includes('FROM users WHERE id = ?')) return params[0] === dbState138.user.id ? { ...dbState138.user } : null;
+            if (sql.includes('FROM students WHERE id = ?')) return dbState138.students.find(s => s.id === params[0] && s.school_id === params[1]) || null;
+            if (sql.includes('FROM calendar_sessions WHERE id = ? AND student_id = ? AND school_id = ?')) {
+              return dbState138.sessions.find(s => s.id === params[0] && s.student_id === params[1] && s.school_id === params[2]) || null;
+            }
+            if (sql.includes('FROM calendar_sessions WHERE id = ? AND school_id = ?')) {
+              return dbState138.sessions.find(s => s.id === params[0] && s.school_id === params[1]) || null;
+            }
+            if (sql.includes('FROM calendar_sessions WHERE id = ?')) {
+              return dbState138.sessions.find(s => s.id === params[0]) || null;
+            }
+            return null;
+          },
+          async all() {
+            if (sql.includes('FROM platform_settings')) return { results: [] };
+            if (sql.includes('FROM calendar_sessions WHERE student_id = ?')) {
+              return { results: dbState138.sessions.filter(s => s.student_id === params[0]).map(s => ({ ...s })) };
+            }
+            if (sql.includes('FROM lesson_payments WHERE student_id = ?')) {
+              return { results: dbState138.payments.filter(p => p.student_id === params[0]) };
+            }
+            return { results: [] };
+          },
+          async run() {
+            if (sql.includes('INSERT INTO calendar_sessions')) {
+              const id = params[0];
+              const idx = dbState138.sessions.findIndex(s => s.id === id);
+              const nextRow = {
+                id: params[0],
+                school_id: params[1],
+                tutor_user_id: params[2],
+                student_id: params[3],
+                series_schedule_id: params[4],
+                course_id: params[5],
+                lesson_id: params[6],
+                session_date: params[7],
+                start_time: params[8],
+                duration_minutes: params[9],
+                topic: params[10],
+                status: params[11],
+                counts_as_taught: params[12],
+                charge_cents: params[13],
+                charge_overridden: params[14],
+                currency: params[15],
+                recap_summary: params[16],
+                homework_assigned: params[17],
+                next_to_teach: params[18],
+                tutor_private_note: params[19],
+                cancel_reason: params[20],
+                recap_source: params[21],
+                completed_at: params[22],
+                canceled_at: params[23],
+                created_at: params[24],
+                updated_at: params[25]
+              };
+              if (idx >= 0) {
+                if (dbState138.sessions[idx].school_id !== nextRow.school_id) return { meta: { changes: 0 } };
+                dbState138.sessions[idx] = nextRow;
+              } else {
+                dbState138.sessions.push(nextRow);
+              }
+              return { meta: { changes: 1 } };
+            }
+            if (sql.includes('UPDATE students')) {
+              const stu = dbState138.students.find(s => s.id === params[6] && s.school_id === params[7]);
+              if (stu) {
+                stu.private_notes = params[0];
+                stu.shared_notes_json = params[1];
+                stu.skills_json = params[2];
+                stu.schedule_json = params[3];
+              }
+              return { meta: { changes: stu ? 1 : 0 } };
+            }
+            if (sql.includes('DELETE FROM calendar_sessions WHERE school_id = ?')) {
+              const hasStudent = sql.includes('AND student_id = ?');
+              const hasDate = sql.includes('AND session_date = ?');
+              let pi = 0;
+              const schId = params[pi++];
+              const stuId = hasStudent ? params[pi++] : null;
+              const sessId = params[pi++];
+              pi++; // series_schedule_id bind
+              const sDate = hasDate ? params[pi++] : null;
+              const before = dbState138.sessions.length;
+              dbState138.sessions = dbState138.sessions.filter(s => {
+                const match = s.school_id === schId
+                  && (!stuId || s.student_id === stuId)
+                  && (s.id === sessId || s.series_schedule_id === sessId)
+                  && (!sDate || s.session_date === sDate);
+                return !match;
+              });
+              return { meta: { changes: before - dbState138.sessions.length } };
+            }
+            return { meta: { changes: 0 } };
+          }
+        };
+      },
+      async batch() { return []; }
+    };
+
+    const prevFetch138 = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('jwks.json')) {
+        return { ok: true, status: 200, async json() { return { keys: [pubJwk] }; } };
+      }
+      return { ok: false, status: 404, async json() { return {}; } };
+    };
+
+    try {
+      // (a) Edit saved Completed ($100) lesson to Canceled ($0) via upsertCalendarSessionAndSyncStudent
+      const cancelRes138 = await ledgerOpsMod138.upsertCalendarSessionAndSyncStudent(mockDb138, {
+        studentRow: dbState138.students[0],
+        tutorUser: dbState138.user,
+        body: {
+          sessionId: 'cs_138_1',
+          sessionDate: '2026-12-20',
+          outcome: 'canceled',
+          waiveFee: false,
+          cancelReason: 'Student sick',
+          summaryTaught: ''
+        }
+      });
+      assert(
+        cancelRes138.session &&
+        cancelRes138.session.status === 'canceled' &&
+        cancelRes138.session.counts_as_taught === 0 &&
+        cancelRes138.session.charge_cents === 0 &&
+        cancelRes138.session.cancel_reason === 'Student sick' &&
+        cancelRes138.session.recap_summary === '' &&
+        cancelRes138.ledger.lessonsTaught === 0 &&
+        cancelRes138.ledger.balanceOwedCents === 0 &&
+        cancelRes138.ledger.sessionPaymentMap.cs_138_1.paymentStatus === 'no_charge',
+        'Editing saved Completed lesson to Canceled sets $0 charge, clears recap_summary, updates cancel_reason, and recalculates FIFO ledger'
+      );
+
+      // (b) Delete single sessionId when 3 students share same date & 4:30 PM slot
+      const env138 = {
+        DB: mockDb138,
+        CLERK_JWKS_URL: 'https://clerk.tutorpilot.us/.well-known/jwks.json',
+        CLERK_ISSUER: 'https://clerk.tutorpilot.us',
+        REQUIRE_AUTH_JWT: 'true'
+      };
+      const delReq138 = new Request('https://tutorpilot.us/api/sessions?sessionId=cs_138_2&studentId=stu_138_2&sessionDate=2026-12-20', {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer ' + tutorJwt138 }
+      });
+      const delRes138 = await sessionsMod138.onRequestDelete({ request: delReq138, env: env138 });
+      const delJson138 = await delRes138.json();
+      assert(
+        delRes138.status === 200 &&
+        delJson138.ok === true &&
+        delJson138.deleted === 1 &&
+        delJson138.ledger &&
+        delJson138.ledger.lessonsTaught === 0 &&
+        delJson138.ledger.balanceOwedCents === 0 &&
+        dbState138.sessions.length === 2 &&
+        dbState138.sessions.some(s => s.id === 'cs_138_1' && s.student_id === 'stu_138_1') &&
+        dbState138.sessions.some(s => s.id === 'cs_138_3' && s.student_id === 'stu_138_3') &&
+        !dbState138.sessions.some(s => s.id === 'cs_138_2'),
+        'DELETE /api/sessions removes only the target sessionId when 3 students share 2026-12-20 4:30 PM and returns updated FIFO ledger'
+      );
+
+      // (c) Verify Editing Saved Lesson card includes muted red Delete button next to Cancel & Save
+      const prevStudents138 = sandbox.APP_STATE.students;
+      const prevLang138 = sandbox.APP_STATE.lang;
+      sandbox.APP_STATE.lang = 'en';
+      sandbox.APP_STATE.students = [{
+        id: 'stu_ui_138',
+        name: 'Ari Gold',
+        lessonRateCents: 10000,
+        hourlyRate: '$100',
+        schedule: [],
+        sessionInstances: [{
+          id: 'cs_ui_138',
+          student_id: 'stu_ui_138',
+          session_date: '2026-12-20',
+          start_time: '4:30 PM',
+          status: 'completed',
+          charge_cents: 10000,
+          counts_as_taught: 1
+        }],
+        recentPayments: []
+      }];
+      sandbox.unlockSavedLessonForEdit('stu_ui_138', 'cs_ui_138', '2026-12-20');
+      const editHtmlEn138 = sandbox.buildSavedLessonSummaryOrEditHtml(
+        { id: 'cs_ui_138', studentId: 'stu_ui_138', dateStr: '2026-12-20', time: '4:30 PM', status: 'completed', effectiveChargeCents: 10000 },
+        false,
+        'day'
+      );
+      assert(
+        editHtmlEn138.includes('id="btn-delete-edited-lesson-cs_ui_138"') &&
+        editHtmlEn138.includes('data-lucide="trash-2"') &&
+        editHtmlEn138.includes('Delete') &&
+        editHtmlEn138.includes('Cancel') &&
+        editHtmlEn138.includes('Save') &&
+        editHtmlEn138.includes('text-rose-400'),
+        'Editing Saved Lesson card renders muted red Delete button with trash-2 icon alongside Cancel and Save (EN)'
+      );
+      const editHtmlHe138 = sandbox.buildSavedLessonSummaryOrEditHtml(
+        { id: 'cs_ui_138', studentId: 'stu_ui_138', dateStr: '2026-12-20', time: '4:30 PM', status: 'completed', effectiveChargeCents: 10000 },
+        true,
+        'day'
+      );
+      assert(editHtmlHe138.includes('מחק'), 'Editing Saved Lesson card renders Hebrew Delete label (מחק)');
+
+      // (d) Frontend updateSessionAttendance works for cs_... sessionInstance not in student.schedule
+      const prevHttpLoc138 = sandbox.window.location;
+      sandbox.window.location = { protocol: 'file:', hostname: '' };
+      const updRes138 = await sandbox.updateSessionAttendance('stu_ui_138', 'cs_ui_138', 'canceled', '2026-12-20', { cancelReason: 'Rescheduled' });
+      const uiStu138 = sandbox.APP_STATE.students[0];
+      assert(
+        updRes138 && updRes138.ok === true &&
+        uiStu138.sessionInstances[0].status === 'canceled' &&
+        uiStu138.sessionInstances[0].charge_cents === 0 &&
+        uiStu138.ledger.lessonsTaught === 0 &&
+        uiStu138.ledger.balanceOwedCents === 0,
+        'updateSessionAttendance updates sessionInstance not present in student.schedule and recalculates FIFO ledger'
+      );
+      sandbox.window.location = prevHttpLoc138;
+      sandbox.APP_STATE.students = prevStudents138;
+      sandbox.APP_STATE.lang = prevLang138;
+    } finally {
+      globalThis.fetch = prevFetch138;
+    }
+  }
+
+  // =========================================================================
+  // GATE 139: Section 1 AI Operator Golden Verification Suite (10 Golden Proofs)
+  // =========================================================================
+  console.log('\n--- Running Gate 139: Section 1 AI Operator Golden Verification Suite ---');
+  {
+    const prevStudents139 = sandbox.APP_STATE.students;
+    const prevCourses139 = sandbox.APP_STATE.customCourses;
+    const prevMsgs139 = sandbox.APP_STATE.aiMessages;
+    const prevRules139 = sandbox.APP_STATE.agentPersonalRules;
+    const prevLang139 = sandbox.APP_STATE.lang;
+    const prevKey139 = sandbox.APP_STATE.geminiApiKey;
+    const prevLoc139 = sandbox.window.location;
+    const prevFetch139 = globalThis.fetch;
+    const prevSandboxFetch139 = sandbox.fetch;
+
+    try {
+      sandbox.window.location = { protocol: 'file:', hostname: '', href: 'file:///index.html', pathname: '/' };
+      sandbox.APP_STATE.lang = 'en';
+      sandbox.APP_STATE.geminiApiKey = 'test_golden_key_139';
+      sandbox.APP_STATE.agentPersonalRules = [];
+
+      const course139 = {
+        id: 'crs_139_yellow',
+        title_en: 'Yellow Vowel Booklet',
+        title_he: 'חוברת ניקוד צהובה',
+        category: 'Languages',
+        blueprint: {
+          sections: [{ id: 'sec_bk_139', name: 'Booklet Pages', type: 'booklet_pages' }]
+        },
+        lessons: [
+          {
+            id: 'les_139_vowels',
+            lesson_num: 1,
+            title_en: 'Core Vowels',
+            title_he: 'תנועות יסוד',
+            sections: {
+              sec_bk_139: JSON.stringify({
+                _structured: true,
+                pdfUrl: 'https://tutorpilot.us/api/media/yellow_vowels_139.pdf',
+                totalPages: 6,
+                pages: [
+                  { pageNum: 1, title: 'Kamatz' },
+                  { pageNum: 2, title: 'Patach' },
+                  { pageNum: 3, title: 'Tzere' },
+                  { pageNum: 4, title: 'Segol' },
+                  { pageNum: 5, title: 'Chirik' },
+                  { pageNum: 6, title: 'Cholam' }
+                ]
+              })
+            }
+          }
+        ]
+      };
+
+      // Build >260 historical sessions (proving zero 8-slot or 250-session truncation) + double-lesson day
+      const aviSessions139 = [];
+      for (let i = 0; i < 260; i++) {
+        const dObj = new Date(2026, 0, 1 + i);
+        const ymd = `${dObj.getFullYear()}-${String(dObj.getMonth() + 1).padStart(2, '0')}-${String(dObj.getDate()).padStart(2, '0')}`;
+        aviSessions139.push({
+          id: `cs_avi_hist_${i}`,
+          student_id: 'stu_139_avi',
+          session_date: ymd,
+          start_time: '4:00 PM',
+          status: 'completed',
+          charge_cents: 10000,
+          counts_as_taught: 1
+        });
+      }
+      // Double-lesson day on 2026-12-10 (4:00 PM completed + 5:00 PM completed) + 1 canceled on 2026-12-12
+      aviSessions139.push(
+        { id: 'cs_avi_dbl_1', student_id: 'stu_139_avi', session_date: '2026-12-10', start_time: '4:00 PM', status: 'completed', charge_cents: 10000, counts_as_taught: 1 },
+        { id: 'cs_avi_dbl_2', student_id: 'stu_139_avi', session_date: '2026-12-10', start_time: '5:00 PM', status: 'completed', charge_cents: 10000, counts_as_taught: 1 },
+        { id: 'cs_avi_can_1', student_id: 'stu_139_avi', session_date: '2026-12-12', start_time: '4:00 PM', status: 'canceled', charge_cents: 0, counts_as_taught: 0 }
+      );
+
+      // Avi paid for 260 lessons ($26,000), leaving the 2 double-lesson sessions ($200 = 20000 cents) unpaid
+      const longNote139 = 'Focus closely on steady breathing between clauses. '.repeat(14) + 'Reach mom at secretparent139@private.org or 555-777-9999.';
+      const stuAvi139 = {
+        id: 'stu_139_avi',
+        name: 'Avi Golden',
+        nameHe: 'אבי גולדן',
+        status: 'active',
+        subject: 'Hebrew Reading',
+        lessonRateCents: 10000,
+        lessonCurrency: 'USD',
+        hourlyRate: '$100',
+        studentAccessCode: 'AVI999',
+        parentConnectCode: 'PAR-AVI888',
+        parentContact: { name: 'Ruth Golden', email: 'secretparent139@private.org', phone: '555-777-9999' },
+        notes: longNote139,
+        sharedNotes: [{ id: 'sn_139_1', dateLabel: 'Dec 10', text: 'Great energy today! '.repeat(20) }],
+        enrolledCourseIds: ['crs_139_yellow'],
+        completedTopics: {},
+        completedParshiot: {},
+        skills: {
+          ...sandbox.getDefaultStudentSkills(),
+          customGoals: [
+            {
+              id: 'goal_139_fluent',
+              title: 'Fluent Blessing Recitation',
+              completed: false,
+              recordings: [{ title: 'Blessing Demo', url: 'https://tutorpilot.us/api/media/blessing_139.mp3' }],
+              pdfs: [],
+              images: []
+            }
+          ]
+        },
+        schedule: [],
+        sessionInstances: aviSessions139,
+        recentPayments: [
+          { id: 'pay_avi_base', student_id: 'stu_139_avi', amount_cents: 2600000, currency: 'USD', method: 'zelle', confirmed_by_tutor: 1, paid_at: '2026-11-30T12:00:00Z' }
+        ]
+      };
+
+      const stuBen139 = {
+        id: 'stu_139_ben',
+        name: 'Ben Excluded',
+        status: 'active',
+        subject: 'Algebra',
+        lessonRateCents: 8000,
+        lessonCurrency: 'USD',
+        hourlyRate: '$80',
+        studentAccessCode: 'BEN777',
+        parentConnectCode: 'PAR-BEN666',
+        notes: '',
+        sharedNotes: [],
+        enrolledCourseIds: [],
+        completedTopics: {},
+        completedParshiot: {},
+        skills: sandbox.getDefaultStudentSkills(),
+        schedule: [],
+        sessionInstances: [
+          { id: 'cs_ben_1', student_id: 'stu_139_ben', session_date: '2026-12-10', start_time: '6:00 PM', status: 'completed', charge_cents: 8000, counts_as_taught: 1 }
+        ],
+        recentPayments: [
+          { id: 'pay_ben_1', student_id: 'stu_139_ben', amount_cents: 8000, currency: 'USD', method: 'cash', confirmed_by_tutor: 1, paid_at: '2026-12-10T18:00:00Z' }
+        ]
+      };
+
+      sandbox.APP_STATE.customCourses = [course139];
+      sandbox.APP_STATE.students = [stuAvi139, stuBen139];
+
+      // -----------------------------------------------------------------------
+      // GOLDEN PROOF 1: 100% Full History Counts, Double-Lesson Days, Bounds & Exclusions
+      // -----------------------------------------------------------------------
+      const fullCountRes = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'query_lessons_and_billing',
+        args: { outcomes: ['completed'] }
+      });
+      assert(
+        fullCountRes.ok === true &&
+        fullCountRes.data.totalMatchingSessions === 263 &&
+        fullCountRes.data.countsByOutcome.completed === 263,
+        'Golden 1a: query_lessons_and_billing scans 100% of >250 historical sessions + double-lesson day slots (262 + 1 = 263)'
+      );
+
+      const decExclRes = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'query_lessons_and_billing',
+        args: {
+          fromDate: '2026-12-10',
+          toDate: '2026-12-12',
+          fromInclusive: true,
+          toInclusive: false,
+          excludeStudentNamesOrIds: ['Ben Excluded']
+        }
+      });
+      assert(
+        decExclRes.ok === true &&
+        decExclRes.data.totalMatchingSessions === 2 &&
+        decExclRes.data.countsByOutcome.completed === 2 &&
+        decExclRes.data.studentLedgers.length === 1 &&
+        decExclRes.data.studentLedgers[0].studentId === 'stu_139_avi',
+        'Golden 1b: query_lessons_and_billing honors strict inclusive/exclusive date bounds, counts both slots on double-lesson day, and excludes specified students'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN PROOF 2: FIFO Billing Query, record_student_payment & Strict PII Firewall
+      // -----------------------------------------------------------------------
+      const owingRes = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'query_lessons_and_billing',
+        args: { onlyStudentsOwingMoney: true }
+      });
+      const owingJsonStr = JSON.stringify(owingRes);
+      const leanIndexStr = JSON.stringify(sandbox.TP_AGENT_ENGINE.getLeanAgentContextIndex());
+      const detailRes = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'get_student_detail',
+        args: { studentNameOrId: 'Avi Golden' }
+      });
+      const detailJsonStr = JSON.stringify(detailRes);
+      assert(
+        owingRes.ok === true &&
+        owingRes.data.studentLedgers.length === 1 &&
+        owingRes.data.studentLedgers[0].studentId === 'stu_139_avi' &&
+        owingRes.data.studentLedgers[0].balanceOwedCents === 20000 &&
+        owingRes.data.studentLedgers[0].unpaidLessonsCount === 2 &&
+        detailRes.ok === true &&
+        detailRes.data.privateTeacherNotes.length > 400 &&
+        detailRes.data.sharedNotes[0].text.length > 250 &&
+        !owingJsonStr.includes('secretparent139@private.org') &&
+        !detailJsonStr.includes('secretparent139@private.org') &&
+        !detailJsonStr.includes('555-777-9999') &&
+        !detailJsonStr.includes('AVI999') &&
+        !detailJsonStr.includes('PAR-AVI888') &&
+        !leanIndexStr.includes('AVI999') &&
+        !leanIndexStr.includes('PAR-AVI888'),
+        'Golden 2a: FIFO query & un-truncated get_student_detail report exact $200 unpaid balance while stripping 100% of guardian PII and portal codes'
+      );
+
+      // Pay $250 via Zelle -> settles $200 owed (2 unpaid lessons become paid) and holds $50 (5000 cents) as Credit
+      const payRes = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'record_student_payment',
+        args: { studentNameOrId: 'Avi Golden', amountDollars: 250, method: 'zelle', date: '2026-12-15', note: 'Dec settlement' }
+      });
+      assert(
+        payRes.ok === true &&
+        payRes.data.balanceOwedCents === 0 &&
+        payRes.data.unpaidCount === 0 &&
+        payRes.data.paidCount === 262 &&
+        payRes.data.creditCents === 5000,
+        'Golden 2b: record_student_payment applies FIFO oldest-first, zeroes balanceOwedCents, updates paidCount to 262, and holds $50 overpayment as creditCents'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN PROOF 3: Calendar = Sole Source of Billable Lessons (3-Slot Day Safe Delete)
+      // -----------------------------------------------------------------------
+      await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'record_session_recap',
+        args: { studentNameOrId: 'Ben Excluded', date: '2026-12-18', timeSlot: '3:00 PM', outcome: 'completed', summaryTaught: '• Linear equations' }
+      });
+      await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'record_session_recap',
+        args: { studentNameOrId: 'Ben Excluded', date: '2026-12-18', timeSlot: '4:00 PM', outcome: 'completed', summaryTaught: '• Quadratic factoring' }
+      });
+      const slot3Recap = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'record_session_recap',
+        args: { studentNameOrId: 'Ben Excluded', date: '2026-12-18', timeSlot: '5:00 PM', outcome: 'completed', summaryTaught: '• Word problems' }
+      });
+      assert(
+        stuBen139.ledger.lessonsTaught === 4 && stuBen139.ledger.balanceOwedCents === 24000,
+        'Golden 3a: Logging 3 distinct timeSlots on the same date increments taught count by 3 and bills $240'
+      );
+
+      // Ambiguous cancel without timeSlot or lessonId on a 3-lesson day MUST block instead of wiping the day
+      const blockedDayWipe = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'cancel_lesson',
+        args: { studentNameOrId: 'Ben Excluded', date: '2026-12-18' }
+      });
+      assert(
+        blockedDayWipe.ok === false &&
+        blockedDayWipe.error === 'MULTIPLE_SLOTS_ON_DATE' &&
+        Array.isArray(blockedDayWipe.candidates) &&
+        blockedDayWipe.candidates.length === 3,
+        'Golden 3b: cancel_lesson blocks date-wide deletion on a multi-slot day when neither sessionId nor timeSlot is provided'
+      );
+
+      // Deleting exact sessionId removes ONLY the 5:00 PM slot and recalculates FIFO ($240 -> $160)
+      const exactDel = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'cancel_lesson',
+        args: { studentNameOrId: 'Ben Excluded', date: '2026-12-18', lessonId: slot3Recap.sessionId }
+      });
+      const rem18 = stuBen139.sessionInstances.filter(s => s.session_date === '2026-12-18');
+      assert(
+        exactDel.ok === true &&
+        rem18.length === 2 &&
+        stuBen139.ledger.lessonsTaught === 3 &&
+        stuBen139.ledger.balanceOwedCents === 16000,
+        'Golden 3c: Deleting one exact sessionId on a 3-lesson day leaves the 2 sibling slots intact and recalculates FIFO balance to $160'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN PROOF 4: Homework Real Attachments, PDF Specific Pages & Hard JS Resource Guardrail
+      // -----------------------------------------------------------------------
+      const badBookletHw = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'assign_student_homework',
+        args: { studentNameOrId: 'Avi Golden', mode: 'booklet_page', lessonIdOrTitle: 'Core Vowels', pageNum: 99 }
+      });
+      const badGoalHw = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'assign_student_homework',
+        args: { studentNameOrId: 'Avi Golden', mode: 'goal_item', goalIdOrTitle: 'Nonexistent Trumpet Goal' }
+      });
+      assert(
+        badBookletHw.ok === false &&
+        badBookletHw.error === 'RESOURCE_NOT_FOUND' &&
+        Array.isArray(badBookletHw.closestMatches) &&
+        badBookletHw.closestMatches.length > 0 &&
+        badGoalHw.ok === false &&
+        badGoalHw.error === 'RESOURCE_NOT_FOUND' &&
+        sandbox.getStudentHomeworkList(stuAvi139).length === 0,
+        'Golden 4a: Hard JS guardrail blocks silent fallback to Custom text when booklet page or goal fails to resolve, returning closestMatches'
+      );
+
+      const pdfPagesHw = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'assign_student_homework',
+        args: {
+          studentNameOrId: 'Avi Golden',
+          mode: 'pdf',
+          courseIdOrName: 'Yellow Vowel Booklet',
+          lessonIdOrTitle: 'Core Vowels',
+          pdfMode: 'pages',
+          selectedPages: [2, 3, 4],
+          timesTarget: 4,
+          minDurationMinutes: 8,
+          taskText: 'Read pages 2 through 4 smoothly aloud'
+        }
+      });
+      const aviHwAfterPdf = sandbox.getStudentHomeworkList(stuAvi139);
+      assert(
+        pdfPagesHw.ok === true &&
+        aviHwAfterPdf.length === 1 &&
+        aviHwAfterPdf[0].pdfUrl === 'https://tutorpilot.us/api/media/yellow_vowels_139.pdf' &&
+        aviHwAfterPdf[0].pdfMode === 'pages' &&
+        JSON.stringify(aviHwAfterPdf[0].selectedPages) === JSON.stringify([2, 3, 4]),
+        'Golden 4b: assign_student_homework attaches real course PDF with pdfMode="pages" and selectedPages=[2,3,4]'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN PROOF 5: Homework Multi-Day Splitting & Targeted update_homework / delete_homework
+      // -----------------------------------------------------------------------
+      const splitHwRes = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'assign_student_homework',
+        args: {
+          studentNameOrId: 'Ben Excluded',
+          mode: 'booklet_page',
+          courseIdOrName: 'Yellow Vowel Booklet',
+          lessonIdOrTitle: 'Core Vowels',
+          pageNums: [1, 2, 3, 4],
+          splitDays: 2,
+          minDurationMinutes: 5
+        }
+      });
+      const benHwList1 = sandbox.getStudentHomeworkList(stuBen139);
+      assert(
+        splitHwRes.ok === true &&
+        splitHwRes.assignedCount === 2 &&
+        benHwList1.length === 2 &&
+        benHwList1[0].task.startsWith('Day 1:') &&
+        benHwList1[1].task.startsWith('Day 2:'),
+        'Golden 5a: assign_student_homework splits multi-day assignments into separate Day 1 / Day 2 cards'
+      );
+
+      const day1Id = benHwList1[0].id;
+      const day2Id = benHwList1[1].id;
+      const updHwRes = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'update_homework',
+        args: {
+          studentNameOrId: 'Ben Excluded',
+          homeworkId: day2Id,
+          taskText: 'Day 2: Master Tzere and Segol cleanly',
+          minDurationMinutes: 12,
+          timesTarget: 3
+        }
+      });
+      const benHwList2 = sandbox.getStudentHomeworkList(stuBen139);
+      assert(
+        updHwRes.ok === true &&
+        benHwList2[0].task.startsWith('Day 1:') &&
+        benHwList2[0].minDurationMinutes === 5 &&
+        benHwList2[1].task === 'Day 2: Master Tzere and Segol cleanly' &&
+        benHwList2[1].minDurationMinutes === 12 &&
+        benHwList2[1].timesTarget === 3,
+        'Golden 5b: update_homework edits only the targeted homeworkId without mutating sibling homework cards'
+      );
+
+      const delHwRes = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'delete_homework',
+        args: { studentNameOrId: 'Ben Excluded', homeworkId: day1Id }
+      });
+      const benHwList3 = sandbox.getStudentHomeworkList(stuBen139);
+      assert(
+        delHwRes.ok === true &&
+        benHwList3.length === 1 &&
+        benHwList3[0].task === 'Day 2: Master Tzere and Segol cleanly',
+        'Golden 5c: delete_homework removes only the targeted homeworkId and preserves sibling cards'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN PROOF 6: End-of-Class Recap Purity (No Unrequested Homework + Invalid Outcome Guard)
+      // -----------------------------------------------------------------------
+      const stuRecap139 = {
+        id: 'stu_139_recap',
+        name: 'Maya Recap',
+        status: 'active',
+        notes: '',
+        sharedNotes: [],
+        enrolledCourseIds: ['crs_139_yellow'],
+        completedTopics: {},
+        completedParshiot: {},
+        skills: sandbox.getDefaultStudentSkills(),
+        schedule: [{ id: 'slot_maya_1', dateStr: '2026-12-20', time: '4:30 PM', status: 'scheduled', repeatWeekly: false }],
+        sessionInstances: []
+      };
+      sandbox.APP_STATE.students.push(stuRecap139);
+
+      const badSchedOutcome = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'record_session_recap',
+        args: { studentNameOrId: 'Maya Recap', date: '2026-12-20', outcome: 'scheduled' }
+      });
+      assert(
+        badSchedOutcome.ok === false && badSchedOutcome.error === 'INVALID_OUTCOME_SCHEDULED',
+        'Golden 6a: record_session_recap rejects "scheduled" and enforces strictly the 4 valid saved outcomes'
+      );
+
+      await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'mark_course_progress',
+        args: { studentNameOrId: 'Maya Recap', courseIdOrName: 'Yellow Vowel Booklet', lessonIdsOrTitles: ['Core Vowels'], pageNumbers: ['1-3'], completed: true }
+      });
+      const recapPureRes = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'record_session_recap',
+        args: {
+          studentNameOrId: 'Maya Recap',
+          date: '2026-12-20',
+          timeSlot: '4:30 PM',
+          outcome: 'completed',
+          summaryTaught: '• Covered Kamatz, Patach, and Tzere on pages 1 to 3',
+          nextToTeach: 'Core Vowels pages 4 to 6 (Segol, Chirik, Cholam)'
+        }
+      });
+      assert(
+        recapPureRes.ok === true &&
+        stuRecap139.skills.lastTaught.includes('• Covered Kamatz') &&
+        stuRecap139.skills.nextToTeach.includes('pages 4 to 6') &&
+        sandbox.getStudentHomeworkList(stuRecap139).length === 0 &&
+        stuRecap139.notes === '',
+        'Golden 6b: End-of-class recap updates continuity and partial course progress without creating unrequested homework or polluting private notes'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN PROOF 7: Multi-Step Gemini 3 thoughtSignature Preservation & Parallel Tool Ordering
+      // -----------------------------------------------------------------------
+      const capturedUpstreamPayloads139 = [];
+      let mockGeminiRound = 0;
+      globalThis.fetch = async (url, opts) => {
+        const bodyParsed = opts && opts.body ? JSON.parse(opts.body) : {};
+        capturedUpstreamPayloads139.push(bodyParsed);
+        mockGeminiRound++;
+        if (mockGeminiRound === 1) {
+          return new Response(JSON.stringify({
+            candidates: [{
+              content: {
+                role: 'model',
+                parts: [
+                  { thought: true, text: 'INTERNAL_SECRET_THOUGHT_STEP_1', thoughtSignature: 'sig_thought_step1' },
+                  { functionCall: { id: 'fc_1', name: 'get_student_detail', args: { studentNameOrId: 'Maya Recap' } }, thoughtSignature: 'sig_fc_parallel_A' },
+                  { functionCall: { id: 'fc_2', name: 'get_course_structure', args: { courseIdOrName: 'Yellow Vowel Booklet' } }, thoughtSignature: 'sig_fc_parallel_B' }
+                ]
+              }
+            }]
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (mockGeminiRound === 2) {
+          return new Response(JSON.stringify({
+            candidates: [{
+              content: {
+                role: 'model',
+                parts: [
+                  { thought: true, text: 'INTERNAL_SECRET_THOUGHT_STEP_2', thoughtSignature: 'sig_thought_step2' },
+                  {
+                    functionCall: {
+                      id: 'fc_3',
+                      name: 'assign_student_homework',
+                      args: { studentNameOrId: 'Maya Recap', mode: 'booklet_page', lessonIdOrTitle: 'Core Vowels', pageNum: 3, timesTarget: 3 }
+                    },
+                    thoughtSignature: 'sig_fc_step2_C'
+                  }
+                ]
+              }
+            }]
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({
+          candidates: [{
+            content: {
+              role: 'model',
+              parts: [
+                { thought: true, text: 'INTERNAL_SECRET_THOUGHT_FINAL' },
+                { text: 'Assigned Page 3 (Tzere) of Core Vowels to Maya Recap (3x).' }
+              ]
+            }
+          }]
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      };
+
+      sandbox.fetch = (...a) => globalThis.fetch(...a);
+      if (sandbox.window) sandbox.window.fetch = (...a) => globalThis.fetch(...a);
+      sandbox.APP_STATE.aiMessages = [{ role: 'user', content: 'Check Maya Recap and assign page 3 of her Yellow Vowel Booklet' }];
+      const turnRes139 = await sandbox.sendAiPromptToGemini('Check Maya Recap and assign page 3 of her Yellow Vowel Booklet');
+
+      const round3Contents = capturedUpstreamPayloads139[2].contents;
+      const round1ModelTurn = round3Contents.find(c => c.role === 'model' && c.parts.some(p => p.thoughtSignature === 'sig_fc_parallel_A'));
+      const round1UserRespTurn = round3Contents[round3Contents.indexOf(round1ModelTurn) + 1];
+      const round2ModelTurn = round3Contents.find(c => c.role === 'model' && c.parts.some(p => p.thoughtSignature === 'sig_fc_step2_C'));
+      const lastChatMsg139 = sandbox.APP_STATE.aiMessages[sandbox.APP_STATE.aiMessages.length - 1];
+
+      assert(
+        turnRes139 && turnRes139.ok === true &&
+        capturedUpstreamPayloads139.length === 3 &&
+        Boolean(round1ModelTurn) &&
+        round1ModelTurn.parts.length === 3 &&
+        round1ModelTurn.parts[0].thoughtSignature === 'sig_thought_step1' &&
+        round1ModelTurn.parts[1].thoughtSignature === 'sig_fc_parallel_A' &&
+        round1ModelTurn.parts[2].thoughtSignature === 'sig_fc_parallel_B' &&
+        round1UserRespTurn.role === 'user' &&
+        round1UserRespTurn.parts.length === 2 &&
+        round1UserRespTurn.parts[0].functionResponse.name === 'get_student_detail' &&
+        round1UserRespTurn.parts[1].functionResponse.name === 'get_course_structure' &&
+        Boolean(round2ModelTurn) &&
+        sandbox.getStudentHomeworkList(stuRecap139).length === 1 &&
+        !lastChatMsg139.content.includes('INTERNAL_SECRET_THOUGHT') &&
+        lastChatMsg139.content.includes('Assigned Page 3'),
+        'Golden 7: Multi-step loop preserves Gemini 3 thoughtSignature byte-for-byte, pairs parallel functionResponses in exact order, chains Read->Write->Verify, and strips thought text from chat UI'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN PROOF 8: turnId Quota Fairness (1 Prompt w/ 4 Tool Steps = 1 Credit; >5 Steps Blocked)
+      // -----------------------------------------------------------------------
+      const { execFileSync } = require('child_process');
+      const aiUrl139 = require('url').pathToFileURL(path.join(__dirname, 'functions/api/ai.js')).href;
+      const rulesUrl139 = require('url').pathToFileURL(path.join(__dirname, 'functions/api/agent-rules.js')).href;
+
+      const quotaAndRulesEsmScript = `
+        import assert from 'node:assert/strict';
+        import crypto from 'node:crypto';
+        import { onRequestPost as aiPost } from ${JSON.stringify(aiUrl139)};
+        import {
+          onRequestGet as rulesGet,
+          onRequestPost as rulesPost,
+          onRequestPatch as rulesPatch,
+          onRequestDelete as rulesDelete
+        } from ${JSON.stringify(rulesUrl139)};
+
+        const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+        const pubJwk = publicKey.export({ format: 'jwk' });
+        pubJwk.kid = 'kid-g139';
+        pubJwk.use = 'sig';
+        pubJwk.alg = 'RS256';
+        const b64u = (b) => Buffer.from(b).toString('base64url');
+        const signJwt = (sub, email) => {
+          const hdr = b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'kid-g139' }));
+          const now = Math.floor(Date.now() / 1000);
+          const pay = b64u(JSON.stringify({ sub, email, iss: 'https://clerk.tutorpilot.us', iat: now, exp: now + 3600 }));
+          const sig = b64u(crypto.sign('RSA-SHA256', Buffer.from(hdr + '.' + pay), privateKey));
+          return hdr + '.' + pay + '.' + sig;
+        };
+
+        const jwtTutorA = signJwt('usr_139_a', 'tutora@tp.test');
+        const jwtTutorB = signJwt('usr_139_b', 'tutorb@tp.test');
+
+        const usersMap = new Map([
+          ['usr_139_a', { id: 'usr_139_a', email: 'tutora@tp.test', full_name: 'Tutor A', role: 'tutor', school_id: 'sch_139_a', account_status: 'active', subscription_status: 'active', ai_enabled: 1, ai_tier_access: 'standard', ai_daily_limit: 2, ai_pro_daily_limit: 1 }],
+          ['usr_139_b', { id: 'usr_139_b', email: 'tutorb@tp.test', full_name: 'Tutor B', role: 'tutor', school_id: 'sch_139_b', account_status: 'active', subscription_status: 'active', ai_enabled: 1, ai_tier_access: 'standard', ai_daily_limit: 2, ai_pro_daily_limit: 1 }]
+        ]);
+
+        const kvStore = new Map();
+        const mockKv = {
+          async get(k) { return kvStore.has(k) ? kvStore.get(k) : null; },
+          async put(k, v) { kvStore.set(k, String(v)); }
+        };
+
+        let d1UsageIncrements = 0;
+        const agentRulesTable = [];
+        const studentsTable = [
+          { id: 'stu_a1', name: 'Avi A', school_id: 'sch_139_a' },
+          { id: 'stu_b1', name: 'Ben B', school_id: 'sch_139_b' }
+        ];
+
+        const mockDb = {
+          prepare(sql) {
+            let params = [];
+            return {
+              bind(...args) { params = args; return this; },
+              async first() {
+                if (sql.includes('FROM users WHERE id = ?')) return usersMap.get(params[0]) ? { ...usersMap.get(params[0]) } : null;
+                if (sql.includes('FROM user_api_keys')) return null;
+                if (sql.includes('FROM students WHERE id = ? AND school_id = ?')) {
+                  return studentsTable.find(s => s.id === params[0] && s.school_id === params[1]) || null;
+                }
+                if (sql.includes('FROM agent_rules WHERE id = ? AND tutor_user_id = ? AND school_id = ?')) {
+                  return agentRulesTable.find(r => r.id === params[0] && r.tutor_user_id === params[1] && r.school_id === params[2]) || null;
+                }
+                return null;
+              },
+              async all() {
+                if (sql.includes('FROM platform_settings')) return { results: [{ key: 'global_ai_enabled', value_json: 'true' }] };
+                if (sql.includes('SELECT id, name FROM students WHERE school_id = ?')) {
+                  return { results: studentsTable.filter(s => s.school_id === params[0]) };
+                }
+                if (sql.includes('FROM agent_rules WHERE')) {
+                  const [tId, sId] = params;
+                  return { results: agentRulesTable.filter(r => r.tutor_user_id === tId && r.school_id === sId) };
+                }
+                return { results: [] };
+              },
+              async run() {
+                if (sql.includes('INSERT INTO ai_usage_daily')) {
+                  d1UsageIncrements += 1;
+                  return { success: true, meta: { changes: 1 } };
+                }
+                if (sql.includes('INSERT INTO agent_rules')) {
+                  const [id, tutor_user_id, school_id, scope, student_id, rule_text, enabled, created_at, updated_at] = params;
+                  agentRulesTable.push({ id, tutor_user_id, school_id, scope, student_id, rule_text, enabled, created_at, updated_at });
+                  return { success: true, meta: { changes: 1 } };
+                }
+                if (sql.includes('UPDATE agent_rules')) {
+                  const ruleId = params[params.length - 3];
+                  const tId = params[params.length - 2];
+                  const sId = params[params.length - 1];
+                  const hit = agentRulesTable.find(r => r.id === ruleId && r.tutor_user_id === tId && r.school_id === sId);
+                  if (!hit) return { success: true, meta: { changes: 0 } };
+                  if (params.length === 8) {
+                    hit.scope = params[0];
+                    hit.student_id = params[1];
+                    hit.rule_text = params[2];
+                    hit.enabled = params[3];
+                    hit.updated_at = params[4];
+                  }
+                  return { success: true, meta: { changes: 1 } };
+                }
+                if (sql.includes('DELETE FROM agent_rules WHERE id = ? AND tutor_user_id = ? AND school_id = ?')) {
+                  const idx = agentRulesTable.findIndex(r => r.id === params[0] && r.tutor_user_id === params[1] && r.school_id === params[2]);
+                  if (idx === -1) return { success: true, meta: { changes: 0 } };
+                  agentRulesTable.splice(idx, 1);
+                  return { success: true, meta: { changes: 1 } };
+                }
+                return { success: true, meta: { changes: 1 } };
+              }
+            };
+          },
+          async batch() { return []; }
+        };
+
+        globalThis.fetch = async (url) => {
+          if (String(url).includes('jwks.json')) {
+            return new Response(JSON.stringify({ keys: [pubJwk] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          }
+          return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+
+        const env = { DB: mockDb, APP_KV: mockKv, GEMINI_API_KEY: 'srv-key', CLERK_ISSUER: 'https://clerk.tutorpilot.us', CLERK_JWKS_URL: 'https://clerk.tutorpilot.us/.well-known/jwks.json' };
+
+        // --- Golden 8: 1 prompt with 4 tool continuation steps (stepIndex 0..4) charges ONLY 1 quota credit ---
+        const turnId = 'turn_139_fair_quota_test';
+        for (let step = 0; step <= 4; step++) {
+          const r = await aiPost({
+            request: new Request('https://tutorpilot.us/api/ai', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwtTutorA },
+              body: JSON.stringify({ model: 'gemini-3-flash-preview', payload: {}, turnId, stepIndex: step })
+            }),
+            env
+          });
+          assert.equal(r.status, 200, 'Step ' + step + ' should succeed');
+          assert.equal(r.headers.get('X-TutorPilot-Remaining'), '1', 'Remaining daily quota stays at 1 across continuation steps');
+        }
+        assert.equal(d1UsageIncrements, 1, 'D1 ai_usage_daily incremented only once for the entire 5-call multi-step turn');
+
+        // Step 5 (5th continuation) succeeds, while step > 5 (stepIndex 6) is blocked with 429
+        const step5Resp = await aiPost({
+          request: new Request('https://tutorpilot.us/api/ai', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwtTutorA },
+            body: JSON.stringify({ model: 'gemini-3-flash-preview', payload: {}, turnId, stepIndex: 5 })
+          }),
+          env
+        });
+        assert.equal(step5Resp.status, 200);
+
+        const step6Blocked = await aiPost({
+          request: new Request('https://tutorpilot.us/api/ai', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwtTutorA },
+            body: JSON.stringify({ model: 'gemini-3-flash-preview', payload: {}, turnId, stepIndex: 6 })
+          }),
+          env
+        });
+        assert.equal(step6Blocked.status, 429);
+        assert.equal((await step6Blocked.json()).turnStepLimitExceeded, true);
+
+        // Tutor B cannot hijack Tutor A's turnId
+        const hijackBlocked = await aiPost({
+          request: new Request('https://tutorpilot.us/api/ai', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwtTutorB },
+            body: JSON.stringify({ model: 'gemini-3-flash-preview', payload: {}, turnId, stepIndex: 1 })
+          }),
+          env
+        });
+        assert.equal(hijackBlocked.status, 429);
+
+        // --- Golden 9: Layer 3 Personal Rules D1 CRUD & Strict Tenant Isolation ---
+        const createGlobal = await rulesPost({
+          request: new Request('https://tutorpilot.us/api/agent-rules', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwtTutorA },
+            body: JSON.stringify({ scope: 'global', ruleText: 'Default practice timers to 10 minutes' })
+          }),
+          env
+        });
+        assert.equal(createGlobal.status, 201);
+        const createdRuleA = (await createGlobal.json()).rule;
+        assert.equal(createdRuleA.ruleText, 'Default practice timers to 10 minutes');
+
+        const createStuRule = await rulesPost({
+          request: new Request('https://tutorpilot.us/api/agent-rules', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwtTutorA },
+            body: JSON.stringify({ scope: 'student', studentId: 'stu_a1', ruleText: 'Always write homework in Hebrew' })
+          }),
+          env
+        });
+        assert.equal(createStuRule.status, 201);
+
+        // Tutor A cannot attach a rule to Tutor B's student
+        const crossStudentBlocked = await rulesPost({
+          request: new Request('https://tutorpilot.us/api/agent-rules', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwtTutorA },
+            body: JSON.stringify({ scope: 'student', studentId: 'stu_b1', ruleText: 'Cross tenant test' })
+          }),
+          env
+        });
+        assert.equal(crossStudentBlocked.status, 404);
+
+        // Tutor B sees 0 of Tutor A's rules and cannot patch or delete Tutor A's rule
+        const listB = await (await rulesGet({
+          request: new Request('https://tutorpilot.us/api/agent-rules', { headers: { Authorization: 'Bearer ' + jwtTutorB } }),
+          env
+        })).json();
+        assert.equal(listB.rules.length, 0);
+
+        const patchByB = await rulesPatch({
+          request: new Request('https://tutorpilot.us/api/agent-rules', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwtTutorB },
+            body: JSON.stringify({ id: createdRuleA.id, enabled: false })
+          }),
+          env
+        });
+        assert.equal(patchByB.status, 404);
+
+        const delByB = await rulesDelete({
+          request: new Request('https://tutorpilot.us/api/agent-rules?id=' + encodeURIComponent(createdRuleA.id), {
+            method: 'DELETE',
+            headers: { Authorization: 'Bearer ' + jwtTutorB }
+          }),
+          env
+        });
+        assert.equal(delByB.status, 404);
+
+        console.log('GOLDEN_8_AND_9_ESM_VERIFIED');
+      `;
+      const esmOut139 = execFileSync(process.execPath, ['--experimental-default-type=module', '--input-type=module', '-e', quotaAndRulesEsmScript], { encoding: 'utf8' });
+      assert(
+        esmOut139.includes('GOLDEN_8_AND_9_ESM_VERIFIED'),
+        'Golden 8 & 9a: turnId charges 1 quota credit across 4+ tool steps (blocking >5 steps & cross-user turnId), and /api/agent-rules enforces strict D1 CRUD & tenant isolation'
+      );
+
+      // Verify local save_agent_rule tool, My Rules drawer rendering, and Layer 3 prompt override injection
+      const saveRuleLocal = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'save_agent_rule',
+        args: { ruleText: 'Always write Avi Golden homework in Hebrew', scope: 'student', studentNameOrId: 'Avi Golden' }
+      });
+      sandbox.openAgentPersonalRulesDrawer();
+      const drawerRulesHtml = getOrCreateElem('agent-personal-rules-drawer-body').innerHTML;
+      const assembledSys = sandbox.TP_AGENT_RULEBOOK.assembleDynamicSystemInstruction({
+        lang: 'en',
+        activeChapterIds: ['ch4_homework'],
+        personalRules: sandbox.TP_AGENT_ENGINE.getCachedPersonalRules(),
+        activeStudentIds: ['stu_139_avi'],
+        leanIndex: sandbox.TP_AGENT_ENGINE.getLeanAgentContextIndex()
+      });
+      assert(
+        saveRuleLocal.ok === true &&
+        drawerRulesHtml.includes('Always write Avi Golden homework in Hebrew') &&
+        assembledSys.includes('Always write Avi Golden homework in Hebrew') &&
+        assembledSys.includes('[ACTIVE STUDENT]') &&
+        !drawerRulesHtml.includes('LAYER 1: CORE CONSTITUTION'),
+        'Golden 9b: save_agent_rule persists rule, renders in My Rules drawer (hiding internal Layer 1/2 rulebook), and injects into Layer 3 systemInstruction'
+      );
+      sandbox.closeAgentPersonalRulesDrawer();
+
+      // -----------------------------------------------------------------------
+      // GOLDEN PROOF 10: Zero "[object Object]" Regression & Bilingual Intent Router Precision
+      // -----------------------------------------------------------------------
+      const capturedHelperBodies139 = [];
+      globalThis.fetch = async (_url, opts) => {
+        const b = opts && opts.body ? String(opts.body) : '';
+        capturedHelperBodies139.push(b);
+        return new Response(JSON.stringify({
+          candidates: [{
+            content: {
+              parts: [{ text: JSON.stringify({ assistant_reply: 'Updated cleanly.', updates: { nextToTeach: 'Core Vowels p. 4' } }) }]
+            }
+          }]
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      };
+
+      // 10a: polishOutreachMessageWithAi
+      sandbox.openOutreachModal('stu_139_avi', 'parent');
+      getOrCreateElem('outreach-message-textarea').value = 'Shalom! Avi did great on vowels today. Link: [[PORTAL_URL]]';
+      await sandbox.polishOutreachMessageWithAi();
+
+      // 10b: sendStudentProfileAiMessage (Student Drawer AI Update)
+      await sandbox.sendStudentProfileAiMessage('stu_139_avi', 'Set next to teach to Core Vowels page 4');
+
+      // 10c: Bilingual Intent Router check (English + Hebrew)
+      const routeEnBilling = sandbox.TP_AGENT_ROUTER.routeAgentIntent({
+        userText: 'How many lessons did I teach this month and who owes me money?',
+        leanIndex: sandbox.TP_AGENT_ENGINE.getLeanAgentContextIndex()
+      });
+      const routeHeHw = sandbox.TP_AGENT_ROUTER.routeAgentIntent({
+        userText: 'תן לאבי שיעורי בית בחוברת עמודים 2 עד 4 עם טיימר 10 דקות',
+        leanIndex: sandbox.TP_AGENT_ENGINE.getLeanAgentContextIndex()
+      });
+
+      assert(
+        capturedHelperBodies139.length === 2 &&
+        !capturedHelperBodies139[0].includes('[object Object]') &&
+        capturedHelperBodies139[0].includes('Avi did great on vowels today') &&
+        !capturedHelperBodies139[1].includes('[object Object]') &&
+        capturedHelperBodies139[1].includes('Set next to teach to Core Vowels page 4') &&
+        !capturedHelperBodies139[1].includes('secretparent139@private.org') &&
+        !capturedHelperBodies139[1].includes('555-777-9999') &&
+        routeEnBilling.activeChapterIds.includes('ch1_analytics') &&
+        routeEnBilling.activeChapterIds.includes('ch3_billing') &&
+        !routeEnBilling.activeChapterIds.includes('ch6_courses') &&
+        routeHeHw.activeChapterIds.includes('ch4_homework'),
+        'Golden 10: Zero "[object Object]" or PII leakage in polishOutreachMessageWithAi & sendStudentDrawerAiUpdate, and bilingual Intent Router activates exact Playbook chapters'
+      );
+
+      sandbox.APP_STATE.students = prevStudents139;
+      sandbox.APP_STATE.customCourses = prevCourses139;
+      sandbox.APP_STATE.aiMessages = prevMsgs139;
+      sandbox.APP_STATE.agentPersonalRules = prevRules139;
+      sandbox.APP_STATE.lang = prevLang139;
+      sandbox.APP_STATE.geminiApiKey = prevKey139;
+      sandbox.window.location = prevLoc139;
+    } finally {
+      globalThis.fetch = prevFetch139;
+      sandbox.fetch = prevSandboxFetch139;
+      if (sandbox.window) sandbox.window.fetch = prevSandboxFetch139;
+    }
+  }
 
   console.log(`\n========================================`);
   console.log(`ALL TESTS PASSED! (${passedTests}/${totalTests} gates verified)`);

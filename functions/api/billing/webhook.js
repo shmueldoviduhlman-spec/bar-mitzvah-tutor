@@ -48,13 +48,16 @@ export async function onRequestPost(context) {
     return new Response(JSON.stringify({ error: 'Missing event id or type' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
   }
 
-  // Idempotency check
-  const seen = await env.DB.prepare('SELECT event_id FROM billing_webhook_events WHERE event_id = ?').bind(eventId).first().catch(() => null);
-  if (seen) {
+  const nowIso = new Date().toISOString();
+
+  // Atomic idempotency claim BEFORE processing side effects to eliminate duplicate retries (C7)
+  const claimRes = await env.DB.prepare(
+    'INSERT OR IGNORE INTO billing_webhook_events (event_id, event_type, processed_at, summary_json) VALUES (?, ?, ?, ?)'
+  ).bind(eventId, eventType, nowIso, '{}').run();
+  if (!claimRes || !claimRes.meta || claimRes.meta.changes === 0) {
     return new Response(JSON.stringify({ received: true, duplicate: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
 
-  const nowIso = new Date().toISOString();
   const obj = (event.data && event.data.object) || {};
   const meta = (obj.metadata && typeof obj.metadata === 'object') ? obj.metadata : {};
   const summary = { eventType };
@@ -64,12 +67,12 @@ export async function onRequestPost(context) {
       const reqRow = await env.DB.prepare('SELECT * FROM payment_requests WHERE id = ?').bind(meta.payment_request_id).first();
       if (reqRow && reqRow.status !== 'paid') {
         const payId = 'payrec_' + crypto.randomUUID().replace(/-/g, '').slice(0, 18);
-        await env.DB.batch([
-          env.DB.prepare(
-            `UPDATE payment_requests SET status = 'paid', reported_method = 'stripe_direct', stripe_payment_intent_id = ?, paid_at = ?, updated_at = ? WHERE id = ?`
-          ).bind(String(obj.payment_intent || ''), nowIso, nowIso, reqRow.id),
-          env.DB.prepare(
-            `INSERT INTO lesson_payments (
+        const updRes = await env.DB.prepare(
+          `UPDATE payment_requests SET status = 'paid', reported_method = 'stripe_direct', stripe_payment_intent_id = ?, paid_at = ?, updated_at = ? WHERE id = ? AND status != 'paid'`
+        ).bind(String(obj.payment_intent || ''), nowIso, nowIso, reqRow.id).run();
+        if (updRes && updRes.meta && updRes.meta.changes === 1) {
+          await env.DB.prepare(
+            `INSERT OR IGNORE INTO lesson_payments (
               id, school_id, tutor_user_id, student_id, payment_request_id,
               amount_cents, lessons_settled, currency, method, platform_fee_cents,
               recorded_by_role, confirmed_by_tutor, reference_note, paid_at, created_at
@@ -86,9 +89,9 @@ export async function onRequestPost(context) {
             `Direct Stripe card payment (0% TutorPilot fee)`,
             nowIso,
             nowIso
-          )
-        ]);
-        summary.paymentRequestPaid = reqRow.id;
+          ).run();
+          summary.paymentRequestPaid = reqRow.id;
+        }
       }
     } else if (meta.kind === 'student_subscription' && meta.student_id) {
       await env.DB.prepare(
@@ -180,8 +183,8 @@ export async function onRequestPost(context) {
   }
 
   await env.DB.prepare(
-    'INSERT OR IGNORE INTO billing_webhook_events (event_id, event_type, processed_at, summary_json) VALUES (?, ?, ?, ?)'
-  ).bind(eventId, eventType, nowIso, JSON.stringify(summary)).run().catch(() => {});
+    'UPDATE billing_webhook_events SET summary_json = ? WHERE event_id = ?'
+  ).bind(JSON.stringify(summary), eventId).run().catch(() => {});
 
   return new Response(JSON.stringify({ received: true, eventType, summary }), {
     status: 200,

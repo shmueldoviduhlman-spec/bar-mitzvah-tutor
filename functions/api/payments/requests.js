@@ -1,5 +1,5 @@
 import { handleOptions, jsonResponse } from '../_lib/cors.js';
-import { requireTutorAuth } from '../_lib/auth.js';
+import { requireClerkAuth, requireTutorAuth } from '../_lib/auth.js';
 import { ensureM142Schema, normalizePayoutMethods, safeJsonParse, formatMoneyCents } from '../_lib/billing_config.js';
 import { generateRandomCode, sha256Hex } from '../_lib/crypto.js';
 import { loadStudentBillingSnapshot } from '../_lib/ledger_ops.js';
@@ -53,7 +53,7 @@ export async function onRequestGet(context) {
     }, 200, request, env);
   }
 
-  const auth = await requireTutorAuth(context);
+  const auth = await requireClerkAuth(context);
   if (auth.errorResponse) return auth.errorResponse;
   const studentId = String(u.searchParams.get('studentId') || '').trim();
 
@@ -63,10 +63,10 @@ export async function onRequestGet(context) {
       `SELECT pr.* FROM payment_requests pr
        LEFT JOIN student_guardians sg ON sg.student_id = pr.student_id
        LEFT JOIN students s ON s.id = pr.student_id
-       WHERE (sg.guardian_user_id = ? OR lower(sg.guardian_email) = lower(?) OR s.adult_user_id = ?)
+       WHERE (sg.guardian_user_id = ? OR s.adult_user_id = ?)
        GROUP BY pr.id
        ORDER BY pr.created_at DESC LIMIT 100`
-    ).bind(auth.user.id, auth.user.email, auth.user.id).all();
+    ).bind(auth.user.id, auth.user.id).all();
   } else if (studentId) {
     rowsRes = await env.DB.prepare(
       'SELECT * FROM payment_requests WHERE school_id = ? AND student_id = ? ORDER BY created_at DESC LIMIT 100'
@@ -124,17 +124,30 @@ export async function onRequestPost(context) {
     ? Number(body.lessonsCount)
     : (rateCents > 0 ? Math.round((requestedAmount / rateCents) * 100) / 100 : snapshot.ledger.lessonsOwed);
 
+  const payMap = (snapshot.ledger && snapshot.ledger.sessionPaymentMap) || {};
   const billableSessions = (snapshot.sessions || [])
-    .filter(s => s && s.status !== 'scheduled' && Number(s.charge_cents || 0) > 0)
-    .slice(0, 20)
-    .map(s => ({
-      id: s.id,
-      date: s.session_date,
-      time: s.start_time,
-      status: s.status,
-      topic: s.topic || '',
-      chargeCents: Number(s.charge_cents || 0)
-    }));
+    .filter(s => {
+      if (!s || s.status === 'scheduled' || s.status === 'canceled' || s.status === 'cancelled') return false;
+      const fifoEntry = payMap[s.id];
+      if (fifoEntry) {
+        return fifoEntry.paymentStatus === 'unpaid' || fifoEntry.paymentStatus === 'partial';
+      }
+      return Number(s.charge_cents || 0) > 0;
+    })
+    .slice(0, 30)
+    .map(s => {
+      const fifoEntry = payMap[s.id];
+      return {
+        id: s.id,
+        date: s.session_date,
+        time: s.start_time,
+        status: s.status,
+        paymentStatus: fifoEntry ? fifoEntry.paymentStatus : 'unpaid',
+        topic: s.topic || '',
+        chargeCents: Number(s.charge_cents || 0),
+        unpaidCents: fifoEntry ? fifoEntry.unpaidCents : Number(s.charge_cents || 0)
+      };
+    });
 
   const profile = safeJsonParse(stuRow.profile_json, {});
   const primaryGuardian = (snapshot.guardians && snapshot.guardians[0]) || null;

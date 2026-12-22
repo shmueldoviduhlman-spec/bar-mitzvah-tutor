@@ -263,8 +263,8 @@ export async function reconcileTutorBillingState(db, env = {}, tutorUserId, prel
     accessMode = 'full';
   } else if (qualifiesForWaiverAndShare) {
     accessMode = 'full';
-    // Automatically waive Tutor $15/mo fee on Stripe if subscription exists
-    if (user.stripe_subscription_id && env && env.STRIPE_SECRET_KEY) {
+    // Automatically waive Tutor $15/mo fee on Stripe only when transitioning from un-waived to waived (H5)
+    if (user.stripe_subscription_id && env && env.STRIPE_SECRET_KEY && Number(user.tutor_fee_waived || 0) === 0) {
       await stripeApiRequest(env, 'POST', `/v1/subscriptions/${encodeURIComponent(user.stripe_subscription_id)}`, {
         pause_collection: { behavior: 'void' }
       }).catch(() => {});
@@ -335,43 +335,76 @@ export async function accrueMonthlyTutorShareForInvoice(db, env = {}, { tutorUse
     }
   }
 
+  if (stripeInvoiceId) {
+    const existing = await db.prepare(
+      'SELECT id FROM tutor_earnings_ledger WHERE stripe_invoice_id = ?'
+    ).bind(stripeInvoiceId).first().catch(() => null);
+    if (existing) {
+      return { accrued: false, reason: 'duplicate_invoice', ledgerId: existing.id };
+    }
+  }
+
   const nowIso = new Date().toISOString();
   const monthKey = periodMonth || nowIso.slice(0, 7);
   const id = 'earn_' + crypto.randomUUID().replace(/-/g, '').slice(0, 18);
+
+  // Reserve ledger row atomically BEFORE calling Stripe Transfers to prevent duplicate payouts (C7)
+  if (stripeInvoiceId) {
+    const reserveRes = await db.prepare(
+      `INSERT OR IGNORE INTO tutor_earnings_ledger
+        (id, tutor_user_id, student_id, period_month, active_paying_students_snapshot, amount_cents, currency, status, stripe_invoice_id, stripe_transfer_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'USD', 'accrued', ?, '', ?)`
+    ).bind(
+      id,
+      tutorUserId,
+      studentId,
+      monthKey,
+      summary.activePayingStudentsCount,
+      summary.sharePerStudentCents,
+      stripeInvoiceId,
+      nowIso
+    ).run();
+    if (reserveRes && reserveRes.meta && reserveRes.meta.changes === 0) {
+      const existing = await db.prepare('SELECT id FROM tutor_earnings_ledger WHERE stripe_invoice_id = ?').bind(stripeInvoiceId).first().catch(() => null);
+      return { accrued: false, reason: 'duplicate_invoice', ledgerId: (existing && existing.id) || id };
+    }
+  } else {
+    await db.prepare(
+      `INSERT INTO tutor_earnings_ledger
+        (id, tutor_user_id, student_id, period_month, active_paying_students_snapshot, amount_cents, currency, status, stripe_invoice_id, stripe_transfer_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'USD', 'accrued', '', '', ?)`
+    ).bind(
+      id,
+      tutorUserId,
+      studentId,
+      monthKey,
+      summary.activePayingStudentsCount,
+      summary.sharePerStudentCents,
+      nowIso
+    ).run();
+  }
+
   let transferId = '';
   let status = 'accrued';
 
   const tutorRow = await db.prepare('SELECT stripe_connect_account_id, stripe_connect_onboarded FROM users WHERE id = ?')
     .bind(tutorUserId).first().catch(() => null);
   if (tutorRow && tutorRow.stripe_connect_account_id && tutorRow.stripe_connect_onboarded && env && env.STRIPE_SECRET_KEY) {
+    const idemHeaders = stripeInvoiceId ? { 'Idempotency-Key': `tutor_share_${stripeInvoiceId}` } : {};
     const tr = await stripeApiRequest(env, 'POST', '/v1/transfers', {
       amount: summary.sharePerStudentCents,
       currency: 'usd',
       destination: tutorRow.stripe_connect_account_id,
       description: `TutorPilot $1 monthly student share (${monthKey})`
-    }).catch(() => ({ ok: false }));
+    }, idemHeaders).catch(() => ({ ok: false }));
     if (tr && tr.ok && tr.data && tr.data.id) {
       transferId = tr.data.id;
       status = 'transferred';
+      await db.prepare(
+        'UPDATE tutor_earnings_ledger SET status = ?, stripe_transfer_id = ? WHERE id = ?'
+      ).bind(status, transferId, id).run().catch(() => {});
     }
   }
-
-  await db.prepare(
-    `INSERT INTO tutor_earnings_ledger
-      (id, tutor_user_id, student_id, period_month, active_paying_students_snapshot, amount_cents, currency, status, stripe_invoice_id, stripe_transfer_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'USD', ?, ?, ?, ?)`
-  ).bind(
-    id,
-    tutorUserId,
-    studentId,
-    monthKey,
-    summary.activePayingStudentsCount,
-    summary.sharePerStudentCents,
-    status,
-    stripeInvoiceId,
-    transferId,
-    nowIso
-  ).run();
 
   return {
     accrued: true,

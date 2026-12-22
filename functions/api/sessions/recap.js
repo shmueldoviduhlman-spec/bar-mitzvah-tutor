@@ -42,17 +42,26 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Matching student not found in your workspace' }, 404, request, env);
   }
 
-  const result = await upsertCalendarSessionAndSyncStudent(env.DB, {
-    studentRow,
-    tutorUser: auth.user,
-    body,
-    defaultSource: body && body.recapSource ? String(body.recapSource) : 'manual'
-  });
+  let result;
+  try {
+    result = await upsertCalendarSessionAndSyncStudent(env.DB, {
+      studentRow,
+      tutorUser: auth.user,
+      body,
+      defaultSource: body && body.recapSource ? String(body.recapSource) : 'manual'
+    });
+  } catch (err) {
+    if (err && (err.status === 403 || err.status === 409)) {
+      return jsonResponse({ error: err.message || 'Could not update session' }, err.status, request, env);
+    }
+    throw err;
+  }
 
   return jsonResponse({
     ok: true,
     session: result.session,
     ledger: result.ledger,
-    sessions: result.sessions
+    sessions: result.sessions,
+    payments: result.payments
   }, 200, request, env);
 }

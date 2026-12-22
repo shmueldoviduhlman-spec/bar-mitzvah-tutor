@@ -28,6 +28,32 @@ const PRO_MODELS = new Set([
 ]);
 
 const isolateDailyUsage = new Map();
+const isolateTurnState = new Map();
+const MAX_TURN_CONTINUATION_STEPS = 5;
+const TURN_STATE_TTL_SECONDS = 300;
+let platformKeyCursor = 0;
+
+function collectPlatformGeminiKeys(env) {
+  if (!env || typeof env !== 'object') return [];
+  const rawList = [
+    env.GEMINI_API_KEY,
+    env.GEMINI_API_KEY_2,
+    env.GEMINI_API_KEY_3,
+    env.GEMINI_API_KEY_4,
+    env.GEMINI_API_KEY_5,
+    ...String(env.GEMINI_API_KEYS || '').split(',')
+  ];
+  const seen = new Set();
+  const out = [];
+  for (const item of rawList) {
+    const clean = String(item || '').trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
 
 function getUtcDateKey() {
   return new Date().toISOString().slice(0, 10);
@@ -65,6 +91,138 @@ async function checkAndIncrementQuota(userId, isProModel, maxDaily, maxProDaily,
   if (isProModel) entry.pro += 1;
   isolateDailyUsage.set(baseKey, entry);
   return { allowed: true, remaining: Math.max(0, maxDaily - entry.total) };
+}
+
+function isValidTurnId(raw) {
+  return typeof raw === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(raw.trim());
+}
+
+async function loadTurnRecord(turnKey, env) {
+  if (env.APP_KV && typeof env.APP_KV.get === 'function') {
+    const raw = await env.APP_KV.get(turnKey);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.expiresAt && Date.now() > Number(parsed.expiresAt)) return null;
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+  const rec = isolateTurnState.get(turnKey) || null;
+  if (rec && rec.expiresAt && Date.now() > Number(rec.expiresAt)) {
+    isolateTurnState.delete(turnKey);
+    return null;
+  }
+  return rec;
+}
+
+async function saveTurnRecord(turnKey, record, env) {
+  const payload = {
+    ...record,
+    expiresAt: record.expiresAt || (Date.now() + TURN_STATE_TTL_SECONDS * 1000)
+  };
+  if (env.APP_KV && typeof env.APP_KV.put === 'function') {
+    await env.APP_KV.put(turnKey, JSON.stringify(payload), { expirationTtl: TURN_STATE_TTL_SECONDS });
+    return;
+  }
+  isolateTurnState.set(turnKey, payload);
+}
+
+async function evaluateTurnAwareQuota({
+  userId,
+  isProModel,
+  maxDaily,
+  maxProDaily,
+  turnId,
+  stepIndex,
+  enforceDailyQuota,
+  env
+}) {
+  const hasExplicitStep = stepIndex !== undefined && stepIndex !== null && stepIndex !== '';
+  const stepNum = hasExplicitStep ? Number(stepIndex) : 0;
+  if (!Number.isInteger(stepNum) || stepNum < 0) {
+    return { allowed: false, status: 400, reason: 'Invalid stepIndex parameter.' };
+  }
+  if (stepNum > MAX_TURN_CONTINUATION_STEPS) {
+    return {
+      allowed: false,
+      status: 429,
+      turnStepLimitExceeded: true,
+      reason: `Maximum multi-step tool depth (${MAX_TURN_CONTINUATION_STEPS} steps) exceeded for this turn.`
+    };
+  }
+
+  const cleanTurnId = String(turnId || '').trim();
+  const hasTurn = isValidTurnId(cleanTurnId);
+  const turnKey = hasTurn ? `ai_turn:${userId}:${cleanTurnId}` : '';
+
+  if (stepNum === 0) {
+    let remaining = 'custom';
+    if (enforceDailyQuota) {
+      const quota = await checkAndIncrementQuota(userId, isProModel, maxDaily, maxProDaily, env);
+      if (!quota.allowed) {
+        return { allowed: false, status: 429, quotaExceeded: true, reason: quota.reason };
+      }
+      remaining = quota.remaining;
+    }
+    if (hasTurn) {
+      await saveTurnRecord(turnKey, {
+        userId,
+        isPro: Boolean(isProModel),
+        continuationsUsed: 0,
+        remaining,
+        expiresAt: Date.now() + TURN_STATE_TTL_SECONDS * 1000
+      }, env);
+    }
+    return { allowed: true, remaining, chargedQuota: enforceDailyQuota };
+  }
+
+  // Continuation step (stepIndex 1..5): must reference an active turnId registered at stepIndex === 0 by this userId
+  if (!hasTurn) {
+    return {
+      allowed: false,
+      status: 400,
+      reason: 'A valid turnId is required for multi-step continuation requests.'
+    };
+  }
+  const record = await loadTurnRecord(turnKey, env);
+  if (!record || record.userId !== userId) {
+    return {
+      allowed: false,
+      status: 429,
+      turnStepLimitExceeded: true,
+      reason: 'AI turn expired or unrecognized turnId. Start a new prompt.'
+    };
+  }
+  if (isProModel && !record.isPro) {
+    return {
+      allowed: false,
+      status: 403,
+      proRestricted: true,
+      reason: 'Model tier cannot be escalated to Deep Pro mid-turn.'
+    };
+  }
+  const used = Number(record.continuationsUsed || 0);
+  if (used >= MAX_TURN_CONTINUATION_STEPS) {
+    return {
+      allowed: false,
+      status: 429,
+      turnStepLimitExceeded: true,
+      reason: `Maximum multi-step tool continuations (${MAX_TURN_CONTINUATION_STEPS}) reached for this turn.`
+    };
+  }
+
+  await saveTurnRecord(turnKey, {
+    ...record,
+    continuationsUsed: used + 1
+  }, env);
+
+  return {
+    allowed: true,
+    remaining: record.remaining !== undefined ? record.remaining : 'custom',
+    chargedQuota: false
+  };
 }
 
 export async function onRequestOptions(context) {
@@ -125,7 +283,8 @@ export async function onRequestPost(context) {
   }
 
   const hasCustomKey = !!customKeyPlain;
-  const platformKey = String((env && env.GEMINI_API_KEY) || '').trim();
+  const platformKeys = collectPlatformGeminiKeys(env);
+  const platformKey = platformKeys[0] || '';
 
   // Only allow Deep Pro model on shared platform key if user tier is 'pro' or user is super_admin (own custom key can always choose any allowed model)
   if (isProModel && !hasCustomKey && user.role !== 'super_admin' && user.ai_tier_access !== 'pro') {
@@ -135,41 +294,91 @@ export async function onRequestPost(context) {
     }, 403, request, env);
   }
 
-  let activeApiKey = '';
   let usingCustomKey = false;
   if (hasCustomKey) {
-    activeApiKey = customKeyPlain;
     usingCustomKey = true;
-  } else if (platformKey) {
-    activeApiKey = platformKey;
-  } else {
+  } else if (platformKeys.length === 0) {
     return jsonResponse({
       error: 'No Gemini API key configured yet. Add your own free Google AI Studio key inside Settings -> AI Assistant, or wait for administrator key setup.',
       needsApiKey: true
     }, 503, request, env);
   }
 
+  const turnId = body && body.turnId !== undefined ? String(body.turnId || '').trim() : '';
+  const stepIndex = body && body.stepIndex !== undefined ? body.stepIndex : 0;
+
   let remainingQuota = 'custom';
+  let chargedQuotaUnit = false;
   if (!usingCustomKey) {
     const defaultDaily = user.role === 'super_admin' ? 500 : (Number(settings.default_ai_daily_limit) || 25);
     const defaultProDaily = user.role === 'super_admin' ? 100 : (Number(settings.default_ai_pro_daily_limit) || 3);
     const userDailyCap = user.ai_daily_limit != null ? Number(user.ai_daily_limit) : defaultDaily;
     const userProCap = user.ai_pro_daily_limit != null ? Number(user.ai_pro_daily_limit) : defaultProDaily;
 
-    const quota = await checkAndIncrementQuota(user.id, isProModel, userDailyCap, userProCap, env);
+    const quota = await evaluateTurnAwareQuota({
+      userId: user.id,
+      isProModel,
+      maxDaily: userDailyCap,
+      maxProDaily: userProCap,
+      turnId,
+      stepIndex,
+      enforceDailyQuota: true,
+      env
+    });
     if (!quota.allowed) {
-      return jsonResponse({ error: quota.reason, quotaExceeded: true }, 429, request, env);
+      return jsonResponse({
+        error: quota.reason,
+        ...(quota.quotaExceeded ? { quotaExceeded: true } : {}),
+        ...(quota.turnStepLimitExceeded ? { turnStepLimitExceeded: true } : {}),
+        ...(quota.proRestricted ? { proRestricted: true } : {})
+      }, quota.status || 429, request, env);
     }
     remainingQuota = String(quota.remaining);
+    chargedQuotaUnit = Boolean(quota.chargedQuota);
   } else if (user.ai_daily_limit != null) {
     // Honor explicit admin cap even on assigned custom keys if admin set one
     const userDailyCap = Number(user.ai_daily_limit);
     const userProCap = user.ai_pro_daily_limit != null ? Number(user.ai_pro_daily_limit) : userDailyCap;
-    const quota = await checkAndIncrementQuota(user.id, isProModel, userDailyCap, userProCap, env);
+    const quota = await evaluateTurnAwareQuota({
+      userId: user.id,
+      isProModel,
+      maxDaily: userDailyCap,
+      maxProDaily: userProCap,
+      turnId,
+      stepIndex,
+      enforceDailyQuota: true,
+      env
+    });
     if (!quota.allowed) {
-      return jsonResponse({ error: quota.reason, quotaExceeded: true }, 429, request, env);
+      return jsonResponse({
+        error: quota.reason,
+        ...(quota.quotaExceeded ? { quotaExceeded: true } : {}),
+        ...(quota.turnStepLimitExceeded ? { turnStepLimitExceeded: true } : {}),
+        ...(quota.proRestricted ? { proRestricted: true } : {})
+      }, quota.status || 429, request, env);
     }
     remainingQuota = String(quota.remaining);
+    chargedQuotaUnit = Boolean(quota.chargedQuota);
+  } else {
+    // Personal unrestricted custom key: still enforce stepIndex <= 5 turn loop safety cap
+    const stepGuard = await evaluateTurnAwareQuota({
+      userId: user.id,
+      isProModel,
+      maxDaily: Number.MAX_SAFE_INTEGER,
+      maxProDaily: Number.MAX_SAFE_INTEGER,
+      turnId,
+      stepIndex,
+      enforceDailyQuota: false,
+      env
+    });
+    if (!stepGuard.allowed) {
+      return jsonResponse({
+        error: stepGuard.reason,
+        ...(stepGuard.turnStepLimitExceeded ? { turnStepLimitExceeded: true } : {}),
+        ...(stepGuard.proRestricted ? { proRestricted: true } : {})
+      }, stepGuard.status || 429, request, env);
+    }
+    chargedQuotaUnit = Number(stepIndex || 0) === 0;
   }
 
   const geminiPayload = body && body.payload && typeof body.payload === 'object' ? body.payload : {};
@@ -183,38 +392,63 @@ export async function onRequestPost(context) {
   };
 
   try {
-    let upstream = await callUpstream(activeApiKey);
-
-    if (usingCustomKey && !upstream.ok && (upstream.status === 429 || upstream.status === 401 || upstream.status === 403) &&
-        user.ai_allow_platform_fallback && platformKey) {
-      const defaultDaily = Number(settings.default_ai_daily_limit) || 25;
-      const defaultProDaily = Number(settings.default_ai_pro_daily_limit) || 3;
-      const q = await checkAndIncrementQuota(user.id, isProModel, defaultDaily, defaultProDaily, env);
-      if (q.allowed) {
-        upstream = await callUpstream(platformKey);
-        usingCustomKey = false;
-        remainingQuota = String(q.remaining);
+    // Rotate starting platform key across requests so traffic distributes evenly when backup keys exist
+    const rotatedPlatformKeys = [];
+    if (platformKeys.length > 0) {
+      const startIdx = platformKeyCursor % platformKeys.length;
+      platformKeyCursor = (platformKeyCursor + 1) % 1000000;
+      for (let i = 0; i < platformKeys.length; i++) {
+        rotatedPlatformKeys.push(platformKeys[(startIdx + i) % platformKeys.length]);
       }
     }
 
-    const todayUtc = getUtcDateKey();
-    const nowIso = new Date().toISOString();
-    await db.prepare(
-      `INSERT INTO ai_usage_daily (user_id, date_utc, standard_count, pro_count, used_custom_key_count, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(user_id, date_utc) DO UPDATE SET
-         standard_count = standard_count + excluded.standard_count,
-         pro_count = pro_count + excluded.pro_count,
-         used_custom_key_count = used_custom_key_count + excluded.used_custom_key_count,
-         updated_at = excluded.updated_at`
-    ).bind(
-      user.id,
-      todayUtc,
-      isProModel ? 0 : 1,
-      isProModel ? 1 : 0,
-      usingCustomKey ? 1 : 0,
-      nowIso
-    ).run().catch(() => {});
+    let upstream = null;
+    if (usingCustomKey) {
+      upstream = await callUpstream(customKeyPlain);
+      const shouldFailoverToPlatform = !upstream.ok &&
+        (upstream.status === 429 || upstream.status === 503 || upstream.status === 401 || upstream.status === 403) &&
+        (user.ai_allow_platform_fallback || user.role === 'super_admin') &&
+        rotatedPlatformKeys.length > 0;
+      if (shouldFailoverToPlatform) {
+        const fallbackDaily = user.role === 'super_admin' ? 500 : (Number(settings.default_ai_daily_limit) || 25);
+        const fallbackProDaily = user.role === 'super_admin' ? 100 : (Number(settings.default_ai_pro_daily_limit) || 3);
+        const q = await checkAndIncrementQuota(user.id, isProModel, fallbackDaily, fallbackProDaily, env);
+        if (q.allowed) {
+          usingCustomKey = false;
+          remainingQuota = String(q.remaining);
+          for (let i = 0; i < rotatedPlatformKeys.length; i++) {
+            upstream = await callUpstream(rotatedPlatformKeys[i]);
+            if (upstream.ok || ![429, 503, 500, 502].includes(upstream.status)) break;
+          }
+        }
+      }
+    } else {
+      for (let i = 0; i < rotatedPlatformKeys.length; i++) {
+        upstream = await callUpstream(rotatedPlatformKeys[i]);
+        if (upstream.ok || ![429, 503, 500, 502].includes(upstream.status)) break;
+      }
+    }
+
+    if (chargedQuotaUnit) {
+      const todayUtc = getUtcDateKey();
+      const nowIso = new Date().toISOString();
+      await db.prepare(
+        `INSERT INTO ai_usage_daily (user_id, date_utc, standard_count, pro_count, used_custom_key_count, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, date_utc) DO UPDATE SET
+           standard_count = standard_count + excluded.standard_count,
+           pro_count = pro_count + excluded.pro_count,
+           used_custom_key_count = used_custom_key_count + excluded.used_custom_key_count,
+           updated_at = excluded.updated_at`
+      ).bind(
+        user.id,
+        todayUtc,
+        isProModel ? 0 : 1,
+        isProModel ? 1 : 0,
+        usingCustomKey ? 1 : 0,
+        nowIso
+      ).run().catch(() => {});
+    }
 
     const responseText = await upstream.text();
     const cors = buildCorsHeaders(request, env, 'POST, OPTIONS');

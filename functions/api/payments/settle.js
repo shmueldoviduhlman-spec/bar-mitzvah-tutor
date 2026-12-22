@@ -1,5 +1,5 @@
 import { handleOptions, jsonResponse } from '../_lib/cors.js';
-import { requireTutorAuth, extractBearerToken, verifyClerkJwt, ensureD1User } from '../_lib/auth.js';
+import { requireClerkAuth, requireTutorAuth } from '../_lib/auth.js';
 import { ensureM142Schema, formatMoneyCents } from '../_lib/billing_config.js';
 import { sha256Hex } from '../_lib/crypto.js';
 import { loadStudentBillingSnapshot } from '../_lib/ledger_ops.js';
@@ -42,19 +42,17 @@ export async function onRequestPost(context) {
       const hash = await sha256Hex(payToken);
       reqRow = await env.DB.prepare('SELECT * FROM payment_requests WHERE public_token_hash = ?').bind(hash).first();
     } else {
-      const token = extractBearerToken(request);
-      if (!token) return jsonResponse({ error: 'Authentication or payToken required' }, 401, request, env);
-      const clerk = await verifyClerkJwt(token, env);
-      if (!clerk) return jsonResponse({ error: 'Invalid session token' }, 401, request, env);
-      const user = await ensureD1User(env.DB, clerk, env, 'auto');
+      const clerkAuth = await requireClerkAuth({ request, env });
+      if (clerkAuth.errorResponse) return clerkAuth.errorResponse;
+      const user = clerkAuth.user;
       reporterRole = user.account_type === 'adult_student' ? 'adult_student' : 'parent';
 
       reqRow = await env.DB.prepare('SELECT * FROM payment_requests WHERE id = ?').bind(requestId).first();
       if (reqRow) {
         const stuRow = await env.DB.prepare('SELECT id, school_id, adult_user_id FROM students WHERE id = ?').bind(reqRow.student_id).first();
         const guardianRow = await env.DB.prepare(
-          'SELECT id FROM student_guardians WHERE student_id = ? AND (guardian_user_id = ? OR lower(guardian_email) = lower(?))'
-        ).bind(reqRow.student_id, user.id, user.email).first();
+          'SELECT id FROM student_guardians WHERE student_id = ? AND guardian_user_id = ?'
+        ).bind(reqRow.student_id, user.id).first();
         const authorized = Boolean(
           guardianRow ||
           (stuRow && stuRow.adult_user_id === user.id) ||
@@ -114,14 +112,16 @@ export async function onRequestPost(context) {
     const note = String((body && body.note) || reqRow.reported_note || `Confirmed via ${method}`).trim().slice(0, 300);
     const payId = 'payrec_' + crypto.randomUUID().replace(/-/g, '').slice(0, 18);
 
-    await env.DB.batch([
-      env.DB.prepare(
-        `UPDATE payment_requests
-         SET status = 'paid', reported_method = ?, confirmed_by_user_id = ?, paid_at = ?, updated_at = ?
-         WHERE id = ?`
-      ).bind(method, user.id, nowIso, nowIso, reqRow.id),
-      env.DB.prepare(
-        `INSERT INTO lesson_payments (
+    // Atomically transition status != 'paid' BEFORE inserting lesson_payments (C7)
+    const updRes = await env.DB.prepare(
+      `UPDATE payment_requests
+       SET status = 'paid', reported_method = ?, confirmed_by_user_id = ?, paid_at = ?, updated_at = ?
+       WHERE id = ? AND school_id = ? AND status != 'paid'`
+    ).bind(method, user.id, nowIso, nowIso, reqRow.id, user.school_id).run();
+
+    if (updRes && updRes.meta && updRes.meta.changes === 1) {
+      await env.DB.prepare(
+        `INSERT OR IGNORE INTO lesson_payments (
           id, school_id, tutor_user_id, student_id, payment_request_id,
           amount_cents, lessons_settled, currency, method, platform_fee_cents,
           recorded_by_role, confirmed_by_tutor, reference_note, paid_at, created_at
@@ -139,8 +139,13 @@ export async function onRequestPost(context) {
         note,
         nowIso,
         nowIso
-      )
-    ]);
+      ).run();
+    } else {
+      const stu = await env.DB.prepare('SELECT * FROM students WHERE id = ?').bind(reqRow.student_id).first();
+      const alreadyReq = await env.DB.prepare('SELECT * FROM payment_requests WHERE id = ?').bind(reqRow.id).first();
+      const snap = await loadStudentBillingSnapshot(env.DB, stu);
+      return jsonResponse({ ok: true, alreadyPaid: true, paymentRequest: alreadyReq || reqRow, ledger: snap.ledger }, 200, request, env);
+    }
 
     const stuRow = await env.DB.prepare('SELECT * FROM students WHERE id = ?').bind(reqRow.student_id).first();
     const updatedReq = await env.DB.prepare('SELECT * FROM payment_requests WHERE id = ?').bind(reqRow.id).first();
@@ -151,7 +156,9 @@ export async function onRequestPost(context) {
       action: 'confirm_received',
       paymentId: payId,
       paymentRequest: updatedReq,
-      ledger: snap.ledger
+      ledger: snap.ledger,
+      payments: (snap.payments || []).slice(0, 50),
+      sessions: (snap.sessions || []).slice(0, 250)
     }, 200, request, env);
   }
 
@@ -170,6 +177,47 @@ export async function onRequestPost(context) {
     const stuRow = await env.DB.prepare('SELECT * FROM students WHERE id = ?').bind(reqRow.student_id).first();
     const snap = await loadStudentBillingSnapshot(env.DB, stuRow);
     return jsonResponse({ ok: true, action, status: nextStatus, ledger: snap.ledger }, 200, request, env);
+  }
+
+  // Edit an open or pending payment request amount/description manually
+  if (action === 'update_request') {
+    const requestId = String((body && body.paymentRequestId) || '').trim();
+    const amountCents = Math.round(Number(body && body.amountCents));
+    const description = String((body && body.description) || '').trim().slice(0, 300);
+    if (!amountCents || amountCents <= 0 || Number.isNaN(amountCents)) {
+      return jsonResponse({ error: 'Positive amountCents is required' }, 400, request, env);
+    }
+    const reqRow = await env.DB.prepare('SELECT * FROM payment_requests WHERE id = ? AND school_id = ?')
+      .bind(requestId, user.school_id).first();
+    if (!reqRow) return jsonResponse({ error: 'Payment request not found' }, 404, request, env);
+    if (reqRow.status === 'paid' || reqRow.status === 'canceled') {
+      return jsonResponse({ error: 'Only open or pending requests can be edited' }, 400, request, env);
+    }
+    await env.DB.prepare(
+      'UPDATE payment_requests SET amount_cents = ?, description = ?, updated_at = ? WHERE id = ? AND school_id = ?'
+    ).bind(amountCents, description, nowIso, reqRow.id, user.school_id).run();
+    const stuRow = await env.DB.prepare('SELECT * FROM students WHERE id = ? AND school_id = ?').bind(reqRow.student_id, user.school_id).first();
+    const snap = await loadStudentBillingSnapshot(env.DB, stuRow);
+    return jsonResponse({ ok: true, action: 'update_request', ledger: snap.ledger }, 200, request, env);
+  }
+
+  // Delete a mistakenly recorded lesson payment and recalculate balance
+  if (action === 'delete_payment') {
+    const paymentId = String((body && body.paymentId) || '').trim();
+    const payRow = await env.DB.prepare('SELECT * FROM lesson_payments WHERE id = ? AND school_id = ?')
+      .bind(paymentId, user.school_id).first();
+    if (!payRow) return jsonResponse({ error: 'Recorded payment not found' }, 404, request, env);
+    await env.DB.prepare('DELETE FROM lesson_payments WHERE id = ? AND school_id = ?')
+      .bind(payRow.id, user.school_id).run();
+    const stuRow = await env.DB.prepare('SELECT * FROM students WHERE id = ? AND school_id = ?').bind(payRow.student_id, user.school_id).first();
+    const snap = await loadStudentBillingSnapshot(env.DB, stuRow);
+    return jsonResponse({
+      ok: true,
+      action: 'delete_payment',
+      ledger: snap.ledger,
+      payments: (snap.payments || []).slice(0, 50),
+      sessions: (snap.sessions || []).slice(0, 250)
+    }, 200, request, env);
   }
 
   // Direct 1-step recording by Tutor (Cash, Zelle, Venmo, Bank without prior request, or direct settle)
@@ -243,7 +291,9 @@ export async function onRequestPost(context) {
       ok: true,
       action: 'record_direct_payment',
       paymentId: payId,
-      ledger: snapAfter.ledger
+      ledger: snapAfter.ledger,
+      payments: (snapAfter.payments || []).slice(0, 50),
+      sessions: (snapAfter.sessions || []).slice(0, 250)
     }, 201, request, env);
   }
 

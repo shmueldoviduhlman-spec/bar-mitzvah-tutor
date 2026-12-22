@@ -1,10 +1,12 @@
 import { handleOptions, jsonResponse } from '../_lib/cors.js';
 import { verifyStudentToken } from '../_lib/crypto.js';
-import { extractBearerToken, verifyClerkJwt, ensureD1User } from '../_lib/auth.js';
+import { requireClerkAuth } from '../_lib/auth.js';
 import { ensureM142Schema } from '../_lib/billing_config.js';
 import { evaluateStudentPortalAccess } from '../_lib/reconcile_billing.js';
+import { extractClientDeviceId, verifyPortalDeviceActive, verifyFamilyDeviceIfEnrolled } from '../_lib/devices.js';
 import { extractStudentToken } from './me.js';
 import { sanitizeStudentForPortal } from './login.js';
+import { extractMediaKeysFromText, cleanupSupersededMediaKeys } from '../_lib/r2_cleanup.js';
 
 export async function onRequestOptions(context) {
   return handleOptions(context, 'POST, OPTIONS');
@@ -26,31 +28,50 @@ export async function onRequestPost(context) {
 
   let row = null;
   if (claims) {
+    if (claims.deviceId) {
+      const devCheck = await verifyPortalDeviceActive(env.DB, claims.deviceId, claims.studentId);
+      if (!devCheck.ok) {
+        return jsonResponse({
+          error: 'This device was signed out by your tutor. Ask your tutor for a new Student Code.',
+          code: 'DEVICE_REVOKED'
+        }, 401, request, env);
+      }
+    }
     row = await env.DB.prepare(
       'SELECT * FROM students WHERE id = ? AND school_id = ? AND archived = 0'
     ).bind(claims.studentId, claims.schoolId).first();
   } else {
     // Also permit authenticated Adult Students updating their own unified learning profile
-    const bearer = extractBearerToken(request);
-    const clerk = bearer ? await verifyClerkJwt(bearer, env) : null;
-    if (!clerk) {
-      return jsonResponse({ error: 'Student session expired or invalid' }, 401, request, env);
-    }
-    const user = await ensureD1User(env.DB, clerk, env, 'auto');
+    const auth = await requireClerkAuth(context);
+    if (auth.errorResponse) return auth.errorResponse;
+    const user = auth.user;
     const targetStuId = String((body && body.studentId) || '').trim();
     if (targetStuId) {
-      row = await env.DB.prepare(
-        `SELECT s.* FROM students s
-         LEFT JOIN student_guardians sg ON sg.student_id = s.id
-         WHERE s.id = ? AND s.archived = 0
-           AND (s.adult_user_id = ? OR sg.guardian_user_id = ? OR lower(sg.guardian_email) = lower(?))
-         LIMIT 1`
-      ).bind(targetStuId, user.id, user.id, user.email || '').first();
+      const isSuperAdmin = String((user && user.role) || '').toLowerCase() === 'super_admin';
+      row = isSuperAdmin
+        ? await env.DB.prepare('SELECT * FROM students WHERE id = ? AND archived = 0').bind(targetStuId).first()
+        : await env.DB.prepare(
+            `SELECT s.* FROM students s
+             LEFT JOIN student_guardians sg ON sg.student_id = s.id
+             WHERE s.id = ? AND s.archived = 0
+               AND (s.adult_user_id = ? OR sg.guardian_user_id = ?)
+             LIMIT 1`
+          ).bind(targetStuId, user.id, user.id).first();
     }
   }
 
   if (!row) {
     return jsonResponse({ error: 'Student record not found' }, 404, request, env);
+  }
+  if (!claims) {
+    const clientDevId = extractClientDeviceId(request, body);
+    const devRes = await verifyFamilyDeviceIfEnrolled(env.DB, row.id, clientDevId);
+    if (!devRes.ok) {
+      return jsonResponse({
+        error: 'This device is not authorized or was signed out. Ask your tutor for the current Connect Code.',
+        code: 'DEVICE_REVOKED'
+      }, 401, request, env);
+    }
   }
 
   const [subRow, ownerRow] = await Promise.all([
@@ -70,7 +91,67 @@ export async function onRequestPost(context) {
   try { skills = row.skills_json ? JSON.parse(row.skills_json) : {}; } catch (_) {}
   if (!skills || typeof skills !== 'object') skills = {};
 
-  // Students can ONLY mutate homework completion, homework reps, homeworkItems status/reps, customGoals completion flags, and assigned quiz submissions
+  // Students can ONLY mutate homework completion, homework reps, homeworkItems status/reps, dailyLogs, helpRequest, customGoals completion flags, and assigned quiz submissions
+  const sanitizeStudentAudioUrl = (raw) => {
+    const s = String(raw || '').trim().slice(0, 500);
+    if (!s) return '';
+    if (s.startsWith('/api/media/') || s.startsWith('https://') || s.startsWith('data:audio/')) {
+      return s;
+    }
+    return '';
+  };
+
+  const sanitizeConfidence = (raw) => {
+    const v = String(raw || '').trim().toLowerCase();
+    return (v === 'tricky' || v === 'better' || v === 'nailed') ? v : '';
+  };
+
+  const sanitizeHelpRequest = (raw) => {
+    if (!raw || typeof raw !== 'object') return null;
+    const note = String(raw.note || '').trim().slice(0, 500);
+    const audioUrl = sanitizeStudentAudioUrl(raw.audioUrl);
+    if (!note && !audioUrl && !raw.resolved) return null;
+    return {
+      note,
+      audioUrl,
+      createdAt: String(raw.createdAt || new Date().toISOString()).slice(0, 40),
+      resolved: Boolean(raw.resolved)
+    };
+  };
+
+  const mergeHomeworkDailyLogs = (existingLogs, incomingLogs) => {
+    const base = (existingLogs && typeof existingLogs === 'object' && !Array.isArray(existingLogs)) ? { ...existingLogs } : {};
+    if (!incomingLogs || typeof incomingLogs !== 'object' || Array.isArray(incomingLogs)) return base;
+    for (const [dayKey, entry] of Object.entries(incomingLogs)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dayKey || '')) || !entry || typeof entry !== 'object') continue;
+      const prev = (base[dayKey] && typeof base[dayKey] === 'object') ? base[dayKey] : {};
+      const prevSec = Math.max(0, Math.min(86400, Math.trunc(Number(prev.activeSeconds || 0) || 0)));
+      const nextSec = Math.max(0, Math.min(86400, Math.trunc(Number(entry.activeSeconds || 0) || 0)));
+      const mergedLogged = Boolean(prev.logged || entry.logged);
+      const nextConf = sanitizeConfidence(entry.confidence) || sanitizeConfidence(prev.confidence);
+      const clearAudio = Boolean(entry.clearStudentAudio);
+      const nextAudioUrl = clearAudio
+        ? ''
+        : (sanitizeStudentAudioUrl(entry.studentAudioUrl) || sanitizeStudentAudioUrl(prev.studentAudioUrl));
+      const nextAudioAt = nextAudioUrl
+        ? String(entry.studentAudioAt || prev.studentAudioAt || new Date().toISOString()).slice(0, 40)
+        : '';
+      base[dayKey] = {
+        activeSeconds: Math.max(prevSec, nextSec),
+        logged: mergedLogged,
+        loggedAt: mergedLogged ? String(entry.loggedAt || prev.loggedAt || new Date().toISOString()).slice(0, 40) : '',
+        source: String(entry.source || prev.source || 'auto').slice(0, 24),
+        ...(nextConf ? { confidence: nextConf } : {}),
+        ...(nextAudioUrl ? { studentAudioUrl: nextAudioUrl, studentAudioAt: nextAudioAt } : {})
+      };
+    }
+    const keys = Object.keys(base).sort();
+    if (keys.length > 60) {
+      keys.slice(0, keys.length - 60).forEach(oldK => { delete base[oldK]; });
+    }
+    return base;
+  };
+
   if (typeof (body && body.homeworkCompleted) === 'boolean') {
     if (!skills.homework || typeof skills.homework !== 'object') skills.homework = {};
     skills.homework.completed = body.homeworkCompleted;
@@ -79,6 +160,22 @@ export async function onRequestPost(context) {
   if (typeof (body && body.homeworkRepsDone) === 'number' && !Number.isNaN(body.homeworkRepsDone)) {
     if (!skills.homework || typeof skills.homework !== 'object') skills.homework = {};
     skills.homework.repsDone = Math.max(0, Math.min(99, Math.trunc(body.homeworkRepsDone)));
+  }
+
+  if (body && body.homeworkDailyLogs && typeof body.homeworkDailyLogs === 'object') {
+    if (!skills.homework || typeof skills.homework !== 'object') skills.homework = {};
+    skills.homework.dailyLogs = mergeHomeworkDailyLogs(skills.homework.dailyLogs, body.homeworkDailyLogs);
+    const loggedCount = Object.values(skills.homework.dailyLogs).filter(d => d && d.logged).length;
+    const target = Math.max(1, Number(skills.homework.timesTarget || skills.homework.targetReps || 1) || 1);
+    if (loggedCount >= target) skills.homework.completed = true;
+  }
+
+  if (body && body.homeworkHelpRequest && typeof body.homeworkHelpRequest === 'object') {
+    const cleanHelp = sanitizeHelpRequest(body.homeworkHelpRequest);
+    if (cleanHelp) {
+      if (!skills.homework || typeof skills.homework !== 'object') skills.homework = {};
+      skills.homework.helpRequest = cleanHelp;
+    }
   }
 
   if (Array.isArray(body && body.homeworkItemUpdates) && Array.isArray(skills.homeworkItems)) {
@@ -93,6 +190,16 @@ export async function onRequestPost(context) {
       if (typeof patch.completed === 'boolean') next.completed = patch.completed;
       if (typeof patch.repsDone === 'number' && !Number.isNaN(patch.repsDone)) {
         next.repsDone = Math.max(0, Math.min(99, Math.trunc(patch.repsDone)));
+      }
+      if (patch.dailyLogs && typeof patch.dailyLogs === 'object') {
+        next.dailyLogs = mergeHomeworkDailyLogs(next.dailyLogs, patch.dailyLogs);
+        const loggedCount = Object.values(next.dailyLogs).filter(d => d && d.logged).length;
+        const target = Math.max(1, Number(next.timesTarget || next.targetReps || 1) || 1);
+        if (loggedCount >= target) next.completed = true;
+      }
+      if (patch.helpRequest && typeof patch.helpRequest === 'object') {
+        const cleanHelp = sanitizeHelpRequest(patch.helpRequest);
+        if (cleanHelp) next.helpRequest = cleanHelp;
       }
       return next;
     });
@@ -146,10 +253,19 @@ export async function onRequestPost(context) {
 
   skills._updatedAt = Date.now();
   const nowIso = new Date().toISOString();
+  const nextSkillsJson = JSON.stringify(skills);
 
   await env.DB.prepare(
     'UPDATE students SET skills_json = ?, updated_at = ? WHERE id = ? AND school_id = ?'
-  ).bind(JSON.stringify(skills), nowIso, row.id, row.school_id).run();
+  ).bind(nextSkillsJson, nowIso, row.id, row.school_id).run();
+
+  await cleanupSupersededMediaKeys(
+    env,
+    env.DB,
+    row.school_id,
+    extractMediaKeysFromText(row.skills_json),
+    extractMediaKeysFromText(nextSkillsJson)
+  );
 
   const updated = await env.DB.prepare(
     'SELECT * FROM students WHERE id = ? AND school_id = ?'

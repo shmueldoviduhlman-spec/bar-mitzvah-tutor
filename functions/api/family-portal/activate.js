@@ -1,7 +1,8 @@
 import { handleOptions, jsonResponse } from '../_lib/cors.js';
-import { requireTutorAuth } from '../_lib/auth.js';
+import { isTutorOrAdminUser, requireClerkAuth } from '../_lib/auth.js';
 import { ensureM142Schema, getBillingConfig, getPlatformSettings, safeJsonParse } from '../_lib/billing_config.js';
 import { generateRandomCode, sha256Hex } from '../_lib/crypto.js';
+import { buildIpHint, buildScopedDeviceId, extractClientDeviceId, registerPortalDevice } from '../_lib/devices.js';
 import { evaluateStudentPortalAccess, reconcileTutorBillingState, syncStudentPortalAccessFlag } from '../_lib/reconcile_billing.js';
 import { generateUniqueConnectCode, generateUniqueStudentAccessCode } from '../students/index.js';
 
@@ -10,7 +11,7 @@ export async function onRequestOptions(context) {
 }
 
 export async function onRequestPost(context) {
-  const auth = await requireTutorAuth(context);
+  const auth = await requireClerkAuth(context);
   if (auth.errorResponse) return auth.errorResponse;
   const { request, env } = context;
   let body;
@@ -31,6 +32,9 @@ export async function executeFamilyPortalActivate({ env, request, user, body }) 
 
   // Tutor creates an activation invite link for a Parent (child student) or Adult Student
   if (action === 'create_invite') {
+    if (!isTutorOrAdminUser(user)) {
+      return jsonResponse({ error: 'Tutor workspace access required', code: 'TUTOR_ROLE_REQUIRED' }, 403, request, env);
+    }
     const studentId = String((body && body.studentId) || '').trim();
     const stuRow = await env.DB.prepare('SELECT * FROM students WHERE id = ? AND school_id = ?')
       .bind(studentId, user.school_id).first();
@@ -134,6 +138,9 @@ export async function executeFamilyPortalActivate({ env, request, user, body }) 
 
   // Tutor regenerates Connect Code (PAR-XXXXXX or ADU-XXXXXX) to invalidate an old/leaked code
   if (action === 'regenerate_connect_code') {
+    if (!isTutorOrAdminUser(user)) {
+      return jsonResponse({ error: 'Tutor workspace access required', code: 'TUTOR_ROLE_REQUIRED' }, 403, request, env);
+    }
     const studentId = String((body && body.studentId) || '').trim();
     const stuRow = await env.DB.prepare('SELECT * FROM students WHERE id = ? AND school_id = ?')
       .bind(studentId, user.school_id).first();
@@ -143,6 +150,8 @@ export async function executeFamilyPortalActivate({ env, request, user, body }) 
     if (body && body.resetAccess === true && learnerType === 'adult_student') {
       await env.DB.prepare('UPDATE students SET parent_connect_code = ?, adult_user_id = ?, updated_at = ? WHERE id = ?')
         .bind(nextCode, '', nowIso, stuRow.id).run();
+      await env.DB.prepare("UPDATE portal_devices SET revoked_at = ? WHERE student_id = ? AND portal_role IN ('parent', 'adult_student') AND (revoked_at IS NULL OR revoked_at = '')")
+        .bind(nowIso, stuRow.id).run().catch(() => {});
     } else {
       await env.DB.prepare('UPDATE students SET parent_connect_code = ?, updated_at = ? WHERE id = ?')
         .bind(nextCode, nowIso, stuRow.id).run();
@@ -227,7 +236,7 @@ export async function executeFamilyPortalActivate({ env, request, user, body }) 
     const ownedTutorStudents = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM students WHERE owner_user_id = ?')
       .bind(user.id).first();
     if (user.role !== 'super_admin' && Number((ownedTutorStudents && ownedTutorStudents.cnt) || 0) === 0) {
-      await env.DB.prepare('UPDATE users SET account_type = ?, updated_at = ? WHERE id = ?')
+      await env.DB.prepare("UPDATE users SET account_type = ?, role = 'tutor', updated_at = ? WHERE id = ?")
         .bind(nextAccountType, nowIso, user.id).run();
     }
 
@@ -336,6 +345,30 @@ export async function executeFamilyPortalActivate({ env, request, user, body }) 
       stuRow.access_code = finalAccessCode;
     }
 
+    const clientDevId = extractClientDeviceId(request, body);
+    const scopedDevId = buildScopedDeviceId(clientDevId, stuRow.id);
+    const ua = request && request.headers && request.headers.get ? (request.headers.get('User-Agent') || '') : '';
+    const regDevice = await registerPortalDevice(env.DB, {
+      deviceId: scopedDevId,
+      studentId: stuRow.id,
+      schoolId: stuRow.school_id,
+      portalRole: isAdult ? 'adult_student' : 'parent',
+      userId: user.id,
+      userEmail: user.email || '',
+      deviceLabel: body && body.deviceLabel,
+      userAgent: ua,
+      ipHint: buildIpHint(request)
+    });
+
+    // Single-use Connect Code & Invite Link: rotate immediately on the tutor's end after each device authorization
+    const rotatedConnectCode = await generateUniqueConnectCode(env.DB, stuRow.learner_type === 'adult_student' ? 'adult_student' : 'child', stuRow.id);
+    const rotatedInviteToken = inviteToken
+      ? ('act_' + generateRandomCode(22, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'))
+      : String(stuRow.activation_invite_token || '');
+    await env.DB.prepare(
+      'UPDATE students SET parent_connect_code = ?, activation_invite_token = ?, updated_at = ? WHERE id = ?'
+    ).bind(rotatedConnectCode, rotatedInviteToken, nowIso, stuRow.id).run().catch(() => {});
+
     const ownerRow = await env.DB.prepare('SELECT id, free_student_portals FROM users WHERE id = ?')
       .bind(stuRow.owner_user_id).first().catch(() => null);
     const access = evaluateStudentPortalAccess(subRow, stuRow, ownerRow);
@@ -346,6 +379,8 @@ export async function executeFamilyPortalActivate({ env, request, user, body }) 
       studentAccessCode: finalAccessCode,
       learnerType: stuRow.learner_type,
       accountType: nextAccountType,
+      deviceId: regDevice ? regDevice.id : scopedDevId,
+      codeRotated: true,
       portalAccess: access
     }, 200, request, env);
   }

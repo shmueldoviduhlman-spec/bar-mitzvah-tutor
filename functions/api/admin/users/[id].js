@@ -199,6 +199,8 @@ export async function onRequestDelete(context) {
     return jsonResponse({ error: 'Only super_admin can delete helper admin accounts' }, 403, request, env);
   }
 
+  const accType = String(target.account_type || 'tutor').toLowerCase();
+  const isFamilyUser = (accType === 'parent' || accType === 'adult_student');
   const membersRes = await db.prepare('SELECT user_id FROM school_members WHERE school_id = ?').bind(target.school_id).all();
   const otherMembers = ((membersRes && membersRes.results) || []).filter(m => m.user_id !== target.id);
 
@@ -206,12 +208,15 @@ export async function onRequestDelete(context) {
     db.prepare('DELETE FROM user_api_keys WHERE user_id = ?').bind(target.id),
     db.prepare('DELETE FROM external_agent_tokens WHERE user_id = ?').bind(target.id),
     db.prepare('DELETE FROM ai_usage_daily WHERE user_id = ?').bind(target.id),
+    db.prepare('DELETE FROM portal_devices WHERE user_id = ?').bind(target.id),
+    db.prepare("UPDATE students SET adult_user_id = '' WHERE adult_user_id = ?").bind(target.id),
+    db.prepare('DELETE FROM student_guardians WHERE guardian_user_id = ?').bind(target.id),
     db.prepare('DELETE FROM school_members WHERE user_id = ?').bind(target.id),
     db.prepare('DELETE FROM users WHERE id = ?').bind(target.id)
   ];
 
-  // Only delete school data & R2 files when this user was the sole member of that school
-  if (otherMembers.length === 0) {
+  // Only delete school data & R2 files when this non-family tutor was the sole member of that school
+  if (!isFamilyUser && otherMembers.length === 0 && target.school_id) {
     const mediaRes = await db.prepare('SELECT key FROM media_objects WHERE school_id = ?').bind(target.school_id).all();
     for (const m of ((mediaRes && mediaRes.results) || [])) {
       if (env.MEDIA_BUCKET && m && m.key) await env.MEDIA_BUCKET.delete(m.key).catch(() => {});
@@ -226,7 +231,20 @@ export async function onRequestDelete(context) {
   }
 
   await db.batch(stmts);
-  await logAdminAudit(db, auth.user, target, 'delete_user', { purgedSchoolData: otherMembers.length === 0 });
 
-  return jsonResponse({ ok: true, deletedUserId: target.id }, 200, request, env);
+  // Also delete the user from Clerk so the email is completely forgotten and can sign up fresh
+  let clerkDeleted = false;
+  if (env.CLERK_SECRET_KEY && String(target.id || '').startsWith('user_')) {
+    try {
+      const clerkRes = await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(target.id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${env.CLERK_SECRET_KEY}` }
+      });
+      clerkDeleted = clerkRes.ok || clerkRes.status === 404;
+    } catch (_) {}
+  }
+
+  await logAdminAudit(db, auth.user, target, 'delete_user', { purgedSchoolData: otherMembers.length === 0, clerkDeleted });
+
+  return jsonResponse({ ok: true, deletedUserId: target.id, clerkDeleted }, 200, request, env);
 }
