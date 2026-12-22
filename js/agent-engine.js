@@ -260,14 +260,54 @@
   // =========================================================================
   function getActiveUiContextForAgent() {
     const st = getAppState();
+    const pinned = (st.aiPinnedContext && typeof st.aiPinnedContext === 'object') ? st.aiPinnedContext : null;
+    const opSnap = (root.TP_OPERATOR_WORKSPACE && typeof root.TP_OPERATOR_WORKSPACE.getOperatorStateSnapshot === 'function')
+      ? root.TP_OPERATOR_WORKSPACE.getOperatorStateSnapshot()
+      : null;
     const drawerEl = typeof document !== 'undefined' ? document.getElementById('drawer-student-detail') : null;
-    const drawerVisible = Boolean(drawerEl && drawerEl.classList && !drawerEl.classList.contains('hidden'));
+    const drawerVisible = Boolean(
+      (drawerEl && drawerEl.classList && !drawerEl.classList.contains('hidden')) ||
+      st._studentDrawerDockedInAi
+    );
+
+    let openStudentId = (drawerVisible && st.activeStudentDrawerId) ? String(st.activeStudentDrawerId) : '';
+    let openStudentSubTab = String(st.studentDrawerSubTab || st.studentProfileSection || '');
+    let activeCourseId = String(st.insideCourseId || st.activeCourseId || '');
+    let activeLessonId = String(st.studioSelectedLessonId || '');
+    let selectedCalendarDate = String((st.calendar && st.calendar.selectedDateStr) || '');
+
+    if (opSnap && opSnap.activeDockedMeta) {
+      if (opSnap.activeDockedView === 'student' && opSnap.activeDockedMeta.studentId) {
+        openStudentId = String(opSnap.activeDockedMeta.studentId);
+        if (opSnap.activeDockedMeta.subTab) openStudentSubTab = String(opSnap.activeDockedMeta.subTab);
+      } else if (opSnap.activeDockedView === 'course' && opSnap.activeDockedMeta.courseId) {
+        activeCourseId = String(opSnap.activeDockedMeta.courseId);
+        if (opSnap.activeDockedMeta.lessonId) activeLessonId = String(opSnap.activeDockedMeta.lessonId);
+      } else if (opSnap.activeDockedView === 'calendar' && opSnap.activeDockedMeta.dateStr) {
+        selectedCalendarDate = String(opSnap.activeDockedMeta.dateStr);
+      }
+    }
+
+    if (pinned) {
+      if (pinned.kind === 'student' && pinned.studentId) {
+        openStudentId = String(pinned.studentId);
+        if (pinned.subTab) openStudentSubTab = String(pinned.subTab);
+      } else if (pinned.kind === 'course' && pinned.courseId) {
+        activeCourseId = String(pinned.courseId);
+        if (pinned.lessonId) activeLessonId = String(pinned.lessonId);
+      } else if (pinned.kind === 'calendar' && pinned.dateStr) {
+        selectedCalendarDate = String(pinned.dateStr);
+      }
+    }
+
     return {
       activeTab: String(st.activeTab || 'ai'),
-      openStudentId: (drawerVisible && st.activeStudentDrawerId) ? String(st.activeStudentDrawerId) : '',
-      openStudentSubTab: String(st.studentDrawerSubTab || st.studentProfileSection || ''),
-      activeCourseId: String(st.activeCourseId || ''),
-      selectedCalendarDate: String((st.calendar && st.calendar.selectedDateStr) || '')
+      pinnedFocusKind: pinned ? String(pinned.kind || '') : '',
+      openStudentId,
+      openStudentSubTab,
+      activeCourseId,
+      activeLessonId,
+      selectedCalendarDate
     };
   }
 
@@ -852,11 +892,15 @@
       sessions: matchingSessions.slice(0, 400)
     });
 
+    const queryFocusTarget = (studentLedgers.length === 1 && (onlyOwing || (!fromDate && !toDate)))
+      ? { view: 'student', studentId: studentLedgers[0].studentId, subTab: 'billing' }
+      : { view: 'calendar', dateStr: fromDate || toDate || '', openDayView: Boolean(fromDate && fromDate === toDate) };
+
     return {
       ok: true,
       success: true,
       data: payload,
-      focusTarget: { view: 'calendar', dateStr: fromDate || toDate || '' }
+      focusTarget: queryFocusTarget
     };
   }
 
@@ -2611,9 +2655,91 @@
   }
 
   // =========================================================================
-  // SECTION 2: 5 STRUCTURED 3-TIER TOOLBOX OPERATOR TOOLS (SHARED ACTION LAYER)
+  // SECTION 2 & 3: 5 STRUCTURED 3-TIER TOOLBOX OPERATOR TOOLS (SHARED ACTION LAYER)
   // =========================================================================
-  async function execUpdateLessonBlocks(args) {
+  function deepCloneAgentSafe(val) {
+    if (val === null || val === undefined) return val;
+    try { return JSON.parse(JSON.stringify(val)); } catch (_) { return val; }
+  }
+
+  function captureStudentHomeworkBeforeSnapshot(student) {
+    if (!student) return null;
+    if (typeof root.ensureStudentSkills === 'function') root.ensureStudentSkills(student);
+    return {
+      homework: deepCloneAgentSafe(student.skills.homework || { task: '', assignedDate: '', completed: false }),
+      homeworkItems: deepCloneAgentSafe(student.skills.homeworkItems || []),
+      assignedLessons: deepCloneAgentSafe(student.skills.assignedLessons || [])
+    };
+  }
+
+  function captureStudentFullUndoSnapshot(student) {
+    if (!student) return null;
+    const keys = [
+      'name', 'nameHe', 'status', 'subject', 'shortNote', 'parshaOrDate',
+      'gradeLevel', 'startDate', 'targetEndDate', 'targetDate', 'gradeOrDate',
+      'lessonsCadenceCount', 'lessonsCadenceUnit', 'enrolledClassesTarget',
+      'hourlyRate', 'lessonRateCents', 'lessonCurrency', 'notes', 'notesFormatting',
+      'sharedNotes', 'parentMessages', 'enrolledCourseIds', 'completedTopics',
+      'completedParshiot', 'skills'
+    ];
+    const snap = {};
+    keys.forEach(k => {
+      if (student[k] !== undefined) snap[k] = deepCloneAgentSafe(student[k]);
+    });
+    return snap;
+  }
+
+  function captureStudentCalendarUndoSnapshot(student, targetDate, sessionIdHint, timeSlotHint) {
+    if (!student) return null;
+    if (typeof root.ensureStudentSkills === 'function') root.ensureStudentSkills(student);
+    const sessions = Array.isArray(student.sessionInstances) ? student.sessionInstances : [];
+    const timeKeyFn = typeof root.normalizeSessionTimeKey === 'function'
+      ? root.normalizeSessionTimeKey
+      : (t => String(t || '').trim().toLowerCase());
+    const targetTimeKey = timeKeyFn(timeSlotHint || '');
+    const sid = String(sessionIdHint || '').trim();
+    const dStr = String(targetDate || '').trim();
+
+    let matchedRow = null;
+    if (sid) {
+      matchedRow = sessions.find(r => r && (String(r.id) === sid || String(r.series_schedule_id || '') === sid)) || null;
+    }
+    if (!matchedRow && dStr && targetTimeKey) {
+      matchedRow = sessions.find(r => r && String(r.session_date || r.date || '') === dStr && timeKeyFn(r.start_time || r.time || '') === targetTimeKey) || null;
+    }
+    if (!matchedRow && dStr && !targetTimeKey && !sid) {
+      const sameDay = sessions.filter(r => r && String(r.session_date || r.date || '') === dStr);
+      if (sameDay.length === 1) matchedRow = sameDay[0];
+    }
+
+    return {
+      beforeSessionRow: matchedRow ? deepCloneAgentSafe(matchedRow) : null,
+      beforeSchedule: deepCloneAgentSafe(student.schedule || []),
+      beforeSessionInstances: deepCloneAgentSafe(sessions),
+      beforeSkillsContinuity: {
+        lastTaught: (student.skills && student.skills.lastTaught) || '',
+        lastTaughtAt: (student.skills && student.skills.lastTaughtAt) || '',
+        nextToTeach: (student.skills && student.skills.nextToTeach) || ''
+      },
+      beforeCompletedTopics: deepCloneAgentSafe(student.completedTopics || {}),
+      beforeNotes: student.notes || ''
+    };
+  }
+
+  function emitAgentReadFocus(res) {
+    if (!res || res.ok === false || !res.focusTarget) return res;
+    if (root.TP_OPERATOR_WORKSPACE && typeof root.TP_OPERATOR_WORKSPACE.notifyAgentFocusTarget === 'function') {
+      root.TP_OPERATOR_WORKSPACE.notifyAgentFocusTarget(res.focusTarget);
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('tp:agent-focus', { detail: { focusTarget: res.focusTarget } }));
+      } catch (_) {}
+    }
+    return res;
+  }
+
+  async function execUpdateLessonBlocks(args, turnId) {
     const a = args || {};
     const isHe = isHebrewUi();
     if (!root.TP_SHARED_ACTIONS || typeof root.TP_SHARED_ACTIONS.executeTutorPilotAction !== 'function') {
@@ -2628,7 +2754,7 @@
       operations: Array.isArray(a.operations) ? a.operations : [],
       addBlocks: Array.isArray(a.addBlocks) ? a.addBlocks : [],
       sectionUpdates: Array.isArray(a.sectionUpdates) ? a.sectionUpdates : []
-    }, { source: 'agent' });
+    }, { source: 'agent', turnId });
 
     if (!res || !res.ok) {
       return sanitizeAiSafePayload({
@@ -2650,7 +2776,7 @@
     });
   }
 
-  async function execUpdateGoalBlocks(args) {
+  async function execUpdateGoalBlocks(args, turnId) {
     const a = args || {};
     const isHe = isHebrewUi();
     if (!root.TP_SHARED_ACTIONS || typeof root.TP_SHARED_ACTIONS.executeTutorPilotAction !== 'function') {
@@ -2665,7 +2791,7 @@
       goalTitle: a.goalTitle || '',
       style: a.style || null,
       blocks: Array.isArray(a.blocks) ? a.blocks : []
-    }, { source: 'agent' });
+    }, { source: 'agent', turnId });
 
     if (!res || !res.ok) {
       return sanitizeAiSafePayload({
@@ -2686,7 +2812,7 @@
     });
   }
 
-  async function execUpdateHomeworkFormatting(args) {
+  async function execUpdateHomeworkFormatting(args, turnId) {
     const a = args || {};
     const isHe = isHebrewUi();
     if (!root.TP_SHARED_ACTIONS || typeof root.TP_SHARED_ACTIONS.executeTutorPilotAction !== 'function') {
@@ -2708,7 +2834,7 @@
       confidenceCheckIn: a.confidenceCheckIn,
       requestAudioSubmission: a.requestAudioSubmission,
       linkCards: a.linkCards
-    }, { source: 'agent' });
+    }, { source: 'agent', turnId });
 
     if (!res || !res.ok) {
       return sanitizeAiSafePayload({
@@ -2729,7 +2855,7 @@
     });
   }
 
-  async function execUpdateNoteFormatting(args) {
+  async function execUpdateNoteFormatting(args, turnId) {
     const a = args || {};
     const isHe = isHebrewUi();
     if (!root.TP_SHARED_ACTIONS || typeof root.TP_SHARED_ACTIONS.executeTutorPilotAction !== 'function') {
@@ -2751,7 +2877,7 @@
       dir: a.dir,
       callout: a.callout,
       links: a.links
-    }, { source: 'agent' });
+    }, { source: 'agent', turnId });
 
     if (!res || !res.ok) {
       return sanitizeAiSafePayload({
@@ -2772,7 +2898,7 @@
     });
   }
 
-  async function execDraftParentOutreach(args) {
+  async function execDraftParentOutreach(args, turnId) {
     const a = args || {};
     const isHe = isHebrewUi();
     if (!root.TP_SHARED_ACTIONS || typeof root.TP_SHARED_ACTIONS.executeTutorPilotAction !== 'function') {
@@ -2785,7 +2911,7 @@
       customText: a.customText || '',
       existingText: a.existingText || '',
       postToPortal: Boolean(a.postToPortal)
-    }, { source: 'agent' });
+    }, { source: 'agent', turnId });
 
     if (!res || !res.ok) {
       return sanitizeAiSafePayload({
@@ -2815,59 +2941,146 @@
     }
     const name = String(functionCall.name).trim();
     const args = (functionCall.args && typeof functionCall.args === 'object') ? functionCall.args : {};
+    const turnId = (turnCtx && turnCtx.turnId) ? String(turnCtx.turnId) : '';
 
-    // 1. Read Tools
-    if (name === 'query_lessons_and_billing') return execQueryLessonsAndBilling(args, turnCtx);
-    if (name === 'get_student_detail') return execGetStudentDetail(args, turnCtx);
-    if (name === 'get_course_structure') return execGetCourseStructure(args);
-    if (name === 'get_calendar_range') return execGetCalendarRange(args, turnCtx);
+    // 1. Read Tools (with Auto-Follow Live Focus emission)
+    if (name === 'query_lessons_and_billing') return emitAgentReadFocus(await execQueryLessonsAndBilling(args, turnCtx));
+    if (name === 'get_student_detail') return emitAgentReadFocus(await execGetStudentDetail(args, turnCtx));
+    if (name === 'get_course_structure') return emitAgentReadFocus(execGetCourseStructure(args));
+    if (name === 'get_calendar_range') return emitAgentReadFocus(await execGetCalendarRange(args, turnCtx));
     if (name === 'get_tutor_settings_summary') return execGetTutorSettingsSummary();
 
-    // 2. New Write, Rule & Section 2 Toolbox Tools
+    // 2. New Write, Rule & Section 2 Toolbox Tools (100% Reversible via Shared Action Layer)
     if (name === 'record_student_payment') {
+      const preStu = resolveStudentStrict(args.studentNameOrId).student;
+      const beforePaySnap = preStu ? deepCloneAgentSafe(preStu.recentPayments || []) : [];
       const r = await execRecordStudentPayment(args);
       if (r && r.ok && root.TP_SHARED_ACTIONS) {
-        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('billing.record_payment', { source: 'agent', focusTarget: r.focusTarget, data: r.data });
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('billing.record_payment', {
+          source: 'agent',
+          turnId,
+          focusTarget: r.focusTarget,
+          data: r.data,
+          undoDescriptor: (r.data && r.data.studentId && r.paymentId) ? {
+            entityKind: 'payment_recorded',
+            studentId: r.data.studentId,
+            paymentId: r.paymentId,
+            beforePaymentsSnapshot: beforePaySnap
+          } : null
+        });
       }
       return r;
     }
     if (name === 'update_homework') {
+      const preStu = resolveStudentStrict(args.studentNameOrId).student;
+      const beforeHw = captureStudentHomeworkBeforeSnapshot(preStu);
       const r = await execUpdateHomework(args);
       if (r && r.ok && root.TP_SHARED_ACTIONS) {
-        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('homework.update', { source: 'agent', focusTarget: r.focusTarget, data: r.data });
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('homework.update', {
+          source: 'agent',
+          turnId,
+          focusTarget: r.focusTarget,
+          data: r.data,
+          undoDescriptor: (preStu && beforeHw) ? {
+            entityKind: 'student_homework',
+            studentId: preStu.id,
+            homeworkId: r.homeworkId || '',
+            beforeSnapshot: beforeHw
+          } : null
+        });
       }
       return r;
     }
     if (name === 'delete_homework') {
+      const preStu = resolveStudentStrict(args.studentNameOrId).student;
+      const beforeHw = captureStudentHomeworkBeforeSnapshot(preStu);
       const r = await execDeleteHomework(args);
       if (r && r.ok && root.TP_SHARED_ACTIONS) {
-        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('homework.delete', { source: 'agent', focusTarget: r.focusTarget, data: r.data });
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('homework.delete', {
+          source: 'agent',
+          turnId,
+          focusTarget: r.focusTarget,
+          data: r.data,
+          undoDescriptor: (preStu && beforeHw) ? {
+            entityKind: 'student_homework',
+            studentId: preStu.id,
+            homeworkId: r.deletedHomeworkId || '',
+            beforeSnapshot: beforeHw
+          } : null
+        });
       }
       return r;
     }
-    if (name === 'save_agent_rule') return execSaveAgentRule(args);
-    if (name === 'delete_agent_rule') return execDeleteAgentRule(args);
-    if (name === 'update_lesson_blocks') return execUpdateLessonBlocks(args);
-    if (name === 'update_goal_blocks') return execUpdateGoalBlocks(args);
-    if (name === 'update_homework_formatting') return execUpdateHomeworkFormatting(args);
-    if (name === 'update_note_formatting') return execUpdateNoteFormatting(args);
-    if (name === 'draft_parent_outreach') return execDraftParentOutreach(args);
+    if (name === 'save_agent_rule') {
+      const beforeRules = deepCloneAgentSafe(getCachedPersonalRules());
+      const r = await execSaveAgentRule(args);
+      if (r && r.ok && r.rule && root.TP_SHARED_ACTIONS) {
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('agent_rule.save', {
+          source: 'agent',
+          turnId,
+          data: r.data,
+          undoDescriptor: {
+            entityKind: 'agent_rule_saved',
+            ruleId: r.rule.id,
+            beforeRules
+          }
+        });
+      }
+      return r;
+    }
+    if (name === 'delete_agent_rule') {
+      const beforeRules = deepCloneAgentSafe(getCachedPersonalRules());
+      const r = await execDeleteAgentRule(args);
+      if (r && r.ok && r.deletedRuleId && root.TP_SHARED_ACTIONS) {
+        const deletedRule = beforeRules.find(x => x && String(x.id) === String(r.deletedRuleId)) || null;
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('agent_rule.delete', {
+          source: 'agent',
+          turnId,
+          data: r.data,
+          undoDescriptor: {
+            entityKind: 'agent_rule_deleted',
+            deletedRule,
+            beforeRules
+          }
+        });
+      }
+      return r;
+    }
+    if (name === 'update_lesson_blocks') return execUpdateLessonBlocks(args, turnId);
+    if (name === 'update_goal_blocks') return execUpdateGoalBlocks(args, turnId);
+    if (name === 'update_homework_formatting') return execUpdateHomeworkFormatting(args, turnId);
+    if (name === 'update_note_formatting') return execUpdateNoteFormatting(args, turnId);
+    if (name === 'draft_parent_outreach') return execDraftParentOutreach(args, turnId);
 
-    // 3. Upgraded Homework Assignment with Hard JS Guardrail & Awaited Cloud Sync
+    // 3. Upgraded Homework Assignment with Hard JS Guardrail, Awaited Cloud Sync & Undo Snapshot
     if (name === 'assign_student_homework') {
+      const preStu = resolveStudentStrict(args.studentNameOrId).student ||
+        (typeof root.findStudentFlexible === 'function' ? root.findStudentFlexible(args.studentNameOrId) : null);
+      const beforeHw = captureStudentHomeworkBeforeSnapshot(preStu);
       const res = execAssignStudentHomeworkSyncCore(args);
       if (res.ok && res.student && typeof root.pushStudentToCloud === 'function') {
         await root.pushStudentToCloud(res.student);
       }
-      const { student: _omitStu, ...cleanRes } = res;
+      const { student: targetStu, ...cleanRes } = res;
       const sanitized = sanitizeAiSafePayload(cleanRes);
-      if (sanitized && sanitized.ok && root.TP_SHARED_ACTIONS) {
-        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('homework.assign', { source: 'agent', focusTarget: sanitized.focusTarget, data: sanitized.data });
+      if (sanitized && sanitized.ok && !sanitized.needsClarification && root.TP_SHARED_ACTIONS) {
+        const stuId = (targetStu && targetStu.id) || (preStu && preStu.id) || '';
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('homework.assign', {
+          source: 'agent',
+          turnId,
+          focusTarget: sanitized.focusTarget,
+          data: sanitized.data,
+          undoDescriptor: (stuId && beforeHw) ? {
+            entityKind: 'student_homework',
+            studentId: stuId,
+            beforeSnapshot: beforeHw
+          } : null
+        });
       }
       return sanitized;
     }
 
-    // 4. Upgraded Calendar & Recap Guardrails + Awaited Cloud Sync
+    // 4. Upgraded Calendar & Recap Guardrails + Awaited Cloud Sync + Reversible Session Snapshots
     if (name === 'record_session_recap') {
       const rawOutcome = String(args.outcome || '').trim().toLowerCase().replace(/-/g, '_');
       if (rawOutcome === 'scheduled') {
@@ -2882,10 +3095,12 @@
       if (stuLookup.ambiguous) {
         return { ok: false, success: false, error: 'AMBIGUOUS_STUDENT', candidates: stuLookup.candidates };
       }
+      const cal = root.TP_AGENT_RULEBOOK ? root.TP_AGENT_RULEBOOK.buildLocalReferenceCalendar() : { todayYmd: new Date().toISOString().slice(0, 10) };
+      const tDate = String(args.date || cal.todayYmd).trim();
+      const explicitSlotId = String(args.lessonId || args.sessionId || '').trim();
+      const explicitTime = String(args.timeSlot || args.startTime || '').trim();
       if (stuLookup.student) {
-        const cal = root.TP_AGENT_RULEBOOK ? root.TP_AGENT_RULEBOOK.buildLocalReferenceCalendar() : { todayYmd: new Date().toISOString().slice(0, 10) };
-        const tDate = String(args.date || cal.todayYmd).trim();
-        const hasExplicitSlot = Boolean(String(args.lessonId || args.sessionId || '').trim() || String(args.timeSlot || args.startTime || '').trim());
+        const hasExplicitSlot = Boolean(explicitSlotId || explicitTime);
         if (!hasExplicitSlot) {
           const daySlots = findDistinctSlotsForStudentOnDate(stuLookup.student, tDate);
           if (daySlots.length >= 2) {
@@ -2899,6 +3114,10 @@
           }
         }
       }
+      const beforeCalSnap = stuLookup.student
+        ? captureStudentCalendarUndoSnapshot(stuLookup.student, tDate, explicitSlotId, explicitTime)
+        : null;
+
       const syncArgs = { ...args, lessonId: args.lessonId || args.sessionId };
       const baseRes = typeof root.executeLegacyAiToolCall === 'function'
         ? root.executeLegacyAiToolCall({ name, args: syncArgs })
@@ -2919,7 +3138,27 @@
             baseRes.lessonsTaught = stuAfter.ledger.lessonsTaught || 0;
             baseRes.balanceOwedCents = stuAfter.ledger.balanceOwedCents || 0;
           }
+          if (cloudRes.session && cloudRes.session.id) {
+            baseRes.sessionId = cloudRes.session.id;
+          }
         }
+      }
+      const focusObj = { view: 'calendar', dateStr: baseRes.sessionDate || tDate, studentId: baseRes.studentId || '', sessionId: baseRes.sessionId || '' };
+      if (root.TP_SHARED_ACTIONS && beforeCalSnap && baseRes.studentId) {
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('calendar.record_recap', {
+          source: 'agent',
+          turnId,
+          focusTarget: focusObj,
+          data: { studentId: baseRes.studentId, sessionId: baseRes.sessionId, sessionDate: baseRes.sessionDate || tDate },
+          undoDescriptor: {
+            entityKind: 'calendar_session_mutation',
+            mutationKind: 'recap',
+            studentId: baseRes.studentId,
+            targetDate: baseRes.sessionDate || tDate,
+            afterSessionId: String(baseRes.sessionId || explicitSlotId || ''),
+            ...beforeCalSnap
+          }
+        });
       }
       return sanitizeAiSafePayload({
         ok: true,
@@ -2934,7 +3173,7 @@
           chargeCents: baseRes.chargeCents,
           balanceOwedCents: baseRes.balanceOwedCents
         },
-        focusTarget: { view: 'calendar', dateStr: baseRes.sessionDate || '', studentId: baseRes.studentId || '' }
+        focusTarget: focusObj
       });
     }
 
@@ -2958,8 +3197,11 @@
           };
         }
       }
+      const beforeCalSnap = stuLookup.student
+        ? captureStudentCalendarUndoSnapshot(stuLookup.student, targetDate, targetId, rawTime)
+        : null;
+
       const syncArgs = { ...args, lessonId: targetId || args.lessonId };
-      // Run local state removal without duplicate fire-and-forget cloud delete when we await below
       const baseRes = typeof root.executeLegacyAiToolCall === 'function'
         ? root.executeLegacyAiToolCall({ name, args: { ...syncArgs, _skipAutoCloudDelete: isLiveCloudAuthenticated() } })
         : { success: false, error: 'Legacy tool executor missing' };
@@ -2987,6 +3229,34 @@
       const postLedger = stu && typeof root.getStudentLedgerSnapshot === 'function'
         ? root.getStudentLedgerSnapshot(stu)
         : ((stu && stu.ledger) || {});
+      const focusObj = { view: 'calendar', dateStr: targetDate };
+      if (root.TP_SHARED_ACTIONS && stu && beforeCalSnap) {
+        let resolvedBeforeRow = beforeCalSnap.beforeSessionRow;
+        if (!resolvedBeforeRow && baseRes.removedSessionId) {
+          resolvedBeforeRow = {
+            id: baseRes.removedSessionId,
+            session_date: targetDate,
+            start_time: baseRes.timeSlot || rawTime || '4:30 PM',
+            status: 'scheduled',
+            charge_cents: 0
+          };
+        }
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('calendar.cancel_lesson', {
+          source: 'agent',
+          turnId,
+          focusTarget: focusObj,
+          data: { studentId: stu.id, removedSessionId: baseRes.removedSessionId || '', date: targetDate },
+          undoDescriptor: {
+            entityKind: 'calendar_session_mutation',
+            mutationKind: 'cancel',
+            studentId: stu.id,
+            targetDate,
+            afterSessionId: String(baseRes.removedSessionId || targetId || ''),
+            ...beforeCalSnap,
+            beforeSessionRow: resolvedBeforeRow
+          }
+        });
+      }
       return sanitizeAiSafePayload({
         ok: true,
         ...baseRes,
@@ -3000,7 +3270,7 @@
           lessonsTaught: Number(postLedger.lessonsTaught || 0),
           balanceOwedCents: Number(postLedger.balanceOwedCents || 0)
         },
-        focusTarget: { view: 'calendar', dateStr: targetDate }
+        focusTarget: focusObj
       });
     }
 
@@ -3009,6 +3279,9 @@
       if (stuLookup.ambiguous) {
         return { ok: false, success: false, error: 'AMBIGUOUS_STUDENT', candidates: stuLookup.candidates };
       }
+      const beforeCalSnap = stuLookup.student
+        ? captureStudentCalendarUndoSnapshot(stuLookup.student, args.date || '', '', args.timeSlot || args.startTime || '')
+        : null;
       const baseRes = typeof root.executeLegacyAiToolCall === 'function'
         ? root.executeLegacyAiToolCall({ name, args })
         : { success: false, error: 'Legacy tool executor missing' };
@@ -3035,6 +3308,33 @@
           await root.pushStudentToCloud(targetStu);
         }
       }
+      const focusObj = { view: 'calendar', dateStr: baseRes.date || '', sessionId: baseRes.lessonId || '' };
+      if (root.TP_SHARED_ACTIONS && targetStu) {
+        const snapToUse = beforeCalSnap || {
+          beforeSessionRow: null,
+          beforeSchedule: [],
+          beforeSessionInstances: [],
+          beforeSkillsContinuity: { lastTaught: '', lastTaughtAt: '', nextToTeach: '' },
+          beforeCompletedTopics: {},
+          beforeNotes: targetStu.notes || ''
+        };
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('calendar.schedule_lesson', {
+          source: 'agent',
+          turnId,
+          focusTarget: focusObj,
+          data: { lessonId: baseRes.lessonId, studentId: targetStu.id, date: baseRes.date, timeSlot: baseRes.timeSlot },
+          undoDescriptor: {
+            entityKind: 'calendar_session_mutation',
+            mutationKind: 'schedule',
+            studentId: targetStu.id,
+            targetDate: baseRes.date || '',
+            afterSessionId: String(baseRes.lessonId || ''),
+            ...snapToUse,
+            // A newly scheduled slot did not previously exist under `baseRes.lessonId`
+            beforeSessionRow: (snapToUse.beforeSessionRow && String(snapToUse.beforeSessionRow.id) === String(baseRes.lessonId)) ? snapToUse.beforeSessionRow : null
+          }
+        });
+      }
       return sanitizeAiSafePayload({
         ok: true,
         ...baseRes,
@@ -3045,16 +3345,23 @@
           date: baseRes.date,
           timeSlot: baseRes.timeSlot
         },
-        focusTarget: { view: 'calendar', dateStr: baseRes.date || '' }
+        focusTarget: focusObj
       });
     }
 
-    // 5. All other existing write/read tools via executeLegacyAiToolCall + awaited cloud persistence
+    // 5. All other existing write/read tools via executeLegacyAiToolCall + awaited cloud persistence + reversible snapshots
     if (typeof root.executeLegacyAiToolCall === 'function') {
+      const st = getAppState();
+      const preStudentIds = new Set((Array.isArray(st.students) ? st.students : []).filter(Boolean).map(s => String(s.id)));
+      const preCourseMap = new Map((Array.isArray(st.customCourses) ? st.customCourses : []).filter(Boolean).map(c => [String(c.id), deepCloneAgentSafe(c)]));
+      const preTargetStu = args.studentNameOrId
+        ? (resolveStudentStrict(args.studentNameOrId).student || (typeof root.findStudentFlexible === 'function' ? root.findStudentFlexible(args.studentNameOrId) : null))
+        : null;
+      const preStuSnap = preTargetStu ? captureStudentFullUndoSnapshot(preTargetStu) : null;
+
       const legRes = root.executeLegacyAiToolCall({ name, args });
       const ok = Boolean(legRes && legRes.success !== false);
       if (ok && isLiveCloudAuthenticated()) {
-        const st = getAppState();
         if (legRes.studentId && typeof root.pushStudentToCloud === 'function') {
           const stu = (st.students || []).find(s => s && s.id === legRes.studentId);
           if (stu) await root.pushStudentToCloud(stu);
@@ -3064,9 +3371,52 @@
           await root.pushStudyMaterialsToCloud();
         }
       }
+
+      let legacyFocus = null;
+      if (ok && root.TP_SHARED_ACTIONS) {
+        if (legRes.createdCourse && legRes.createdCourse.courseId && !preCourseMap.has(String(legRes.createdCourse.courseId))) {
+          legacyFocus = { view: 'course', courseId: legRes.createdCourse.courseId };
+          root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry(`course.${name}`, {
+            source: 'agent',
+            turnId,
+            focusTarget: legacyFocus,
+            undoDescriptor: { entityKind: 'course_created', courseId: legRes.createdCourse.courseId }
+          });
+        } else if (legRes.createdLesson && legRes.createdLesson.courseId) {
+          const cid = String(legRes.createdLesson.courseId);
+          legacyFocus = { view: 'course', courseId: cid, lessonId: legRes.createdLesson.lessonId || '' };
+          if (preCourseMap.has(cid)) {
+            root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry(`course.${name}`, {
+              source: 'agent',
+              turnId,
+              focusTarget: legacyFocus,
+              undoDescriptor: { entityKind: 'course_modified', courseId: cid, beforeSnapshot: preCourseMap.get(cid) }
+            });
+          }
+        } else if (legRes.studentId && !preStudentIds.has(String(legRes.studentId))) {
+          legacyFocus = { view: 'student', studentId: legRes.studentId };
+          root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry(`student.${name}`, {
+            source: 'agent',
+            turnId,
+            focusTarget: legacyFocus,
+            undoDescriptor: { entityKind: 'student_created', studentId: legRes.studentId }
+          });
+        } else if ((legRes.studentId || preTargetStu) && preStuSnap) {
+          const sid = String(legRes.studentId || preTargetStu.id);
+          legacyFocus = { view: 'student', studentId: sid };
+          root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry(`student.${name}`, {
+            source: 'agent',
+            turnId,
+            focusTarget: legacyFocus,
+            undoDescriptor: { entityKind: 'student_full', studentId: sid, beforeSnapshot: preStuSnap }
+          });
+        }
+      }
+
       return sanitizeAiSafePayload({
         ok,
-        ...(typeof legRes === 'object' && legRes ? legRes : { data: legRes })
+        ...(typeof legRes === 'object' && legRes ? legRes : { data: legRes }),
+        ...(legacyFocus ? { focusTarget: legacyFocus } : {})
       });
     }
 
@@ -3083,11 +3433,28 @@
     const args = (functionCall.args && typeof functionCall.args === 'object') ? functionCall.args : {};
 
     if (name === 'assign_student_homework') {
+      const preStu = resolveStudentStrict(args.studentNameOrId).student ||
+        (typeof root.findStudentFlexible === 'function' ? root.findStudentFlexible(args.studentNameOrId) : null);
+      const beforeHw = captureStudentHomeworkBeforeSnapshot(preStu);
       const res = execAssignStudentHomeworkSyncCore(args);
-      const { student: _omit, ...clean } = res;
-      return sanitizeAiSafePayload(clean);
+      const { student: targetStu, ...clean } = res;
+      const sanitized = sanitizeAiSafePayload(clean);
+      if (sanitized && sanitized.ok && !sanitized.needsClarification && root.TP_SHARED_ACTIONS) {
+        const stuId = (targetStu && targetStu.id) || (preStu && preStu.id) || '';
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('homework.assign', {
+          source: 'agent',
+          focusTarget: sanitized.focusTarget,
+          data: sanitized.data,
+          undoDescriptor: (stuId && beforeHw) ? {
+            entityKind: 'student_homework',
+            studentId: stuId,
+            beforeSnapshot: beforeHw
+          } : null
+        });
+      }
+      return sanitized;
     }
-    if (name === 'get_course_structure') return execGetCourseStructure(args);
+    if (name === 'get_course_structure') return emitAgentReadFocus(execGetCourseStructure(args));
     if (name === 'get_tutor_settings_summary') return execGetTutorSettingsSummary();
     if (
       name === 'query_lessons_and_billing' ||
@@ -3634,19 +4001,27 @@
 
       st.aiIsThinking = false;
       st.lastAgentFocusTarget = lastFocusTarget;
+      const undoStack = (root.TP_SHARED_ACTIONS && typeof root.TP_SHARED_ACTIONS.getActionHistoryStack === 'function')
+        ? root.TP_SHARED_ACTIONS.getActionHistoryStack()
+        : [];
+      const hasUndoForTurn = undoStack.some(e => e && String(e.turnId || '') === String(turnId));
       const assistantMsg = {
         role: 'model',
         content: finalModelText || (st.lang === 'he' ? 'הפעולה הושלמה בהצלחה.' : 'Operation completed.'),
         actionBadges: actionBadges.length > 0 ? actionBadges : null,
         actionCards: actionCards.length > 0 ? actionCards : null,
         createdLesson: createdLessonInfo,
-        createdCourse: createdCourseInfo
+        createdCourse: createdCourseInfo,
+        ...(hasUndoForTurn ? { undoTurnId: turnId, undoCompleted: false } : {})
       };
       st.aiMessages.push(assistantMsg);
 
       if (typeof root.saveAiMessagesToStorage === 'function') root.saveAiMessagesToStorage(false);
       if (typeof root.renderAiMessages === 'function') root.renderAiMessages();
       if (typeof root.renderAllViews === 'function') root.renderAllViews();
+      if (root.TP_OPERATOR_WORKSPACE && typeof root.TP_OPERATOR_WORKSPACE.updateUndoBadgeUi === 'function') {
+        root.TP_OPERATOR_WORKSPACE.updateUndoBadgeUi();
+      }
 
       return {
         ok: true,

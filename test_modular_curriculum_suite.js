@@ -131,6 +131,7 @@ try {
   const agentRulebookScript = fs.readFileSync(path.resolve(__dirname, 'js/agent-rulebook.js'), 'utf8');
   const agentRouterScript = fs.readFileSync(path.resolve(__dirname, 'js/agent-router.js'), 'utf8');
   const agentEngineScript = fs.readFileSync(path.resolve(__dirname, 'js/agent-engine.js'), 'utf8');
+  const operatorWorkspaceScript = fs.readFileSync(path.resolve(__dirname, 'js/operator-workspace.js'), 'utf8');
 
   vm.runInContext(topicsScript, sandbox);
   vm.runInContext(bereishitScript, sandbox);
@@ -140,6 +141,7 @@ try {
   vm.runInContext(agentRulebookScript, sandbox);
   vm.runInContext(agentRouterScript, sandbox);
   vm.runInContext(agentEngineScript, sandbox);
+  vm.runInContext(operatorWorkspaceScript, sandbox);
 
   vm.runInContext(mainScript, sandbox);
   sandbox.APP_STATE = sandbox.window.APP_STATE;
@@ -7294,7 +7296,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v13') &&
+    sw74.includes('tutorpilot-pwa-v14') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
@@ -17588,6 +17590,680 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
       globalThis.fetch = prevFetch140;
       sandbox.fetch = prevSandboxFetch140;
       if (sandbox.window) sandbox.window.fetch = prevSandboxFetch140;
+    }
+  }
+
+  // =========================================================================
+  // GATE 141: SECTION 3 — UNIFIED SPLIT-VIEW OPERATOR WORKSPACE & MULTI-STEP UNDO
+  // =========================================================================
+  console.log('\n--- GATE 141: Section 3 Unified Split-View Workspace & Multi-Step Undo ---');
+  {
+    const prevStudents141 = JSON.parse(JSON.stringify(sandbox.APP_STATE.students || []));
+    const prevCourses141 = JSON.parse(JSON.stringify(sandbox.APP_STATE.customCourses || []));
+    const prevMsgs141 = JSON.parse(JSON.stringify(sandbox.APP_STATE.aiMessages || []));
+    const prevTab141 = sandbox.APP_STATE.activeTab;
+    const prevLang141 = sandbox.APP_STATE.lang;
+    const prevAccess141 = sandbox.APP_STATE.accessMode;
+    const prevAuthToken141 = sandbox.APP_STATE.authToken;
+    const prevUser141 = sandbox.APP_STATE.currentUser;
+    const prevFetch141 = globalThis.fetch;
+    const prevSandboxFetch141 = sandbox.fetch;
+    const prevLocProto141 = sandbox.window.location.protocol;
+
+    // Attach real linked parentNode/children methods onto mock DOM containers so Zero-Clone reparenting runs identically to browser DOM
+    function wireMockTreeParentMethods(node) {
+      if (!node._children) node._children = [];
+      Object.defineProperty(node, 'children', {
+        configurable: true,
+        get() { return this._children.filter(c => c && c.nodeType !== 8); }
+      });
+      Object.defineProperty(node, 'childNodes', {
+        configurable: true,
+        get() { return this._children.slice(); }
+      });
+      const syncSiblings = (parent) => {
+        for (let i = 0; i < parent._children.length; i++) {
+          parent._children[i].parentNode = parent;
+          parent._children[i].previousSibling = i > 0 ? parent._children[i - 1] : null;
+          parent._children[i].nextSibling = i < parent._children.length - 1 ? parent._children[i + 1] : null;
+        }
+      };
+      node.removeChild = function (child) {
+        const idx = this._children.indexOf(child);
+        if (idx >= 0) {
+          this._children.splice(idx, 1);
+          child.parentNode = null;
+          child.previousSibling = null;
+          child.nextSibling = null;
+          syncSiblings(this);
+        }
+        return child;
+      };
+      node.appendChild = function (child) {
+        if (child.parentNode && typeof child.parentNode.removeChild === 'function') {
+          child.parentNode.removeChild(child);
+        }
+        this._children.push(child);
+        syncSiblings(this);
+        return child;
+      };
+      node.insertBefore = function (newNode, refNode) {
+        if (newNode.parentNode && typeof newNode.parentNode.removeChild === 'function') {
+          newNode.parentNode.removeChild(newNode);
+        }
+        if (!refNode) {
+          this._children.push(newNode);
+        } else {
+          const idx = this._children.indexOf(refNode);
+          if (idx >= 0) this._children.splice(idx, 0, newNode);
+          else this._children.push(newNode);
+        }
+        syncSiblings(this);
+        return newNode;
+      };
+      return node;
+    }
+
+    if (!sandbox.document.body) {
+      sandbox.document.body = getOrCreateElem('__body__');
+    }
+    sandbox.document.createComment = (data) => ({ nodeType: 8, data, parentNode: null, previousSibling: null, nextSibling: null });
+
+    const mainCanvas141 = wireMockTreeParentMethods(getOrCreateElem('app-main-canvas'));
+    const bodyEl141 = wireMockTreeParentMethods(sandbox.document.body);
+    const mountEl141 = wireMockTreeParentMethods(getOrCreateElem('ai-live-workspace-mount'));
+    const viewStudy141 = getOrCreateElem('view-study');
+    const viewStudents141 = getOrCreateElem('view-students');
+    const viewCalendar141 = getOrCreateElem('view-calendar');
+    const viewAi141 = getOrCreateElem('view-ai');
+    const drawerStu141 = getOrCreateElem('drawer-student-detail');
+
+    mainCanvas141._children = [];
+    bodyEl141._children = [];
+    mountEl141._children = [];
+    mainCanvas141.appendChild(viewStudy141);
+    mainCanvas141.appendChild(viewStudents141);
+    mainCanvas141.appendChild(viewCalendar141);
+    mainCanvas141.appendChild(viewAi141);
+    bodyEl141.appendChild(drawerStu141);
+
+    const collectAllTreeIds = () => {
+      const seen = [];
+      const walk = (n) => {
+        if (!n) return;
+        if (n.id && !String(n.id).startsWith('__')) seen.push(n.id);
+        if (Array.isArray(n._children)) n._children.forEach(walk);
+      };
+      walk(mainCanvas141);
+      walk(bodyEl141);
+      walk(mountEl141);
+      // Note: mountEl141 is logically inside viewAi141 in real HTML; deduplicate root walk visits by node ref
+      const uniqueNodes = new Set();
+      const idsFromNodes = [];
+      const walkUnique = (n) => {
+        if (!n || uniqueNodes.has(n)) return;
+        uniqueNodes.add(n);
+        if (n.id && !String(n.id).startsWith('__')) idsFromNodes.push(n.id);
+        if (Array.isArray(n._children)) n._children.forEach(walkUnique);
+      };
+      walkUnique(mainCanvas141);
+      walkUnique(bodyEl141);
+      walkUnique(mountEl141);
+      return idsFromNodes;
+    };
+
+    try {
+      sandbox.APP_STATE.lang = 'en';
+      sandbox.APP_STATE.accessMode = 'full';
+      sandbox.TP_SHARED_ACTIONS.clearActionHistoryStack();
+
+      const stuAvi141 = {
+        id: 'stu_141_avi',
+        name: 'Avi Cohen',
+        nameHe: 'אבי כהן',
+        status: 'active',
+        learnerType: 'adult_student',
+        portalUnlocked: true,
+        subject: 'Algebra & Geometry',
+        lessonRateCents: 8000,
+        lessonCurrency: 'USD',
+        enrolledCourseIds: ['c_141_math'],
+        completedTopics: {},
+        sharedNotes: [],
+        parentMessages: [],
+        notes: 'Initial private note',
+        schedule: [
+          { id: 'cs_141_morning', dateStr: '2026-12-22', dayOfWeek: 2, time: '10:00 AM', durationMinutes: 60, status: 'completed', topic: 'Linear Equations' }
+        ],
+        sessionInstances: [
+          { id: 'cs_141_morning', student_id: 'stu_141_avi', session_date: '2026-12-22', start_time: '10:00 AM', duration_minutes: 60, status: 'completed', counts_as_taught: 1, charge_cents: 8000, currency: 'USD', recap_summary: 'Morning equations' },
+          { id: 'cs_141_prev', student_id: 'stu_141_avi', session_date: '2026-12-18', start_time: '4:00 PM', duration_minutes: 60, status: 'completed', counts_as_taught: 1, charge_cents: 8000, currency: 'USD', recap_summary: 'Intro review' }
+        ],
+        recentPayments: [],
+        skills: {
+          lastTaught: 'Completed intro & morning equations',
+          nextToTeach: 'Quadratic factoring',
+          homework: { task: '', assignedDate: '', completed: false },
+          homeworkItems: [],
+          customGoals: [
+            { id: 'goal_141_quad', title: 'Master Quadratic Factoring', completed: false, recordings: [], pdfs: [], images: [], blocks: [] }
+          ],
+          assignedLessons: []
+        }
+      };
+      const courseMath141 = {
+        id: 'c_141_math',
+        title_en: 'Algebra Mastery',
+        title_he: 'שליטה באלגברה',
+        category: 'math',
+        blueprint: {
+          version: '1.0',
+          sections: [
+            { id: 'sec_141_intro', name: 'Core Concept', type: 'text' }
+          ]
+        },
+        lessons: [
+          {
+            id: 'les_141_1',
+            lesson_num: 1,
+            title_en: 'Factoring Trinomials',
+            title_he: 'פירוק טרינום',
+            sections: { sec_141_intro: JSON.stringify({ _structured: true, body: 'Factor x^2 + 5x + 6.' }) },
+            toolboxBlocks: []
+          }
+        ]
+      };
+
+      sandbox.APP_STATE.students = [stuAvi141];
+      sandbox.APP_STATE.customCourses = [courseMath141];
+      sandbox.APP_STATE.aiMessages = [];
+      stuAvi141.ledger = sandbox.getStudentLedgerSnapshot(stuAvi141);
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 1: Zero-Clone Single-DOM Reparent Docking & 0 Duplicate DOM IDs
+      // -----------------------------------------------------------------------
+      const origDrawerRef = drawerStu141;
+      const origCalRef = viewCalendar141;
+      const origStudyRef = viewStudy141;
+
+      sandbox.switchTab('ai');
+      sandbox.TP_OPERATOR_WORKSPACE.toggleAiLivePreviewPane(false); // ensure expanded
+
+      sandbox.TP_OPERATOR_WORKSPACE.dockOperatorTarget({ view: 'student', studentId: 'stu_141_avi', subTab: 'homework' });
+      const idsWhenStudentDocked = collectAllTreeIds();
+      const stuDockedClean =
+        mountEl141.children.length === 1 &&
+        mountEl141.children[0] === origDrawerRef &&
+        !bodyEl141.children.includes(origDrawerRef) &&
+        idsWhenStudentDocked.length === new Set(idsWhenStudentDocked).size;
+
+      sandbox.TP_OPERATOR_WORKSPACE.dockOperatorTarget({ view: 'calendar', dateStr: '2026-12-22' });
+      const idsWhenCalDocked = collectAllTreeIds();
+      const calDockedClean =
+        mountEl141.children.length === 1 &&
+        mountEl141.children[0] === origCalRef &&
+        bodyEl141.children.includes(origDrawerRef) &&
+        !mainCanvas141.children.includes(origCalRef) &&
+        idsWhenCalDocked.length === new Set(idsWhenCalDocked).size;
+
+      sandbox.TP_OPERATOR_WORKSPACE.dockOperatorTarget({ view: 'course', courseId: 'c_141_math', lessonId: 'les_141_1' });
+      const idsWhenCourseDocked = collectAllTreeIds();
+      const courseDockedClean =
+        mountEl141.children.length === 1 &&
+        mountEl141.children[0] === origStudyRef &&
+        mainCanvas141.children.includes(origCalRef) &&
+        idsWhenCourseDocked.length === new Set(idsWhenCourseDocked).size;
+
+      sandbox.switchTab('students');
+      const idsAfterUndock = collectAllTreeIds();
+      const undockedClean =
+        mountEl141.children.length === 0 &&
+        mainCanvas141.children[0] === origStudyRef &&
+        mainCanvas141.children[1] === viewStudents141 &&
+        mainCanvas141.children[2] === origCalRef &&
+        bodyEl141.children.includes(origDrawerRef) &&
+        idsAfterUndock.length === new Set(idsAfterUndock).size;
+
+      // Also assert static index.html markup (outside <script> templates & HTML comments) contains 0 duplicate IDs
+      const staticMarkup141 = indexHtml.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+      const rawHtmlIds141 = [...staticMarkup141.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
+      const dupStaticIds141 = rawHtmlIds141.filter((id, idx) => rawHtmlIds141.indexOf(id) !== idx);
+
+      assert(
+        stuDockedClean && calDockedClean && courseDockedClean && undockedClean && dupStaticIds141.length === 0,
+        'Gate 141 Golden 1: Zero-Clone Single-DOM reparenting moves exact === live elements into #ai-live-workspace-mount and restores exact home anchor positions on undock with 0 duplicate DOM IDs'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 2: iOS Scroll-Lock Safety & Draft Text / Chat Scroll Preservation
+      // -----------------------------------------------------------------------
+      sandbox.switchTab('ai');
+      const chatInp141 = getOrCreateElem('ai-chat-input');
+      const chatMsgs141 = getOrCreateElem('ai-chat-messages');
+      chatInp141.value = 'Keep my typed draft safe across layout changes';
+      chatMsgs141.scrollTop = 184;
+
+      sandbox.openStudentDrawer('stu_141_avi', { dockInAi: true });
+      const noScrollLockWhileDocked =
+        !sandbox.document.documentElement.classList.contains('student-drawer-open') &&
+        !sandbox.document.documentElement.classList.contains('overflow-hidden') &&
+        sandbox.document.body.style.position !== 'fixed';
+
+      sandbox.TP_OPERATOR_WORKSPACE.setAiChatSplitPercentage(47);
+      sandbox.TP_OPERATOR_WORKSPACE.switchAiMobileActivePane('preview');
+      sandbox.TP_OPERATOR_WORKSPACE.switchAiMobileActivePane('chat');
+      sandbox.closeStudentDrawer();
+
+      const snapAfterClose = sandbox.TP_OPERATOR_WORKSPACE.getOperatorStateSnapshot();
+      assert(
+        noScrollLockWhileDocked &&
+        snapAfterClose.activeDockedView === 'students' &&
+        chatInp141.value === 'Keep my typed draft safe across layout changes' &&
+        chatMsgs141.scrollTop === 184,
+        'Gate 141 Golden 2: Opening/closing Student Profile while docked inside My Agent never triggers html.student-drawer-open scroll locks, returns smoothly to Students list, and preserves typed draft text & scroll'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 3: Auto-Follow Live Focus on Both Read & Write Tools
+      // -----------------------------------------------------------------------
+      await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({ name: 'get_student_detail', args: { studentNameOrId: 'stu_141_avi' } }, {});
+      const focusAfterReadStu = sandbox.TP_OPERATOR_WORKSPACE.getOperatorStateSnapshot();
+
+      await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({ name: 'get_calendar_range', args: { fromDate: '2026-12-22', toDate: '2026-12-22' } }, {});
+      const focusAfterReadCal = sandbox.TP_OPERATOR_WORKSPACE.getOperatorStateSnapshot();
+
+      await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'update_lesson_blocks',
+        args: {
+          courseIdOrName: 'c_141_math',
+          lessonIdOrTitle: 'les_141_1',
+          addBlocks: [{ id: 'lblk_141_tip', type: 'callout', title: 'Factoring Tip', body: 'Check signs of constant term first.' }]
+        }
+      }, { turnId: 'turn_141_autofollow' });
+      const focusAfterWriteCourse = sandbox.TP_OPERATOR_WORKSPACE.getOperatorStateSnapshot();
+
+      assert(
+        focusAfterReadStu.activeDockedView === 'student' &&
+        focusAfterReadStu.activeDockedMeta.studentId === 'stu_141_avi' &&
+        focusAfterReadCal.activeDockedView === 'calendar' &&
+        focusAfterReadCal.activeDockedMeta.dateStr === '2026-12-22' &&
+        focusAfterWriteCourse.activeDockedView === 'course' &&
+        focusAfterWriteCourse.activeDockedMeta.courseId === 'c_141_math' &&
+        focusAfterWriteCourse.lastFocusedDescriptor &&
+        focusAfterWriteCourse.lastFocusedDescriptor.view === 'course',
+        'Gate 141 Golden 3: Auto-Follow Live Focus automatically docks and pulses the matching Student, Calendar Date, and Course Lesson on both read and write tools'
+      );
+
+      // Revert that test block so undo stack starts clean for Golden 7
+      await sandbox.TP_SHARED_ACTIONS.undoLastOperatorAction();
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 4: Desktop Resizable Split Clamping, Persistence & Collapse Toggle
+      // -----------------------------------------------------------------------
+      const clampedLow = sandbox.TP_OPERATOR_WORKSPACE.setAiChatSplitPercentage(10);
+      const clampedHigh = sandbox.TP_OPERATOR_WORKSPACE.setAiChatSplitPercentage(88);
+      const exactSaved = sandbox.TP_OPERATOR_WORKSPACE.setAiChatSplitPercentage(44.5);
+      const savedInLs = sandbox.localStorage.getItem('tp_ai_chat_pane_pct');
+
+      const afterCollapseOpen = sandbox.TP_OPERATOR_WORKSPACE.toggleAiLivePreviewPane(true);
+      const collapsedDomClean = mountEl141.children.length === 0 && sandbox.localStorage.getItem('tp_ai_preview_collapsed') === '1';
+      const afterExpandOpen = sandbox.TP_OPERATOR_WORKSPACE.toggleAiLivePreviewPane(false);
+      const expandedDomClean = mountEl141.children.length === 1 && sandbox.localStorage.getItem('tp_ai_preview_collapsed') === '0';
+
+      assert(
+        clampedLow === 28 &&
+        clampedHigh === 62 &&
+        exactSaved === 44.5 &&
+        savedInLs === '44.5' &&
+        afterCollapseOpen === false &&
+        collapsedDomClean &&
+        afterExpandOpen === true &&
+        expandedDomClean,
+        'Gate 141 Golden 4: Desktop split divider clamps chat width to 28%..62%, persists in localStorage, and Collapse/Expand cleanly undocks and redocks the live preview'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 5: Mobile Mode Setting (1-Tap Flip vs Top/Bottom Split) & Unread Dot
+      // -----------------------------------------------------------------------
+      const modeSplit = sandbox.TP_OPERATOR_WORKSPACE.toggleAiMobileLayoutMode('split');
+      const settingsBadgeSplit = getOrCreateElem('lbl-settings-ai-mobile-layout').textContent;
+      const lsModeSplit = sandbox.localStorage.getItem('tp_ai_mobile_layout_mode');
+
+      const modeFlip = sandbox.TP_OPERATOR_WORKSPACE.toggleAiMobileLayoutMode('flip');
+      sandbox.TP_OPERATOR_WORKSPACE.switchAiMobileActivePane('chat');
+      sandbox.TP_OPERATOR_WORKSPACE.notifyAgentFocusTarget({ view: 'student', studentId: 'stu_141_avi', subTab: 'goals' });
+      const dotEl141 = getOrCreateElem('ai-mobile-preview-dot');
+      const dotVisibleOnAgentUpdate = !dotEl141.classList.contains('hidden');
+      sandbox.TP_OPERATOR_WORKSPACE.switchAiMobileActivePane('preview');
+      const dotClearedOnFlip = dotEl141.classList.contains('hidden');
+      sandbox.TP_OPERATOR_WORKSPACE.switchAiMobileActivePane('chat');
+
+      assert(
+        modeSplit === 'split' &&
+        settingsBadgeSplit.includes('Split') &&
+        lsModeSplit === 'split' &&
+        modeFlip === 'flip' &&
+        dotVisibleOnAgentUpdate &&
+        dotClearedOnFlip,
+        'Gate 141 Golden 5: Mobile Layout Mode toggles between 1-Tap Flip and Top/Bottom Split with Tutor Settings persistence and unread live update badge'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 6: Smart Context Shortcuts Across Student, Calendar & Courses Tabs
+      // -----------------------------------------------------------------------
+      sandbox.switchTab('students');
+      sandbox.openCurrentStudentInMyAgent('stu_141_avi', 'homework');
+      const ctxStu141 = sandbox.TP_AGENT_ENGINE.getLeanAgentContextIndex().uiContext;
+      const pillHtmlStu = getOrCreateElem('ai-pinned-context-bar').innerHTML;
+
+      sandbox.switchTab('calendar');
+      sandbox.openCurrentCalendarInMyAgent('2026-12-24');
+      const ctxCal141 = sandbox.TP_AGENT_ENGINE.getLeanAgentContextIndex().uiContext;
+
+      sandbox.switchTab('study');
+      sandbox.openCurrentCourseInMyAgent('c_141_math', 'les_141_1');
+      const ctxCourse141 = sandbox.TP_AGENT_ENGINE.getLeanAgentContextIndex().uiContext;
+
+      sandbox.clearAiPinnedContext();
+
+      assert(
+        sandbox.APP_STATE.activeTab === 'ai' &&
+        ctxStu141.openStudentId === 'stu_141_avi' &&
+        ctxStu141.openStudentSubTab === 'homework' &&
+        pillHtmlStu.includes('Avi Cohen') &&
+        ctxCal141.selectedCalendarDate === '2026-12-24' &&
+        ctxCourse141.activeCourseId === 'c_141_math' &&
+        ctxCourse141.activeLessonId === 'les_141_1',
+        'Gate 141 Golden 6: Smart Context Shortcuts from Student Profile, Calendar, and Courses switch to My Agent, dock the live screen, and inject pinned uiContext'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 7: Multi-Step Sequential LIFO Undo (Homework + Goal Block + Cloud PUT)
+      // -----------------------------------------------------------------------
+      const apiCalls141 = [];
+      sandbox.window.location.protocol = 'https:';
+      sandbox.APP_STATE.authToken = 'mock_jwt_sec3_141';
+      sandbox.APP_STATE.currentUser = { id: 'usr_141_tutor', role: 'tutor', schoolId: 'school_141' };
+      sandbox.APP_STATE.geminiApiKey = 'mock_key_sec3_141';
+
+      const mockSec3Fetch = async (url, opts = {}) => {
+        const u = String(url);
+        const method = String(opts.method || 'GET').toUpperCase();
+        const bodyObj = opts.body ? JSON.parse(opts.body) : null;
+        apiCalls141.push({ url: u, method, body: bodyObj });
+
+        if (u.includes('/api/students/stu_141_avi') && method === 'PUT') {
+          const freshLedger = sandbox.getStudentLedgerSnapshot({ ...stuAvi141, _localLedgerDirty: true });
+          const savedOut = { ...bodyObj, ledger: freshLedger };
+          return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, student: savedOut }), json: async () => ({ ok: true, student: savedOut }) };
+        }
+        if (u.includes('/api/payments/settle') && method === 'POST') {
+          if (bodyObj && bodyObj.action === 'record_direct_payment') {
+            const pRow = { id: 'pay_141_live', student_id: 'stu_141_avi', amount_cents: bodyObj.amountCents, currency: 'USD', method: bodyObj.method, confirmed_by_tutor: 1, paid_at: '2026-12-22T12:00:00Z' };
+            const nextPays = [pRow, ...(stuAvi141.recentPayments || [])];
+            const simStu = { ...stuAvi141, recentPayments: nextPays, _localLedgerDirty: true };
+            const nextLedger = sandbox.getStudentLedgerSnapshot(simStu);
+            return {
+              ok: true,
+              status: 200,
+              text: async () => JSON.stringify({ ok: true, paymentId: 'pay_141_live', payments: nextPays, sessions: stuAvi141.sessionInstances, ledger: nextLedger }),
+              json: async () => ({ ok: true, paymentId: 'pay_141_live', payments: nextPays, sessions: stuAvi141.sessionInstances, ledger: nextLedger })
+            };
+          }
+          if (bodyObj && bodyObj.action === 'delete_payment') {
+            const nextPays = (stuAvi141.recentPayments || []).filter(p => String(p.id) !== String(bodyObj.paymentId));
+            const simStu = { ...stuAvi141, recentPayments: nextPays, _localLedgerDirty: true };
+            const nextLedger = sandbox.getStudentLedgerSnapshot(simStu);
+            return {
+              ok: true,
+              status: 200,
+              text: async () => JSON.stringify({ ok: true, deletedPaymentId: bodyObj.paymentId, payments: nextPays, sessions: stuAvi141.sessionInstances, ledger: nextLedger }),
+              json: async () => ({ ok: true, deletedPaymentId: bodyObj.paymentId, payments: nextPays, sessions: stuAvi141.sessionInstances, ledger: nextLedger })
+            };
+          }
+        }
+        if (u.includes('/api/sessions/recap') && method === 'POST') {
+          const newSess = {
+            id: bodyObj.id || bodyObj.sessionId || 'cs_141_afternoon',
+            student_id: 'stu_141_avi',
+            session_date: bodyObj.sessionDate || '2026-12-22',
+            start_time: bodyObj.startTime || '4:30 PM',
+            duration_minutes: 60,
+            status: bodyObj.status || bodyObj.outcome || 'completed',
+            counts_as_taught: 1,
+            charge_cents: 8000,
+            currency: 'USD',
+            recap_summary: bodyObj.recapSummary || ''
+          };
+          const filtered = (stuAvi141.sessionInstances || []).filter(s =>
+            String(s.id) !== String(newSess.id) &&
+            String(s.series_schedule_id || '') !== String(newSess.id) &&
+            String(s.schedule_slot_id || '') !== String(newSess.id)
+          );
+          const nextSessions = [...filtered, newSess];
+          const simStu = { ...stuAvi141, sessionInstances: nextSessions, _localLedgerDirty: true };
+          const nextLedger = sandbox.getStudentLedgerSnapshot(simStu);
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ ok: true, session: newSess, sessions: nextSessions, payments: stuAvi141.recentPayments || [], ledger: nextLedger }),
+            json: async () => ({ ok: true, session: newSess, sessions: nextSessions, payments: stuAvi141.recentPayments || [], ledger: nextLedger })
+          };
+        }
+        if (u.includes('/api/sessions?') && method === 'DELETE') {
+          const parsedU = new URL(u, 'https://tutorpilot.us');
+          const delSid = parsedU.searchParams.get('sessionId');
+          const nextSessions = (stuAvi141.sessionInstances || []).filter(s =>
+            String(s.id) !== String(delSid) &&
+            String(s.series_schedule_id || '') !== String(delSid) &&
+            String(s.schedule_slot_id || '') !== String(delSid)
+          );
+          const simStu = { ...stuAvi141, sessionInstances: nextSessions, _localLedgerDirty: true };
+          const nextLedger = sandbox.getStudentLedgerSnapshot(simStu);
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ ok: true, deleted: 1, sessions: nextSessions, payments: stuAvi141.recentPayments || [], ledger: nextLedger }),
+            json: async () => ({ ok: true, deleted: 1, sessions: nextSessions, payments: stuAvi141.recentPayments || [], ledger: nextLedger })
+          };
+        }
+        if (u.includes('/api/agent-rules') && method === 'GET') {
+          return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, rules: [] }), json: async () => ({ ok: true, rules: [] }) };
+        }
+        if (u === '/api/ai' || u.endsWith('/api/ai') || u.includes('generativelanguage.googleapis.com')) {
+          const reqBody = bodyObj || {};
+          const hasFnResp = Array.isArray(reqBody.contents) && reqBody.contents.some(c => Array.isArray(c.parts) && c.parts.some(p => p.functionResponse));
+          const gemData = !hasFnResp
+            ? {
+                candidates: [{
+                  content: {
+                    role: 'model',
+                    parts: [{
+                      thoughtSignature: 'sig_sec3_recap_turn',
+                      functionCall: {
+                        name: 'record_session_recap',
+                        args: {
+                          studentNameOrId: 'stu_141_avi',
+                          date: '2026-12-22',
+                          timeSlot: '4:30 PM',
+                          outcome: 'completed',
+                          summaryTaught: 'Afternoon quadratic factoring breakthrough',
+                          nextToTeach: 'Completing the square'
+                        }
+                      }
+                    }]
+                  }
+                }]
+              }
+            : {
+                candidates: [{
+                  content: {
+                    role: 'model',
+                    parts: [{ text: 'Logged Avi afternoon session at 4:30 PM. Balance updated to $240.00.' }]
+                  }
+                }]
+              };
+          return { ok: true, status: 200, text: async () => JSON.stringify(gemData), json: async () => gemData };
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true }), json: async () => ({ ok: true }) };
+      };
+
+      globalThis.fetch = mockSec3Fetch;
+      sandbox.fetch = mockSec3Fetch;
+      sandbox.window.fetch = mockSec3Fetch;
+
+      sandbox.TP_SHARED_ACTIONS.clearActionHistoryStack();
+
+      // Step A: Assign Homework
+      await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'assign_student_homework',
+        args: { studentNameOrId: 'stu_141_avi', mode: 'custom', taskText: 'Solve 10 quadratic equations', timesTarget: 3, minDurationMinutes: 10 }
+      }, { turnId: 'turn_141_stepA' });
+
+      // Step B: Add Tier 1 Goal Block
+      await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'update_goal_blocks',
+        args: {
+          studentNameOrId: 'stu_141_avi',
+          goalIdOrTitle: 'goal_141_quad',
+          blocks: [{ id: 'gblk_141_1', type: 'checklist', title: 'Factoring Checklist', data: { items: ['Find GCF', 'Split middle term'] } }]
+        }
+      }, { turnId: 'turn_141_stepB' });
+
+      const bothApplied =
+        sandbox.getStudentHomeworkList(stuAvi141).length === 1 &&
+        stuAvi141.skills.customGoals[0].blocks.length === 1 &&
+        sandbox.TP_SHARED_ACTIONS.getActionHistoryStack().length === 2;
+
+      const putCountBeforeUndo = apiCalls141.filter(c => c.url.includes('/api/students/stu_141_avi') && c.method === 'PUT').length;
+
+      // Undo #1 -> reverts Step B (Goal Block), keeps Step A (Homework)
+      const undoStepB = await sandbox.TP_SHARED_ACTIONS.undoLastOperatorAction();
+      const afterFirstUndo =
+        undoStepB.ok === true &&
+        stuAvi141.skills.customGoals[0].blocks.length === 0 &&
+        sandbox.getStudentHomeworkList(stuAvi141).length === 1;
+
+      // Undo #2 -> reverts Step A (Homework), restores 0 homework items
+      const undoStepA = await sandbox.TP_SHARED_ACTIONS.undoLastOperatorAction();
+      const putCountAfterUndo = apiCalls141.filter(c => c.url.includes('/api/students/stu_141_avi') && c.method === 'PUT').length;
+
+      assert(
+        bothApplied &&
+        afterFirstUndo &&
+        undoStepA.ok === true &&
+        sandbox.getStudentHomeworkList(stuAvi141).length === 0 &&
+        sandbox.TP_SHARED_ACTIONS.getActionHistoryStack().length === 0 &&
+        putCountAfterUndo >= putCountBeforeUndo + 2,
+        'Gate 141 Golden 7: Multi-Step Sequential Undo steps back chained mutations in strict LIFO order and awaits Cloudflare D1 PUT /api/students/:id on each step'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 8: FIFO Payment Undo + Cloud delete_payment & Balance Recalculation
+      // -----------------------------------------------------------------------
+      const balBeforePay = sandbox.getStudentLedgerSnapshot(stuAvi141).balanceOwedCents;
+      const payRes141 = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'record_student_payment',
+        args: { studentNameOrId: 'stu_141_avi', amountDollars: 80, method: 'zelle' }
+      }, { turnId: 'turn_141_pay' });
+      const balAfterPay = sandbox.getStudentLedgerSnapshot(stuAvi141).balanceOwedCents;
+
+      const undoPayRes = await sandbox.TP_SHARED_ACTIONS.undoLastOperatorAction();
+      const balAfterPayUndo = sandbox.getStudentLedgerSnapshot(stuAvi141).balanceOwedCents;
+      const settleDeleteCalled = apiCalls141.some(c =>
+        c.url.includes('/api/payments/settle') &&
+        c.method === 'POST' &&
+        c.body &&
+        c.body.action === 'delete_payment' &&
+        c.body.paymentId === 'pay_141_live'
+      );
+
+      assert(
+        balBeforePay === 16000 &&
+        payRes141.ok === true &&
+        balAfterPay === 8000 &&
+        undoPayRes.ok === true &&
+        settleDeleteCalled &&
+        balAfterPayUndo === 16000,
+        'Gate 141 Golden 8: Undoing record_student_payment calls POST /api/payments/settle { action: "delete_payment" } and recalculates FIFO balance owed ($160 -> $80 -> $160)'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 9: Calendar Multi-Slot Recap Turn Undo Preserves Sibling Morning Slot & Restores FIFO + Continuity
+      // -----------------------------------------------------------------------
+      const prevContinuityLast = stuAvi141.skills.lastTaught;
+      sandbox.APP_STATE.aiMessages.push({ role: 'user', content: 'Log Avi afternoon lesson at 4:30 PM today as completed.' });
+      const recapTurnRes = await sandbox.TP_AGENT_ENGINE.runAgentConversationTurn('Log Avi afternoon lesson at 4:30 PM today as completed.');
+      const lastReplyMsg = sandbox.APP_STATE.aiMessages[sandbox.APP_STATE.aiMessages.length - 1];
+      const balAfterRecap = sandbox.getStudentLedgerSnapshot(stuAvi141).balanceOwedCents;
+
+      const turnUndoRes = await sandbox.handleOperatorUndoClick('turn_' + lastReplyMsg.undoTurnId);
+      const balAfterRecapUndo = sandbox.getStudentLedgerSnapshot(stuAvi141).balanceOwedCents;
+      const morningSlotStillIntact = (stuAvi141.sessionInstances || []).some(s => s && s.id === 'cs_141_morning' && s.status === 'completed');
+      const afternoonSlotDeleted = !(stuAvi141.sessionInstances || []).some(s => s && s.id === 'cs_141_afternoon');
+      const deleteApiTargetedExactId = apiCalls141.some(c =>
+        c.url.includes('/api/sessions?') &&
+        c.method === 'DELETE' &&
+        c.url.includes('sessionId=') &&
+        !c.url.includes('cs_141_morning')
+      );
+
+      assert(
+        recapTurnRes && recapTurnRes.ok === true &&
+        Boolean(lastReplyMsg && lastReplyMsg.undoTurnId) &&
+        balAfterRecap === 24000 &&
+        turnUndoRes && turnUndoRes.ok === true &&
+        balAfterRecapUndo === 16000 &&
+        morningSlotStillIntact &&
+        afternoonSlotDeleted &&
+        deleteApiTargetedExactId &&
+        stuAvi141.skills.lastTaught === prevContinuityLast &&
+        lastReplyMsg.undoCompleted === true,
+        'Gate 141 Golden 9: Inline assistant Turn Undo deletes only the newly logged afternoon sessionId on a multi-lesson day, keeps sibling morning lesson intact, recalculates FIFO ledger ($240 -> $160), restores continuity, and marks the chat chip Undone'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 10: Read-Only Undo Guard, Theme/RTL CSS Parity & Zero UI Emojis
+      // -----------------------------------------------------------------------
+      await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'assign_student_homework',
+        args: { studentNameOrId: 'stu_141_avi', mode: 'custom', taskText: 'Read-only guard check', timesTarget: 1 }
+      }, { turnId: 'turn_141_ro' });
+
+      sandbox.APP_STATE.accessMode = 'read_only';
+      const blockedUndo = await sandbox.TP_SHARED_ACTIONS.undoLastOperatorAction();
+      sandbox.APP_STATE.accessMode = 'full';
+      const allowedUndoAfter = await sandbox.TP_SHARED_ACTIONS.undoLastOperatorAction();
+
+      const cssSec3 = fs.readFileSync(path.resolve(__dirname, 'src/tailwind.input.css'), 'utf8');
+      const opJsSource = fs.readFileSync(path.resolve(__dirname, 'js/operator-workspace.js'), 'utf8');
+      const hasAnyEmojiInOperatorJs = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(opJsSource);
+
+      assert(
+        blockedUndo.ok === false &&
+        blockedUndo.error === 'READ_ONLY' &&
+        allowedUndoAfter.ok === true &&
+        cssSec3.includes('#drawer-student-detail.tp-docked-in-operator') &&
+        cssSec3.includes('html.theme-daylight #ai-live-workspace-pane') &&
+        cssSec3.includes('data-mobile-mode="split"') &&
+        cssSec3.includes('.tp-operator-focus-pulse') &&
+        !hasAnyEmojiInOperatorJs,
+        'Gate 141 Golden 10: Read-Only mode blocks Undo mutations safely, Split-View Warm Daylight/Dark & mobile CSS rules are present, and js/operator-workspace.js contains zero UI emojis'
+      );
+    } finally {
+      sandbox.TP_OPERATOR_WORKSPACE.undockAllOperatorViews({ nextTab: prevTab141 || 'study' });
+      sandbox.APP_STATE.students = prevStudents141;
+      sandbox.APP_STATE.customCourses = prevCourses141;
+      sandbox.APP_STATE.aiMessages = prevMsgs141;
+      sandbox.APP_STATE.activeTab = prevTab141;
+      sandbox.APP_STATE.lang = prevLang141;
+      sandbox.APP_STATE.accessMode = prevAccess141;
+      sandbox.APP_STATE.authToken = prevAuthToken141;
+      sandbox.APP_STATE.currentUser = prevUser141;
+      sandbox.window.location.protocol = prevLocProto141;
+      globalThis.fetch = prevFetch141;
+      sandbox.fetch = prevSandboxFetch141;
+      if (sandbox.window) sandbox.window.fetch = prevSandboxFetch141;
     }
   }
 

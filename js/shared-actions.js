@@ -997,29 +997,31 @@
     }
 
     const result = await handler(safePayload, opts);
-    const actionId = 'act_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-    const telemetryEntry = {
-      actionId,
-      actionType: typeKey,
-      source,
-      ok: Boolean(result && result.ok),
-      timestamp: Date.now(),
-      focusTarget: (result && result.focusTarget) || null,
-      undoDescriptor: (result && result.undoDescriptor) || null,
-      data: (result && result.data) || null
-    };
+      const actionId = 'act_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      const telemetryEntry = {
+        actionId,
+        turnId: opts.turnId ? String(opts.turnId) : '',
+        actionType: typeKey,
+        source,
+        ok: Boolean(result && result.ok),
+        timestamp: Date.now(),
+        focusTarget: (result && result.focusTarget) || null,
+        undoDescriptor: (result && result.undoDescriptor) || null,
+        data: (result && result.data) || null
+      };
 
-    if (telemetryEntry.ok && telemetryEntry.undoDescriptor) {
-      recordUndoHistoryEntry(telemetryEntry);
+      if (telemetryEntry.ok && telemetryEntry.undoDescriptor) {
+        recordUndoHistoryEntry(telemetryEntry);
+      }
+      emitActionTelemetry(telemetryEntry);
+
+      return {
+        ...result,
+        actionId,
+        turnId: telemetryEntry.turnId,
+        source
+      };
     }
-    emitActionTelemetry(telemetryEntry);
-
-    return {
-      ...result,
-      actionId,
-      source
-    };
-  }
 
   /**
    * Record telemetry + reversible snapshot for existing core write tools (Homework, Calendar, Billing)
@@ -1029,6 +1031,7 @@
     const m = meta || {};
     const entry = {
       actionId: 'act_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      turnId: m.turnId ? String(m.turnId) : '',
       actionType: String(actionType || 'core.mutation'),
       source: m.source === 'agent' ? 'agent' : 'manual',
       ok: m.ok !== false,
@@ -1044,10 +1047,552 @@
     return entry;
   }
 
+  function isLiveCloudAuthenticatedForUndo() {
+    const st = getAppState();
+    const isHttp = typeof root.isHttpRuntime === 'function'
+      ? Boolean(root.isHttpRuntime())
+      : Boolean(typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol || ''));
+    if (!isHttp || typeof root.apiFetch !== 'function') return false;
+    return Boolean(
+      (st.currentUser && st.currentUser.id) ||
+      (typeof window !== 'undefined' && window.Clerk && window.Clerk.session)
+    );
+  }
+
+  let _undoInFlight = false;
+
+  /**
+   * Executes the deterministic local + Cloudflare D1 + FIFO billing ledger revert
+   * for a single recorded action entry.
+   */
+  async function executeSingleUndoEntry(entry) {
+    const st = getAppState();
+    const isHe = st.lang === 'he';
+    const desc = entry && entry.undoDescriptor;
+    if (!desc || !desc.entityKind) {
+      return { ok: false, error: 'INVALID_UNDO_DESCRIPTOR' };
+    }
+
+    const kind = String(desc.entityKind);
+    const cloudLive = isLiveCloudAuthenticatedForUndo();
+    let focusTarget = entry.focusTarget || null;
+    let summary = isHe ? 'הפעולה בוטלה' : 'Action undone';
+
+    // 1. Course Lesson Block / Blueprint Revert
+    if (kind === 'lesson') {
+      const courses = Array.isArray(st.customCourses) ? st.customCourses : [];
+      const course = courses.find(c => c && String(c.id) === String(desc.courseId));
+      const lesson = course && Array.isArray(course.lessons)
+        ? course.lessons.find(l => l && String(l.id) === String(desc.lessonId))
+        : null;
+      if (!course || !lesson || !desc.beforeSnapshot) {
+        return { ok: false, error: 'TARGET_LESSON_MISSING' };
+      }
+      if (!course.blueprint || typeof course.blueprint !== 'object') {
+        course.blueprint = { version: '1.0', sections: [] };
+      }
+      course.blueprint.sections = deepCloneSafe(desc.beforeSnapshot.blueprintSections || []);
+      lesson.sections = deepCloneSafe(desc.beforeSnapshot.lessonSections || {});
+      lesson.sections_he = deepCloneSafe(desc.beforeSnapshot.lessonSectionsHe || {});
+      lesson.toolboxBlocks = deepCloneSafe(desc.beforeSnapshot.toolboxBlocks || []);
+      lesson.lessonStyle = deepCloneSafe(desc.beforeSnapshot.lessonStyle || {});
+      await persistCourseAndRefreshUi(course, lesson, {});
+      focusTarget = { view: 'course', courseId: course.id, lessonId: lesson.id };
+      summary = isHe ? 'בוטל שינוי בבלוקי השיעור' : 'Reverted lesson blocks and styling';
+    }
+
+    // 2. Newly Created Course Revert
+    else if (kind === 'course_created') {
+      const cid = String(desc.courseId || '');
+      if (Array.isArray(st.customCourses)) {
+        st.customCourses = st.customCourses.filter(c => c && String(c.id) !== cid);
+      }
+      if (st.insideCourseId === cid) st.insideCourseId = null;
+      if (st.activeCourseId === cid) st.activeCourseId = (st.customCourses && st.customCourses[0] && st.customCourses[0].id) || '';
+      if (typeof root.saveCustomCoursesToStorage === 'function') root.saveCustomCoursesToStorage(true);
+      if (cloudLive && cid) {
+        try {
+          await root.apiFetch('/api/courses/' + encodeURIComponent(cid), { method: 'DELETE' });
+        } catch (_) {}
+      }
+      if (typeof root.renderLessonsCategoryView === 'function') root.renderLessonsCategoryView();
+      focusTarget = { view: 'course', courseId: st.activeCourseId || '' };
+      summary = isHe ? 'בוטלה יצירת הקורס החדש' : 'Undid new course creation';
+    }
+
+    // 3. Modified Course Structure (e.g. create_lesson / create_full_class / update_lesson)
+    else if (kind === 'course_modified') {
+      const courses = Array.isArray(st.customCourses) ? st.customCourses : [];
+      const idx = courses.findIndex(c => c && String(c.id) === String(desc.courseId));
+      if (idx < 0 || !desc.beforeSnapshot) {
+        return { ok: false, error: 'TARGET_COURSE_MISSING' };
+      }
+      const restoredCourse = deepCloneSafe(desc.beforeSnapshot);
+      Object.keys(courses[idx]).forEach(k => { delete courses[idx][k]; });
+      Object.assign(courses[idx], restoredCourse);
+      if (Array.isArray(courses[idx].lessons)) {
+        courses[idx].lessons.forEach(l => syncAssignedStudentLessonSnapshots(courses[idx], l));
+      }
+      await persistCourseAndRefreshUi(courses[idx], null, {});
+      if (typeof root.renderLessonsCategoryView === 'function') root.renderLessonsCategoryView();
+      focusTarget = { view: 'course', courseId: courses[idx].id };
+      summary = isHe ? 'שוחזר מבנה הקורס הקודם' : 'Restored previous course structure';
+    }
+
+    // 4. Student Sub-Entities (Goals, Homework, Continuity, Shared Notes, Private Notes, Parent Messages, Full Snapshot)
+    else if (
+      kind === 'student_goals' ||
+      kind === 'student_homework' ||
+      kind === 'student_continuity' ||
+      kind === 'student_shared_notes' ||
+      kind === 'student_private_notes' ||
+      kind === 'student_parent_messages' ||
+      kind === 'student_full'
+    ) {
+      const student = (Array.isArray(st.students) ? st.students : []).find(s => s && String(s.id) === String(desc.studentId));
+      if (!student) return { ok: false, error: 'TARGET_STUDENT_MISSING' };
+      if (typeof root.ensureStudentSkills === 'function') root.ensureStudentSkills(student);
+
+      if (kind === 'student_goals') {
+        student.skills.customGoals = deepCloneSafe(desc.beforeSnapshot || []);
+        focusTarget = { view: 'student', studentId: student.id, subTab: 'goals' };
+        summary = isHe ? `שוחזרו היעדים של ${student.name}` : `Reverted custom goals for ${student.name}`;
+      } else if (kind === 'student_homework') {
+        const snap = desc.beforeSnapshot || {};
+        student.skills.homework = deepCloneSafe(snap.homework || { task: '', assignedDate: '', completed: false });
+        student.skills.homeworkItems = deepCloneSafe(snap.homeworkItems || []);
+        if (snap.assignedLessons !== undefined) {
+          student.skills.assignedLessons = deepCloneSafe(snap.assignedLessons);
+        }
+        focusTarget = { view: 'student', studentId: student.id, subTab: 'homework' };
+        summary = isHe ? `שוחזרו שיעורי הבית של ${student.name}` : `Reverted homework for ${student.name}`;
+      } else if (kind === 'student_continuity') {
+        const snap = desc.beforeSnapshot || {};
+        student.skills.lastTaught = snap.lastTaught || '';
+        student.skills.nextToTeach = snap.nextToTeach || '';
+        student.skills.lastTaughtAt = snap.lastTaughtAt || '';
+        student.skills.continuityMeta = deepCloneSafe(snap.continuityMeta || {});
+        focusTarget = { view: 'student', studentId: student.id, subTab: 'continuity' };
+        summary = isHe ? `שוחזר רצף הלימוד של ${student.name}` : `Reverted continuity for ${student.name}`;
+      } else if (kind === 'student_shared_notes') {
+        student.sharedNotes = deepCloneSafe(desc.beforeSnapshot || []);
+        focusTarget = { view: 'student', studentId: student.id, subTab: 'shared_notes' };
+        summary = isHe ? `שוחזרו ההערות המשותפות של ${student.name}` : `Reverted shared notes for ${student.name}`;
+      } else if (kind === 'student_private_notes') {
+        const snap = desc.beforeSnapshot || {};
+        student.notes = snap.notes || '';
+        student.notesFormatting = deepCloneSafe(snap.notesFormatting || {});
+        focusTarget = { view: 'student', studentId: student.id, subTab: 'notes' };
+        summary = isHe ? `שוחזרו הערות המורה של ${student.name}` : `Reverted private notes for ${student.name}`;
+      } else if (kind === 'student_parent_messages') {
+        student.parentMessages = deepCloneSafe(desc.beforeSnapshot || []);
+        focusTarget = { view: 'student', studentId: student.id, subTab: 'messages' };
+        summary = isHe ? `בוטל פרסום ההודעה להורים של ${student.name}` : `Removed posted portal message for ${student.name}`;
+      } else if (kind === 'student_full') {
+        const snap = deepCloneSafe(desc.beforeSnapshot || {});
+        Object.keys(snap).forEach(k => {
+          student[k] = snap[k];
+        });
+        focusTarget = { view: 'student', studentId: student.id, subTab: desc.subTab || '' };
+        summary = isHe ? `שוחזר פרופיל התלמיד ${student.name}` : `Reverted changes on ${student.name}`;
+      }
+
+      await persistStudentAndRefreshUi(student, {});
+    }
+
+    // 5. Newly Created Student Revert
+    else if (kind === 'student_created') {
+      const sid = String(desc.studentId || '');
+      if (Array.isArray(st.students)) {
+        st.students = st.students.filter(s => s && String(s.id) !== sid);
+      }
+      if (st.activeStudentDrawerId === sid) st.activeStudentDrawerId = null;
+      if (typeof root.saveStudentsToStorage === 'function') root.saveStudentsToStorage(true);
+      if (cloudLive && sid) {
+        try {
+          await root.apiFetch('/api/students/' + encodeURIComponent(sid), { method: 'DELETE' });
+        } catch (_) {}
+      }
+      if (typeof root.renderStudents === 'function') root.renderStudents();
+      focusTarget = { view: 'students' };
+      summary = isHe ? 'בוטלה יצירת התלמיד החדש' : 'Undid new student creation';
+    }
+
+    // 6. Recorded Payment Revert + Immediate FIFO Billing Ledger Recalculation
+    else if (kind === 'payment_recorded') {
+      const student = (Array.isArray(st.students) ? st.students : []).find(s => s && String(s.id) === String(desc.studentId));
+      if (!student) return { ok: false, error: 'TARGET_STUDENT_MISSING' };
+      const payId = String(desc.paymentId || '').trim();
+
+      if (cloudLive && payId) {
+        const delRes = await root.apiFetch('/api/payments/settle', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'delete_payment', paymentId: payId })
+        });
+        if (!delRes || delRes.ok === false) {
+          return { ok: false, error: (delRes && delRes.error) || 'CLOUD_PAYMENT_UNDO_FAILED' };
+        }
+        student._localLedgerDirty = false;
+        if (delRes.ledger) student.ledger = delRes.ledger;
+        if (Array.isArray(delRes.payments)) student.recentPayments = delRes.payments;
+        if (Array.isArray(delRes.sessions)) student.sessionInstances = delRes.sessions;
+      } else {
+        if (Array.isArray(student.recentPayments)) {
+          student.recentPayments = student.recentPayments.filter(p => p && String(p.id) !== payId);
+        } else if (Array.isArray(desc.beforePaymentsSnapshot)) {
+          student.recentPayments = deepCloneSafe(desc.beforePaymentsSnapshot);
+        }
+        student._localLedgerDirty = true;
+        if (typeof root.getStudentLedgerSnapshot === 'function') {
+          student.ledger = root.getStudentLedgerSnapshot(student);
+        }
+      }
+
+      if (typeof root.saveStudentsToStorage === 'function') root.saveStudentsToStorage(true);
+      if (typeof root.renderStudents === 'function') root.renderStudents();
+      if (typeof root.renderCalendar === 'function') root.renderCalendar();
+      if (st.activeStudentDrawerId === student.id && typeof root.renderStudentDrawer === 'function') {
+        root.renderStudentDrawer(student.id, true);
+      }
+      focusTarget = { view: 'student', studentId: student.id, subTab: 'billing' };
+      summary = isHe ? `בוטל רישום התשלום עבור ${student.name} והיתרה חושבה מחדש` : `Undid payment for ${student.name} and recalculated FIFO balance`;
+    }
+
+    // 7. Calendar Schedule / Cancel / Session Recap Revert + FIFO Billing Ledger Recalculation
+    else if (kind === 'calendar_session_mutation') {
+      const student = (Array.isArray(st.students) ? st.students : []).find(s => s && String(s.id) === String(desc.studentId));
+      if (!student) return { ok: false, error: 'TARGET_STUDENT_MISSING' };
+      if (typeof root.ensureStudentSkills === 'function') root.ensureStudentSkills(student);
+
+      // Restore student schedule, continuity, completedTopics & private notes first
+      if (Array.isArray(desc.beforeSchedule)) {
+        student.schedule = deepCloneSafe(desc.beforeSchedule);
+      }
+      if (desc.beforeSkillsContinuity && typeof desc.beforeSkillsContinuity === 'object') {
+        student.skills.lastTaught = desc.beforeSkillsContinuity.lastTaught || '';
+        student.skills.lastTaughtAt = desc.beforeSkillsContinuity.lastTaughtAt || '';
+        student.skills.nextToTeach = desc.beforeSkillsContinuity.nextToTeach || '';
+      }
+      if (desc.beforeCompletedTopics && typeof desc.beforeCompletedTopics === 'object') {
+        student.completedTopics = deepCloneSafe(desc.beforeCompletedTopics);
+      }
+      if (desc.beforeNotes !== undefined) {
+        student.notes = desc.beforeNotes;
+      }
+
+      const prevRow = desc.beforeSessionRow || null;
+      const afterSessionId = String(desc.afterSessionId || '').trim();
+      const targetDate = String(desc.targetDate || (prevRow && (prevRow.session_date || prevRow.date)) || '').trim();
+
+      if (!prevRow) {
+        // Session did NOT exist in `sessionInstances` prior to this action -> delete exact `afterSessionId`
+        if (Array.isArray(desc.beforeSessionInstances)) {
+          student.sessionInstances = deepCloneSafe(desc.beforeSessionInstances);
+        } else if (Array.isArray(student.sessionInstances) && afterSessionId) {
+          student.sessionInstances = student.sessionInstances.filter(s => s && String(s.id) !== afterSessionId);
+        }
+
+        if (cloudLive && afterSessionId) {
+          const qParts = [
+            'studentId=' + encodeURIComponent(student.id),
+            'sessionId=' + encodeURIComponent(afterSessionId)
+          ];
+          if (targetDate) qParts.push('sessionDate=' + encodeURIComponent(targetDate));
+          const delCloud = await root.apiFetch('/api/sessions?' + qParts.join('&'), { method: 'DELETE' });
+          if (delCloud && delCloud.ledger) {
+            student._localLedgerDirty = false;
+            student.ledger = delCloud.ledger;
+            if (Array.isArray(delCloud.sessions)) student.sessionInstances = delCloud.sessions;
+            if (Array.isArray(delCloud.payments)) student.recentPayments = delCloud.payments;
+          }
+        } else {
+          student._localLedgerDirty = true;
+          if (typeof root.getStudentLedgerSnapshot === 'function') {
+            student.ledger = root.getStudentLedgerSnapshot(student);
+          }
+        }
+      } else {
+        // Session DID exist before (either modified by recap or deleted by cancel_lesson) -> restore exact row!
+        if (Array.isArray(desc.beforeSessionInstances)) {
+          student.sessionInstances = deepCloneSafe(desc.beforeSessionInstances);
+        }
+        const prevStatus = String(prevRow.status || 'scheduled').toLowerCase();
+        const prevId = String(prevRow.id || afterSessionId || '').trim();
+        const prevDate = String(prevRow.session_date || prevRow.date || prevRow.dateStr || targetDate).trim();
+        const prevTime = String(prevRow.start_time || prevRow.time || '4:30 PM').trim();
+        const prevDur = Number(prevRow.duration_minutes || prevRow.durationMinutes || 60) || 60;
+
+        if (cloudLive && prevId && prevDate) {
+          if (prevStatus === 'scheduled') {
+            // Delete any converted billable recap row first so status='scheduled' and charge_cents=0 restore cleanly
+            const qStr = 'studentId=' + encodeURIComponent(student.id) +
+              '&sessionId=' + encodeURIComponent(prevId) +
+              '&sessionDate=' + encodeURIComponent(prevDate);
+            const delFirst = await root.apiFetch('/api/sessions?' + qStr, { method: 'DELETE' }).catch(() => null);
+            await root.apiFetch('/api/sessions', {
+              method: 'POST',
+              body: JSON.stringify({
+                id: prevId,
+                studentId: student.id,
+                sessionDate: prevDate,
+                startTime: prevTime,
+                durationMinutes: prevDur,
+                topic: prevRow.topic || '',
+                status: 'scheduled'
+              })
+            });
+            if (delFirst && delFirst.ledger) {
+              student._localLedgerDirty = false;
+              student.ledger = delFirst.ledger;
+              if (Array.isArray(delFirst.payments)) student.recentPayments = delFirst.payments;
+            }
+          } else {
+            const recapRestore = await root.apiFetch('/api/sessions/recap', {
+              method: 'POST',
+              body: JSON.stringify({
+                id: prevId,
+                sessionId: prevId,
+                studentId: student.id,
+                sessionDate: prevDate,
+                startTime: prevTime,
+                durationMinutes: prevDur,
+                topic: prevRow.topic || '',
+                status: prevStatus,
+                outcome: prevStatus,
+                chargeCents: Number(prevRow.charge_cents ?? prevRow.chargeCents ?? 0),
+                overrideCharge: true,
+                recapSummary: prevRow.recap_summary || prevRow.recapSummary || '',
+                nextToTeach: (desc.beforeSkillsContinuity && desc.beforeSkillsContinuity.nextToTeach) || ''
+              })
+            });
+            if (recapRestore && recapRestore.ledger) {
+              student._localLedgerDirty = false;
+              student.ledger = recapRestore.ledger;
+              if (Array.isArray(recapRestore.sessions)) student.sessionInstances = recapRestore.sessions;
+              if (Array.isArray(recapRestore.payments)) student.recentPayments = recapRestore.payments;
+            }
+          }
+        } else {
+          student._localLedgerDirty = true;
+          if (typeof root.getStudentLedgerSnapshot === 'function') {
+            student.ledger = root.getStudentLedgerSnapshot(student);
+          }
+        }
+      }
+
+      if (typeof root.saveStudentsToStorage === 'function') root.saveStudentsToStorage(true);
+      if (cloudLive && typeof root.pushStudentToCloud === 'function') {
+        await root.pushStudentToCloud(student);
+      }
+      if (typeof root.renderCalendar === 'function') root.renderCalendar();
+      if (typeof root.renderStudents === 'function') root.renderStudents();
+      if (st.activeStudentDrawerId === student.id && typeof root.renderStudentDrawer === 'function') {
+        root.renderStudentDrawer(student.id, true);
+      }
+      focusTarget = { view: 'calendar', dateStr: targetDate, studentId: student.id };
+      summary = isHe ? `בוטל עדכון השיעור ביומן עבור ${student.name}` : `Undid calendar session change for ${student.name}`;
+    }
+
+    // 8. Personal Agent Rules (`save_agent_rule` / `delete_agent_rule`)
+    else if (kind === 'agent_rule_saved') {
+      const rid = String(desc.ruleId || '');
+      const restored = Array.isArray(desc.beforeRules)
+        ? deepCloneSafe(desc.beforeRules)
+        : (Array.isArray(st.agentPersonalRules) ? st.agentPersonalRules.filter(r => r && String(r.id) !== rid) : []);
+      st.agentPersonalRules = restored;
+      if (cloudLive && rid) {
+        try {
+          await root.apiFetch('/api/agent-rules?id=' + encodeURIComponent(rid), { method: 'DELETE' });
+        } catch (_) {}
+      }
+      if (root.TP_AGENT_ENGINE && typeof root.TP_AGENT_ENGINE.renderAgentPersonalRulesDrawer === 'function') {
+        root.TP_AGENT_ENGINE.renderAgentPersonalRulesDrawer();
+      }
+      summary = isHe ? 'בוטלה שמירת הכלל האישי' : 'Undid saved personal rule';
+    } else if (kind === 'agent_rule_deleted') {
+      const ruleObj = desc.deletedRule ? deepCloneSafe(desc.deletedRule) : null;
+      let restoredList = Array.isArray(desc.beforeRules) ? deepCloneSafe(desc.beforeRules) : [];
+      if (cloudLive && ruleObj) {
+        try {
+          const postRes = await root.apiFetch('/api/agent-rules', {
+            method: 'POST',
+            body: JSON.stringify({
+              scope: ruleObj.scope || 'global',
+              studentId: ruleObj.studentId || null,
+              ruleText: ruleObj.ruleText || '',
+              enabled: ruleObj.enabled !== false
+            })
+          });
+          if (postRes && postRes.ok && postRes.rule) {
+            restoredList = [postRes.rule, ...restoredList.filter(r => r && String(r.id) !== String(ruleObj.id) && String(r.id) !== String(postRes.rule.id))];
+          }
+        } catch (_) {}
+      }
+      st.agentPersonalRules = restoredList;
+      if (root.TP_AGENT_ENGINE && typeof root.TP_AGENT_ENGINE.renderAgentPersonalRulesDrawer === 'function') {
+        root.TP_AGENT_ENGINE.renderAgentPersonalRulesDrawer();
+      }
+      summary = isHe ? 'שוחזר הכלל האישי שנמחק' : 'Restored deleted personal rule';
+    } else {
+      return { ok: false, error: `UNSUPPORTED_UNDO_KIND:${kind}` };
+    }
+
+    const undoTelemetry = {
+      actionId: entry.actionId,
+      turnId: entry.turnId || '',
+      actionType: `undo:${entry.actionType}`,
+      isUndo: true,
+      source: 'manual',
+      ok: true,
+      timestamp: Date.now(),
+      focusTarget,
+      summary
+    };
+    emitActionTelemetry(undoTelemetry);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('tp:action-undone', { detail: undoTelemetry }));
+      } catch (_) {}
+    }
+
+    return {
+      ok: true,
+      undoneActionId: entry.actionId,
+      undoneActionType: entry.actionType,
+      turnId: entry.turnId || '',
+      focusTarget,
+      summary,
+      remainingUndoCount: getActionHistoryStack().length
+    };
+  }
+
+  function markTurnMessagesUndoneIfComplete(turnId) {
+    if (!turnId) return;
+    const st = getAppState();
+    const stack = getActionHistoryStack();
+    const stillHasTurnEntries = stack.some(e => e && String(e.turnId || '') === String(turnId));
+    if (stillHasTurnEntries) return;
+    if (Array.isArray(st.aiMessages)) {
+      st.aiMessages.forEach(m => {
+        if (m && String(m.undoTurnId || '') === String(turnId)) {
+          m.undoCompleted = true;
+        }
+      });
+      if (typeof root.saveAiMessagesToStorage === 'function') root.saveAiMessagesToStorage(false);
+    }
+  }
+
+  async function undoLastOperatorAction() {
+    if (_undoInFlight) return { ok: false, error: 'UNDO_IN_FLIGHT' };
+    const st = getAppState();
+    if (st.accessMode === 'read_only' && typeof root.guardTutorWriteAllowed === 'function' && !root.guardTutorWriteAllowed()) {
+      return { ok: false, error: 'READ_ONLY' };
+    }
+    const stack = getActionHistoryStack();
+    if (stack.length === 0) {
+      return { ok: false, error: 'UNDO_STACK_EMPTY', remainingUndoCount: 0 };
+    }
+
+    _undoInFlight = true;
+    const targetEntry = stack.pop();
+    try {
+      const res = await executeSingleUndoEntry(targetEntry);
+      if (!res || !res.ok) {
+        // Put back onto stack if cloud revert genuinely failed so user doesn't lose snapshot
+        stack.push(targetEntry);
+        return res || { ok: false, error: 'UNDO_FAILED' };
+      }
+      if (targetEntry.turnId) markTurnMessagesUndoneIfComplete(targetEntry.turnId);
+      return {
+        ...res,
+        remainingUndoCount: stack.length
+      };
+    } finally {
+      _undoInFlight = false;
+    }
+  }
+
+  async function undoOperatorActionById(actionId) {
+    if (_undoInFlight) return { ok: false, error: 'UNDO_IN_FLIGHT' };
+    const stack = getActionHistoryStack();
+    const idx = stack.findIndex(e => e && String(e.actionId) === String(actionId));
+    if (idx < 0) return { ok: false, error: 'ACTION_NOT_IN_UNDO_STACK' };
+
+    _undoInFlight = true;
+    const [targetEntry] = stack.splice(idx, 1);
+    try {
+      const res = await executeSingleUndoEntry(targetEntry);
+      if (!res || !res.ok) {
+        stack.splice(idx, 0, targetEntry);
+        return res || { ok: false, error: 'UNDO_FAILED' };
+      }
+      if (targetEntry.turnId) markTurnMessagesUndoneIfComplete(targetEntry.turnId);
+      return {
+        ...res,
+        remainingUndoCount: stack.length
+      };
+    } finally {
+      _undoInFlight = false;
+    }
+  }
+
+  async function undoOperatorTurnActions(rawTurnKey) {
+    if (_undoInFlight) return { ok: false, error: 'UNDO_IN_FLIGHT' };
+    const st = getAppState();
+    if (st.accessMode === 'read_only' && typeof root.guardTutorWriteAllowed === 'function' && !root.guardTutorWriteAllowed()) {
+      return { ok: false, error: 'READ_ONLY' };
+    }
+    const turnId = String(rawTurnKey || '').replace(/^turn_/, '').trim();
+    if (!turnId) return undoLastOperatorAction();
+
+    const stack = getActionHistoryStack();
+    const matchingIndices = [];
+    for (let i = stack.length - 1; i >= 0; i--) {
+      if (stack[i] && String(stack[i].turnId || '') === turnId) {
+        matchingIndices.push(i);
+      }
+    }
+    if (matchingIndices.length === 0) {
+      return { ok: false, error: 'UNDO_STACK_EMPTY', remainingUndoCount: stack.length };
+    }
+
+    _undoInFlight = true;
+    let lastFocusTarget = null;
+    const summaries = [];
+    let undoneCount = 0;
+    try {
+      for (const idx of matchingIndices) {
+        const [entry] = stack.splice(idx, 1);
+        const res = await executeSingleUndoEntry(entry);
+        if (!res || !res.ok) {
+          stack.splice(idx, 0, entry);
+          return res || { ok: false, error: 'UNDO_FAILED' };
+        }
+        undoneCount += 1;
+        if (res.focusTarget) lastFocusTarget = res.focusTarget;
+        if (res.summary) summaries.push(res.summary);
+      }
+      markTurnMessagesUndoneIfComplete(turnId);
+      return {
+        ok: true,
+        turnId,
+        undoneCount,
+        focusTarget: lastFocusTarget,
+        summary: summaries[summaries.length - 1] || '',
+        remainingUndoCount: stack.length
+      };
+    } finally {
+      _undoInFlight = false;
+    }
+  }
+
   root.executeTutorPilotAction = executeTutorPilotAction;
   root.onTutorPilotAction = onTutorPilotAction;
   root.getOperatorActionHistory = getActionHistoryStack;
   root.clearOperatorActionHistory = clearActionHistoryStack;
+  root.undoLastOperatorAction = undoLastOperatorAction;
+  root.undoOperatorActionById = undoOperatorActionById;
+  root.undoOperatorTurnActions = undoOperatorTurnActions;
 
   root.TP_SHARED_ACTIONS = {
     MAX_ACTION_HISTORY,
@@ -1056,11 +1601,17 @@
     onTutorPilotAction,
     getActionHistoryStack,
     clearActionHistoryStack,
-    syncAssignedStudentLessonSnapshots
+    syncAssignedStudentLessonSnapshots,
+    undoLastOperatorAction,
+    undoOperatorActionById,
+    undoOperatorTurnActions
   };
 
   if (typeof window !== 'undefined') {
     window.TP_SHARED_ACTIONS = root.TP_SHARED_ACTIONS;
     window.executeTutorPilotAction = executeTutorPilotAction;
+    window.undoLastOperatorAction = undoLastOperatorAction;
+    window.undoOperatorActionById = undoOperatorActionById;
+    window.undoOperatorTurnActions = undoOperatorTurnActions;
   }
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this));

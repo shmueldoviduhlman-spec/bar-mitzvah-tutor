@@ -301,3 +301,236 @@ html.theme-daylight .tp-tb-callout-caution {
   border-color: #a5b4fc;
   color: #312e81;
 }
+
+/* ==========================================================================
+   SECTION 3: UNIFIED SPLIT-VIEW OPERATOR WORKSPACE & ZERO-CLONE DOCKING
+   ========================================================================== */
+html.tp-operator-resizing,
+html.tp-operator-resizing * {
+  user-select: none !important;
+  cursor: col-resize !important;
+}
+
+.tp-op-dock-tab-active {
+  background-color: rgba(79, 70, 229, 0.22);
+  color: #e0e7ff;
+  border: 1px solid rgba(99, 102, 241, 0.48);
+}
+
+.tp-op-dock-tab-idle {
+  background-color: transparent;
+  color: #94a3b8;
+  border: 1px solid transparent;
+}
+
+.tp-op-dock-tab-idle:hover {
+  background-color: rgba(30, 41, 59, 0.75);
+  color: #f1f5f9;
+}
+
+.tp-op-pill {
+  background-color: rgba(30, 41, 59, 0.92);
+  border: 1px solid rgba(99, 102, 241, 0.4);
+  color: #e2e8f0;
+}
+
+.tp-operator-resizer {
+  width: 12px;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+
+.tp-operator-resizer-grip {
+  width: 4px;
+  height: 44px;
+  border-radius: 9999px;
+  background-color: rgba(100, 116, 139, 0.45);
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+
+.tp-operator-resizer:hover .tp-operator-resizer-grip,
+html.tp-operator-resizing .tp-operator-resizer-grip {
+  background-color: #38bdf8;
+  transform: scaleY(1.15);
+}
+
+/* Desktop Split-View Geometry (LTR: Chat Left / Preview Right; RTL mirrors automatically via flex-row) */
+@media (min-width: 768px) {
+  html.ai-operator-split-open #app-main-canvas {
+    max-width: 1840px !important;
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
+  }
+
+  #ai-split-shell[data-preview-collapsed="0"] .tp-operator-chat-col {
+    width: var(--tp-ai-chat-pane-pct, 40%);
+    flex: 0 0 var(--tp-ai-chat-pane-pct, 40%);
+  }
+
+  #ai-split-shell[data-preview-collapsed="0"] .tp-operator-preview-col {
+    flex: 1 1 0%;
+    display: flex;
+  }
+
+  #ai-split-shell[data-preview-collapsed="1"] {
+    max-width: 48rem;
+    margin-inline: auto;
+    width: 100%;
+  }
+
+  #ai-split-shell[data-preview-collapsed="1"] .tp-operator-chat-col {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  #ai-split-shell[data-preview-collapsed="1"] .tp-operator-preview-col,
+  #ai-split-shell[data-preview-collapsed="1"] .tp-operator-resizer {
+    display: none !important;
+  }
+}
+
+/* Mobile Flip vs Top/Bottom Split Geometry */
+@media (max-width: 767.98px) {
+  #ai-mobile-flip-bar.tp-flip-bar-inactive {
+    display: none !important;
+  }
+
+  #ai-split-shell[data-mobile-mode="flip"][data-mobile-pane="chat"] .tp-operator-chat-col {
+    flex: 1 1 100%;
+    display: flex;
+  }
+
+  #ai-split-shell[data-mobile-mode="flip"][data-mobile-pane="chat"] .tp-operator-preview-col {
+    display: none !important;
+  }
+
+  #ai-split-shell[data-mobile-mode="flip"][data-mobile-pane="preview"] .tp-operator-preview-col {
+    flex: 1 1 100%;
+    display: flex;
+  }
+
+  #ai-split-shell[data-mobile-mode="flip"][data-mobile-pane="preview"] .tp-operator-chat-col {
+    display: none !important;
+  }
+
+  /* Top/Bottom Split on Mobile: Live Preview on Top (44%), Chat + Composer on Bottom (56%) */
+  #ai-split-shell[data-mobile-mode="split"] .tp-operator-panes-body {
+    flex-direction: column-reverse;
+    gap: 0.4rem;
+  }
+
+  #ai-split-shell[data-mobile-mode="split"] .tp-operator-preview-col {
+    height: 44%;
+    flex: 0 0 44%;
+    display: flex;
+  }
+
+  #ai-split-shell[data-mobile-mode="split"] .tp-operator-chat-col {
+    height: 56%;
+    flex: 1 1 56%;
+    display: flex;
+  }
+}
+
+/* Zero-Clone Single-DOM Docked Container Overrides */
+#drawer-student-detail.tp-docked-in-operator {
+  position: relative !important;
+  inset: auto !important;
+  top: auto !important;
+  bottom: auto !important;
+  left: auto !important;
+  right: auto !important;
+  z-index: 1 !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  overflow: hidden !important;
+  display: flex !important;
+  align-items: stretch !important;
+}
+
+#drawer-student-detail.tp-docked-in-operator > div {
+  max-width: 100% !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  border-radius: 1rem !important;
+  box-shadow: none !important;
+}
+
+#ai-live-workspace-mount .tp-hide-when-docked,
+#ai-live-workspace-mount #btn-drawer-open-in-agent,
+#ai-live-workspace-mount #btn-calendar-open-in-agent,
+#ai-live-workspace-mount #btn-course-open-in-agent,
+#ai-live-workspace-mount #btn-courses-dir-open-in-agent {
+  display: none !important;
+}
+
+/* Calm Auto-Follow Highlight Ring */
+@keyframes tpOperatorFocusPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.72), 0 0 0 3px rgba(99, 102, 241, 0.55);
+  }
+  60% {
+    box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.16), 0 0 0 2px rgba(99, 102, 241, 0.4);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0), 0 0 0 0 rgba(99, 102, 241, 0);
+  }
+}
+
+.tp-operator-focus-pulse {
+  animation: tpOperatorFocusPulse 1.75s ease-out 1;
+  border-radius: 1rem;
+}
+
+/* Warm Daylight (`html.theme-daylight`) Split-View & Chrome Overrides */
+html.theme-daylight #ai-live-workspace-pane {
+  background-color: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+html.theme-daylight .tp-op-preview-header,
+html.theme-daylight .tp-op-topbar,
+html.theme-daylight .tp-op-flipbar {
+  background-color: #ffffff;
+  border-color: #e2e8f0;
+}
+
+html.theme-daylight #ai-live-workspace-title {
+  color: #0f172a;
+}
+
+html.theme-daylight .tp-op-dock-tab-active {
+  background-color: #eef2ff;
+  color: #3730a3;
+  border-color: #a5b4fc;
+}
+
+html.theme-daylight .tp-op-dock-tab-idle {
+  color: #475569;
+}
+
+html.theme-daylight .tp-op-dock-tab-idle:hover {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+html.theme-daylight .tp-op-pill {
+  background-color: #eef2ff;
+  border-color: #a5b4fc;
+  color: #1e293b;
+}
+
+html.theme-daylight .tp-operator-resizer-grip {
+  background-color: #cbd5e1;
+}
+
+html.theme-daylight .tp-operator-resizer:hover .tp-operator-resizer-grip,
+html.theme-daylight.tp-operator-resizing .tp-operator-resizer-grip {
+  background-color: #4f46e5;
+}
