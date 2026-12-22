@@ -36,8 +36,8 @@
       /(הוסף תלמיד|תלמיד חדש|פרופיל תלמיד|רשימת תלמידים|יעד|יעדים אישיים|העתק יעדים|הערה משותפת|הערות משותפות|הערה פרטית|הורה|הורים|אמא|אבא|וואטסאפ|הודעה להורים|טיוטת הודעה|תזכורת)/
     ],
     ch8_styling_toolbox: [
-      /\b(layout|columns?|two[- ]column|right column|left column|spacing|padding|cramped|airy|compact|typography|font|heading|h1|h2|h3|text size|larger|smaller|highlight|color|callout|tip box|collapsible|accordion|toggle block|flashcard|icon|ltr|rtl)\b/i,
-      /(עיצוב|פריסה|עמודה|שתי עמודות|ריווח|צפוף|מרווח|גופן|פונט|כותרת|גודל טקסט|הדגשה|צבע|תיבת טיפ|מתקפל|אקורדיון|כרטיסיות|אייקון|יישור לימין|יישור לשמאל)/
+      /\b(layout|columns?|two[- ]column|2[- ]col|right column|left column|side[- ]by[- ]side|spacing|padding|cramped|more space|airy|compact|typography|font|serif|heading|h1|h2|h3|text size|make .+ larger|make .+ smaller|larger|smaller|highlight|underline|color|callout|tip box|divider|collapsible|accordion|toggle block|checklist|fill[- ]in[- ]the[- ]blank|vocab(?:ulary)? cards?|flashcards?|teacher[- ]only|answer key|pin(?:ned)? to top|pin note|confidence check|request audio|payment follow[- ]?up|shorten|warm up|icon|ltr|rtl)\b/i,
+      /(עיצוב|פריסה|עמודה|שתי עמודות|זה לצד זה|ריווח|צפוף|מרווח|גופן|פונט|כותרת|גודל טקסט|גדול יותר|קטן יותר|הדגשה|קו תחתון|צבע|תיבת טיפ|מפריד|מתקפל|אקורדיון|צ'קליסט|צ׳קליסט|רשימת סימון|השלמת משפטים|אוצר מילים|כרטיסיות|למורה בלבד|נעיצה|נעץ|בדיקת ביטחון|תזכורת תשלום|לקצר|לחמם|אייקון|יישור לימין|יישור לשמאל)/
     ]
   };
 
@@ -58,12 +58,12 @@
   const CHAPTER_WRITE_TOOLS = {
     ch1_analytics: [],
     ch2_calendar: ['schedule_lesson', 'cancel_lesson', 'record_session_recap', 'log_session_attendance', 'plan_curriculum_breakdown'],
-    ch3_billing: ['record_student_payment', 'record_session_recap'],
-    ch4_homework: ['assign_student_homework', 'update_homework', 'delete_homework', 'add_student_shared_note'],
-    ch5_recap: ['record_session_recap', 'mark_course_progress', 'update_student', 'add_student_shared_note'],
-    ch6_courses: ['create_course', 'create_lesson', 'create_full_class', 'plan_curriculum_breakdown', 'mark_course_progress'],
-    ch7_students_outreach: ['add_student', 'update_student', 'copy_student_goals', 'add_student_shared_note'],
-    ch8_styling_toolbox: ['create_lesson', 'update_homework', 'update_student', 'add_student_shared_note']
+    ch3_billing: ['record_student_payment', 'record_session_recap', 'draft_parent_outreach'],
+    ch4_homework: ['assign_student_homework', 'update_homework', 'update_homework_formatting', 'delete_homework', 'add_student_shared_note'],
+    ch5_recap: ['record_session_recap', 'mark_course_progress', 'update_student', 'add_student_shared_note', 'update_note_formatting'],
+    ch6_courses: ['create_course', 'create_lesson', 'create_full_class', 'update_lesson_blocks', 'plan_curriculum_breakdown', 'mark_course_progress'],
+    ch7_students_outreach: ['add_student', 'update_student', 'update_goal_blocks', 'copy_student_goals', 'add_student_shared_note', 'update_note_formatting', 'draft_parent_outreach'],
+    ch8_styling_toolbox: ['update_lesson_blocks', 'update_goal_blocks', 'update_homework_formatting', 'update_note_formatting', 'draft_parent_outreach', 'create_lesson', 'update_homework', 'update_student', 'add_student_shared_note']
   };
 
   const JUDAIC_SPECIALIZED_TOOLS = new Set([

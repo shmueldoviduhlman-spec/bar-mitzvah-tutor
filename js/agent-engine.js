@@ -97,9 +97,13 @@
     }
     return str
       .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[redacted-email]')
-      .replace(/(?<![A-Za-z0-9_])(?:\+?\d[\d\s\-().]{6,}\d)(?![A-Za-z0-9_])/g, (match) => {
-        // Preserve ISO dates like 2026-12-21
-        if (/^\d{4}-\d{2}-\d{2}$/.test(match.trim())) return match;
+      .replace(/(?<![A-Za-z0-9_$₪€£])(?:\+?\d[\d\s\-().]{6,}\d)(?![A-Za-z0-9_])/g, (match) => {
+        const trimmed = match.trim();
+        // Preserve ISO dates like 2026-12-21 and decimal currency amounts like 160.00 (2
+        if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return match;
+        if (/\d+\.\d{2}\b/.test(trimmed)) return match;
+        const digitCount = trimmed.replace(/\D/g, '').length;
+        if (digitCount < 7 || digitCount > 15) return match;
         return '[redacted-phone]';
       })
       .trim();
@@ -941,6 +945,12 @@
         studentAudioCount: lp.studentAudioCount || 0,
         hasHelpRequest: Boolean(it.helpRequest && !it.helpRequest.resolved),
         helpNote: (it.helpRequest && !it.helpRequest.resolved) ? scrubPiiText(it.helpRequest.note || '') : '',
+        formatting: it.formatting || null,
+        checklist: Array.isArray(it.checklist) ? it.checklist : [],
+        confidenceCheckIn: Boolean(it.confidenceCheckIn),
+        studentConfidence: String(it.studentConfidence || ''),
+        requestAudioSubmission: Boolean(it.requestAudioSubmission),
+        linkCards: Array.isArray(it.linkCards) ? it.linkCards : [],
         attachments: atts
       };
     });
@@ -949,6 +959,13 @@
       id: String(g.id || ''),
       title: String(g.title || ''),
       completed: Boolean(g.completed),
+      style: g.style || null,
+      blocks: (Array.isArray(g.blocks) ? g.blocks : []).map(b => ({
+        id: String(b.id || ''),
+        type: String(b.type || 'text'),
+        title: String(b.title || ''),
+        teacherOnly: Boolean(b.teacherOnly || (b.style && b.style.teacherOnly))
+      })),
       recordings: (Array.isArray(g.recordings) ? g.recordings : []).map((r, idx) => ({
         index: idx,
         title: String((r && r.title) || `Recording ${idx + 1}`),
@@ -1047,9 +1064,14 @@
         nextToTeach: scrubPiiText((s.skills && s.skills.nextToTeach) || '')
       },
       privateTeacherNotes: scrubPiiText(s.notes || ''),
+      privateTeacherNotesFormatting: s.notesFormatting || null,
       sharedNotes: (Array.isArray(s.sharedNotes) ? s.sharedNotes : []).map(n => ({
         id: String(n.id || ''),
         dateLabel: String(n.dateLabel || n.dateStr || ''),
+        pinned: Boolean(n.pinned),
+        formatting: n.formatting || null,
+        linksCount: Array.isArray(n.links) ? n.links.length : 0,
+        attachmentsCount: Array.isArray(n.attachments) ? n.attachments.length : 0,
         text: scrubPiiText(n.text || '')
       })),
       homeworkItems,
@@ -1121,6 +1143,8 @@
           sectionId: secId,
           name: String(bpMeta.name || secId),
           type: secType,
+          teacherOnly: Boolean(bpMeta.teacher_only || (parsed && parsed.teacherOnly) || secType === 'teacher_cue'),
+          style: bpMeta._style || (parsed && parsed._style) || null,
           hasPdf: Boolean(parsed && parsed.pdfUrl),
           hasAudio: Boolean((parsed && (parsed.audioUrl || parsed.url)) || (parsed && Array.isArray(parsed.items) && parsed.items.length > 0)),
           pageCount: (parsed && Array.isArray(parsed.pages)) ? parsed.pages.length : 0
@@ -1137,6 +1161,13 @@
         anchorsCount: Array.isArray(l.anchors_en) ? l.anchors_en.length : 0,
         recordingsCount: Array.isArray(l.recordings) ? l.recordings.length : 0,
         sections: sectionSummaries,
+        toolboxBlocks: (Array.isArray(l.toolboxBlocks) ? l.toolboxBlocks : []).map(b => ({
+          id: String(b.id || ''),
+          type: String(b.type || 'text'),
+          title: String(b.title || ''),
+          teacherOnly: Boolean(b.teacherOnly || (b.style && b.style.teacherOnly)),
+          style: b.style || null
+        })),
         bookletTotalPages: bookletStats.totalPages,
         bookletPages: bookletStats.pages.map(pg => ({
           pageNum: Number(pg.pageNum),
@@ -2580,6 +2611,202 @@
   }
 
   // =========================================================================
+  // SECTION 2: 5 STRUCTURED 3-TIER TOOLBOX OPERATOR TOOLS (SHARED ACTION LAYER)
+  // =========================================================================
+  async function execUpdateLessonBlocks(args) {
+    const a = args || {};
+    const isHe = isHebrewUi();
+    if (!root.TP_SHARED_ACTIONS || typeof root.TP_SHARED_ACTIONS.executeTutorPilotAction !== 'function') {
+      return { ok: false, success: false, error: 'SHARED_ACTION_LAYER_UNAVAILABLE' };
+    }
+    const res = await root.TP_SHARED_ACTIONS.executeTutorPilotAction('lesson.update_blocks', {
+      courseIdOrName: a.courseIdOrName || a.courseId || '',
+      lessonIdOrTitle: a.lessonIdOrTitle || a.lessonId || '',
+      sectionId: a.sectionId || '',
+      style: a.style || null,
+      lessonStyle: a.lessonStyle || null,
+      operations: Array.isArray(a.operations) ? a.operations : [],
+      addBlocks: Array.isArray(a.addBlocks) ? a.addBlocks : [],
+      sectionUpdates: Array.isArray(a.sectionUpdates) ? a.sectionUpdates : []
+    }, { source: 'agent' });
+
+    if (!res || !res.ok) {
+      return sanitizeAiSafePayload({
+        ok: false,
+        success: false,
+        error: (res && res.error) || 'UPDATE_LESSON_BLOCKS_FAILED',
+        candidates: (res && res.candidates) || []
+      });
+    }
+    return sanitizeAiSafePayload({
+      ok: true,
+      success: true,
+      data: res.data,
+      focusTarget: res.focusTarget,
+      undoDescriptor: res.undoDescriptor ? { entityKind: res.undoDescriptor.entityKind, lessonId: res.undoDescriptor.lessonId } : null,
+      message: isHe
+        ? `עודכנו הבלוקים והעיצוב של "${res.data.lessonTitle}".`
+        : `Updated blocks and layout on "${res.data.lessonTitle}".`
+    });
+  }
+
+  async function execUpdateGoalBlocks(args) {
+    const a = args || {};
+    const isHe = isHebrewUi();
+    if (!root.TP_SHARED_ACTIONS || typeof root.TP_SHARED_ACTIONS.executeTutorPilotAction !== 'function') {
+      return { ok: false, success: false, error: 'SHARED_ACTION_LAYER_UNAVAILABLE' };
+    }
+    const res = await root.TP_SHARED_ACTIONS.executeTutorPilotAction('goal.update_blocks', {
+      studentNameOrId: a.studentNameOrId || a.studentId || '',
+      goalIdOrTitle: a.goalIdOrTitle || a.goalId || '',
+      createIfMissing: Boolean(a.createIfMissing),
+      mode: a.mode || 'append',
+      removeBlockId: a.removeBlockId || '',
+      goalTitle: a.goalTitle || '',
+      style: a.style || null,
+      blocks: Array.isArray(a.blocks) ? a.blocks : []
+    }, { source: 'agent' });
+
+    if (!res || !res.ok) {
+      return sanitizeAiSafePayload({
+        ok: false,
+        success: false,
+        error: (res && res.error) || 'UPDATE_GOAL_BLOCKS_FAILED',
+        candidates: (res && res.candidates) || []
+      });
+    }
+    return sanitizeAiSafePayload({
+      ok: true,
+      success: true,
+      data: res.data,
+      focusTarget: res.focusTarget,
+      message: isHe
+        ? `עודכנו בלוקי הלמידה של היעד "${res.data.goalTitle}" עבור ${res.data.studentName}.`
+        : `Updated study blocks on goal "${res.data.goalTitle}" for ${res.data.studentName}.`
+    });
+  }
+
+  async function execUpdateHomeworkFormatting(args) {
+    const a = args || {};
+    const isHe = isHebrewUi();
+    if (!root.TP_SHARED_ACTIONS || typeof root.TP_SHARED_ACTIONS.executeTutorPilotAction !== 'function') {
+      return { ok: false, success: false, error: 'SHARED_ACTION_LAYER_UNAVAILABLE' };
+    }
+    const res = await root.TP_SHARED_ACTIONS.executeTutorPilotAction('homework.update_formatting', {
+      studentNameOrId: a.studentNameOrId || a.studentId || '',
+      homeworkId: a.homeworkId || '',
+      taskText: a.taskText,
+      formatting: a.formatting || {
+        heading: a.heading,
+        listStyle: a.listStyle,
+        calloutTip: a.calloutTip,
+        icon: a.icon,
+        dir: a.dir,
+        spacing: a.spacing
+      },
+      checklist: a.checklist,
+      confidenceCheckIn: a.confidenceCheckIn,
+      requestAudioSubmission: a.requestAudioSubmission,
+      linkCards: a.linkCards
+    }, { source: 'agent' });
+
+    if (!res || !res.ok) {
+      return sanitizeAiSafePayload({
+        ok: false,
+        success: false,
+        error: (res && res.error) || 'UPDATE_HOMEWORK_FORMATTING_FAILED',
+        candidates: (res && res.candidates) || []
+      });
+    }
+    return sanitizeAiSafePayload({
+      ok: true,
+      success: true,
+      data: res.data,
+      focusTarget: res.focusTarget,
+      message: isHe
+        ? `עודכן עיצוב ומבנה שיעורי הבית עבור ${res.data.studentName}.`
+        : `Updated homework structure and formatting for ${res.data.studentName}.`
+    });
+  }
+
+  async function execUpdateNoteFormatting(args) {
+    const a = args || {};
+    const isHe = isHebrewUi();
+    if (!root.TP_SHARED_ACTIONS || typeof root.TP_SHARED_ACTIONS.executeTutorPilotAction !== 'function') {
+      return { ok: false, success: false, error: 'SHARED_ACTION_LAYER_UNAVAILABLE' };
+    }
+    const target = String(a.target || 'shared').toLowerCase() === 'private' ? 'private' : 'shared';
+    const actionType = (target === 'shared' && !a.noteId && a.createNew !== false && a.text)
+      ? 'shared_note.add'
+      : 'shared_note.update_formatting';
+
+    const res = await root.TP_SHARED_ACTIONS.executeTutorPilotAction(actionType, {
+      studentNameOrId: a.studentNameOrId || a.studentId || '',
+      target,
+      noteId: a.noteId || '',
+      text: a.text,
+      append: Boolean(a.append),
+      pinned: a.pinned,
+      sizePreset: a.sizePreset,
+      dir: a.dir,
+      callout: a.callout,
+      links: a.links
+    }, { source: 'agent' });
+
+    if (!res || !res.ok) {
+      return sanitizeAiSafePayload({
+        ok: false,
+        success: false,
+        error: (res && res.error) || 'UPDATE_NOTE_FORMATTING_FAILED',
+        candidates: (res && res.candidates) || []
+      });
+    }
+    return sanitizeAiSafePayload({
+      ok: true,
+      success: true,
+      data: res.data,
+      focusTarget: res.focusTarget,
+      message: isHe
+        ? `עודכנה ההערה עבור ${res.data.studentName}.`
+        : `Updated ${target === 'private' ? 'private teacher note' : 'shared student note'} for ${res.data.studentName}.`
+    });
+  }
+
+  async function execDraftParentOutreach(args) {
+    const a = args || {};
+    const isHe = isHebrewUi();
+    if (!root.TP_SHARED_ACTIONS || typeof root.TP_SHARED_ACTIONS.executeTutorPilotAction !== 'function') {
+      return { ok: false, success: false, error: 'SHARED_ACTION_LAYER_UNAVAILABLE' };
+    }
+    const res = await root.TP_SHARED_ACTIONS.executeTutorPilotAction('parent_message.draft', {
+      studentNameOrId: a.studentNameOrId || a.studentId || '',
+      template: a.template || 'progress_update',
+      tone: a.tone || 'standard',
+      customText: a.customText || '',
+      existingText: a.existingText || '',
+      postToPortal: Boolean(a.postToPortal)
+    }, { source: 'agent' });
+
+    if (!res || !res.ok) {
+      return sanitizeAiSafePayload({
+        ok: false,
+        success: false,
+        error: (res && res.error) || 'DRAFT_OUTREACH_FAILED',
+        candidates: (res && res.candidates) || []
+      });
+    }
+    return sanitizeAiSafePayload({
+      ok: true,
+      success: true,
+      data: res.data,
+      focusTarget: res.focusTarget,
+      message: res.data.postedToPortal
+        ? (isHe ? `ההודעה פורסמה בפורטל עבור ${res.data.studentName}.` : `Posted message to portal for ${res.data.studentName}.`)
+        : (isHe ? `הוכנה טיוטת הודעה נקייה עבור ${res.data.studentName}.` : `Prepared clean plain-text outreach draft for ${res.data.studentName}.`)
+    });
+  }
+
+  // =========================================================================
   // UNIFIED TOOL DISPATCHER (SYNC COMPATIBLE + AWAITED ASYNC CLOUD VERIFICATION)
   // =========================================================================
   async function executeAiToolCallAsync(functionCall, turnCtx) {
@@ -2596,12 +2823,35 @@
     if (name === 'get_calendar_range') return execGetCalendarRange(args, turnCtx);
     if (name === 'get_tutor_settings_summary') return execGetTutorSettingsSummary();
 
-    // 2. New Write & Rule Tools
-    if (name === 'record_student_payment') return execRecordStudentPayment(args);
-    if (name === 'update_homework') return execUpdateHomework(args);
-    if (name === 'delete_homework') return execDeleteHomework(args);
+    // 2. New Write, Rule & Section 2 Toolbox Tools
+    if (name === 'record_student_payment') {
+      const r = await execRecordStudentPayment(args);
+      if (r && r.ok && root.TP_SHARED_ACTIONS) {
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('billing.record_payment', { source: 'agent', focusTarget: r.focusTarget, data: r.data });
+      }
+      return r;
+    }
+    if (name === 'update_homework') {
+      const r = await execUpdateHomework(args);
+      if (r && r.ok && root.TP_SHARED_ACTIONS) {
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('homework.update', { source: 'agent', focusTarget: r.focusTarget, data: r.data });
+      }
+      return r;
+    }
+    if (name === 'delete_homework') {
+      const r = await execDeleteHomework(args);
+      if (r && r.ok && root.TP_SHARED_ACTIONS) {
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('homework.delete', { source: 'agent', focusTarget: r.focusTarget, data: r.data });
+      }
+      return r;
+    }
     if (name === 'save_agent_rule') return execSaveAgentRule(args);
     if (name === 'delete_agent_rule') return execDeleteAgentRule(args);
+    if (name === 'update_lesson_blocks') return execUpdateLessonBlocks(args);
+    if (name === 'update_goal_blocks') return execUpdateGoalBlocks(args);
+    if (name === 'update_homework_formatting') return execUpdateHomeworkFormatting(args);
+    if (name === 'update_note_formatting') return execUpdateNoteFormatting(args);
+    if (name === 'draft_parent_outreach') return execDraftParentOutreach(args);
 
     // 3. Upgraded Homework Assignment with Hard JS Guardrail & Awaited Cloud Sync
     if (name === 'assign_student_homework') {
@@ -2610,7 +2860,11 @@
         await root.pushStudentToCloud(res.student);
       }
       const { student: _omitStu, ...cleanRes } = res;
-      return sanitizeAiSafePayload(cleanRes);
+      const sanitized = sanitizeAiSafePayload(cleanRes);
+      if (sanitized && sanitized.ok && root.TP_SHARED_ACTIONS) {
+        root.TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('homework.assign', { source: 'agent', focusTarget: sanitized.focusTarget, data: sanitized.data });
+      }
+      return sanitized;
     }
 
     // 4. Upgraded Calendar & Recap Guardrails + Awaited Cloud Sync
@@ -2843,7 +3097,12 @@
       name === 'update_homework' ||
       name === 'delete_homework' ||
       name === 'save_agent_rule' ||
-      name === 'delete_agent_rule'
+      name === 'delete_agent_rule' ||
+      name === 'update_lesson_blocks' ||
+      name === 'update_goal_blocks' ||
+      name === 'update_homework_formatting' ||
+      name === 'update_note_formatting' ||
+      name === 'draft_parent_outreach'
     ) {
       // Returns Promise when called directly, or resolves synchronously in async callers
       return executeAiToolCallAsync(functionCall, {});
@@ -3041,6 +3300,105 @@
             ruleId: { type: 'STRING', description: 'Exact personal rule ID (arule_...)' },
             ruleTextMatch: { type: 'STRING', description: 'Substring match if ruleId is omitted' }
           }
+        }
+      },
+      {
+        name: 'update_lesson_blocks',
+        description: 'Tier 1 Heavy Toolbox control for Course Lessons: style existing sections (spacing compact/normal/airy, 2-column layout with right-column PDF Full/Specific Pages or media, collapsible accordions, font sans/serif/study, size sm/md/lg, LTR/RTL direction, teacherOnly visibility) or add rich interactive study blocks (multi_column, callout, divider, checklist, fill_blank, vocab_cards, flashcards, practice_timer, inline_pdf, image_gallery, video_embed, link_card, cross_link).',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            courseIdOrName: { type: 'STRING', description: 'Course ID or title' },
+            lessonIdOrTitle: { type: 'STRING', description: 'Lesson ID, lesson number, or lesson title' },
+            sectionId: { type: 'STRING', description: 'Optional target sectionId when styling a single section directly' },
+            style: { type: 'OBJECT', description: 'Optional style object ({ spacing, layoutCols, rightColumn, collapsible, defaultOpen, headingLevel, fontPreset, sizePreset, accentColor, surfacePreset, dir, icon, badges, teacherOnly })' },
+            operations: {
+              type: 'ARRAY',
+              description: "Ordered block operations: { op: 'style_section' | 'update_section' | 'add_section' | 'add_block' | 'remove_block' | 'reorder_blocks', sectionId, type, title, name, body, data, style, teacherOnly }",
+              items: { type: 'OBJECT' }
+            },
+            addBlocks: {
+              type: 'ARRAY',
+              description: 'Convenience array of rich Tier 1 blocks to append to the lesson',
+              items: { type: 'OBJECT' }
+            }
+          },
+          required: ['courseIdOrName']
+        }
+      },
+      {
+        name: 'update_goal_blocks',
+        description: 'Tier 1 Heavy Toolbox control for a student Custom Goal: attach, update, or style rich study blocks (checklist, callout, vocab_cards, fill_blank, flashcards, inline_pdf with specific pages, practice_timer, multi_column, or teacherOnly cues hidden from students).',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            studentNameOrId: { type: 'STRING', description: 'Student name or ID' },
+            goalIdOrTitle: { type: 'STRING', description: 'Goal ID or title from get_student_detail' },
+            createIfMissing: { type: 'BOOLEAN', description: 'Create the custom goal if not found' },
+            mode: { type: 'STRING', description: "'append' (default), 'replace', or 'remove_block'" },
+            removeBlockId: { type: 'STRING', description: "Block ID to remove when mode is 'remove_block'" },
+            style: { type: 'OBJECT', description: 'Optional goal-level style metadata' },
+            blocks: {
+              type: 'ARRAY',
+              description: 'Array of Tier 1 study blocks ({ id, type, title, body, data, style, teacherOnly })',
+              items: { type: 'OBJECT' }
+            }
+          },
+          required: ['studentNameOrId', 'goalIdOrTitle']
+        }
+      },
+      {
+        name: 'update_homework_formatting',
+        description: 'Tier 2 Medium Toolbox control for an active Homework card: apply structured formatting (heading, bullets/numbered steps, highlighted tip callout, spacing compact/normal/airy, LTR/RTL direction), add interactive student checklists, enable student confidence check-in, or request student practice audio submission.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            studentNameOrId: { type: 'STRING', description: 'Student name or ID' },
+            homeworkId: { type: 'STRING', description: 'Exact homeworkId from get_student_detail' },
+            taskText: { type: 'STRING', description: 'Optional updated plain-text homework instructions' },
+            formatting: { type: 'OBJECT', description: '{ heading, listStyle ("plain"|"bullets"|"numbered"), calloutTip, icon, dir ("auto"|"ltr"|"rtl"), spacing ("compact"|"normal"|"airy") }' },
+            checklist: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Optional step-by-step checkable items for the student' },
+            confidenceCheckIn: { type: 'BOOLEAN', description: 'Show 3-choice confidence check-in on the student homework card' },
+            requestAudioSubmission: { type: 'BOOLEAN', description: 'Prompt the student to record and submit practice audio' },
+            linkCards: { type: 'ARRAY', items: { type: 'OBJECT' }, description: 'Optional [{ title, url }] resource link cards' }
+          },
+          required: ['studentNameOrId']
+        }
+      },
+      {
+        name: 'update_note_formatting',
+        description: 'Tier 3 Simple Toolbox control for Shared Student Notes or Private Teacher Notes: create or update notes with pin-to-top, Normal/Large text size, LTR/RTL direction, Tip/Important callout styling, quick link chips, and inline bold/italic/underline/highlight/dividers.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            studentNameOrId: { type: 'STRING', description: 'Student name or ID' },
+            target: { type: 'STRING', description: "'shared' (visible to student) or 'private' (private teacher notes)" },
+            noteId: { type: 'STRING', description: 'Optional existing Shared Note ID to update' },
+            text: { type: 'STRING', description: 'Note text content' },
+            append: { type: 'BOOLEAN', description: 'For private notes, append to existing notes instead of replacing' },
+            pinned: { type: 'BOOLEAN', description: 'Pin shared note to the top of the student portal list' },
+            sizePreset: { type: 'STRING', description: "'normal' or 'large'" },
+            dir: { type: 'STRING', description: "'auto', 'ltr', or 'rtl'" },
+            callout: { type: 'STRING', description: "'none', 'tip', or 'important'" },
+            links: { type: 'ARRAY', items: { type: 'OBJECT' }, description: 'Optional [{ label, url }] quick link chips' }
+          },
+          required: ['studentNameOrId']
+        }
+      },
+      {
+        name: 'draft_parent_outreach',
+        description: 'Tier 3 Simple Toolbox outreach generator & tone polisher: builds clean plain-text (zero markdown, zero emojis) Parent or Adult Student messages grounded strictly in verified continuity, active homework, and FIFO billing balance. Supports Progress Update, Lesson Reminder, Payment Follow-Up, and Warm/Concise tone polish.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            studentNameOrId: { type: 'STRING', description: 'Student name or ID' },
+            template: { type: 'STRING', description: "'progress_update', 'lesson_reminder', 'payment_followup', 'polish_existing', or 'custom'" },
+            tone: { type: 'STRING', description: "'standard', 'warm' (or 'warm_up'), or 'concise' (or 'shorten')" },
+            customText: { type: 'STRING', description: "Custom message text when template is 'custom'" },
+            existingText: { type: 'STRING', description: "Draft text to polish when template is 'polish_existing'" },
+            postToPortal: { type: 'BOOLEAN', description: 'Default false (populates message draft box ready for WhatsApp/SMS/Email/Portal). Set true only when tutor explicitly asks to post to Parent/Student Portal immediately.' }
+          },
+          required: ['studentNameOrId']
         }
       }
     ];
@@ -3622,6 +3980,11 @@
     execDeleteHomework,
     execSaveAgentRule,
     execDeleteAgentRule,
+    execUpdateLessonBlocks,
+    execUpdateGoalBlocks,
+    execUpdateHomeworkFormatting,
+    execUpdateNoteFormatting,
+    execDraftParentOutreach,
     executeAiToolCallAsync,
     executeOperatorToolSyncAdapter,
     runAgentConversationTurn,

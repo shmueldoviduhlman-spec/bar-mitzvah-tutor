@@ -169,11 +169,20 @@
 
     ch8_styling_toolbox: {
       id: 'ch8_styling_toolbox',
-      title: 'Chapter 8: Live Styling, Layout & Toolbox Control',
+      title: 'Chapter 8: Live Styling, Layout & 3-Tier Toolbox Control',
       content: [
-        '=== PLAYBOOK CHAPTER 8: LIVE STYLING, LAYOUT & TOOLBOX CONTROL ===',
-        '8.1 Theme & Direction Safety: All formatting and layout structures must remain legible in both Warm Daylight (`theme-daylight`) and Dark mode, and preserve clean LTR (English) and RTL (Hebrew) alignment (`dir="auto"` or explicit per-block `ltr`/`rtl`).',
-        '8.2 Structured Presentation: Translate natural-language formatting requests (spacing `compact`/`normal`/`airy`, column arrangements, headings, callout boxes, checklists, PDF page ranges) into clean structured parameters on real TutorPilot tools rather than raw HTML tags or broken markdown.'
+        '=== PLAYBOOK CHAPTER 8: LIVE STYLING, LAYOUT & 3-TIER TOOLBOX CONTROL ===',
+        '8.1 Read Before Formatting: Before styling or restructuring a Course Lesson, Custom Goal, Homework card, or Note, call `get_course_structure` or `get_student_detail` to obtain exact `sectionId`, `blockId`, `goalId`, `homeworkId`, or `noteId` identifiers.',
+        '8.2 Tier 1 Heavy Toolbox (`update_lesson_blocks` & `update_goal_blocks`):',
+        '    - Layout & Structure: Set `layoutCols: 2` with `rightColumn` (`kind: "pdf" | "image" | "audio" | "video" | "callout" | "link_card"`, `pdfUrl`, `pdfMode: "all" | "pages"`, `selectedPages: [3,4,5]`) to place media or a workbook PDF beside study text. Set `collapsible: true` (`defaultOpen: true|false`) for accordion toggles, and `spacing: "compact" | "normal" | "airy"` when the tutor says content feels cramped or too spread out.',
+        '    - Typography & Direction: Use `headingLevel: "h1" | "h2" | "h3"`, `fontPreset: "sans" | "serif" | "study"`, `sizePreset: "sm" | "md" | "lg"`, `accentColor: "slate" | "indigo" | "sky" | "teal" | "emerald" | "amber"`, `surfacePreset: "default" | "subtle" | "bordered" | "elevated"`, and `dir: "auto" | "ltr" | "rtl"` (use `"rtl"` for Hebrew blocks and `"ltr"` for English blocks).',
+        '    - Rich & Interactive Study Blocks: Supported `type` values include `"multi_column"`, `"callout"`, `"divider"`, `"checklist"`, `"fill_blank"`, `"vocab_cards"`, `"flashcards"`, `"quiz"`, `"practice_timer"`, `"inline_pdf"`, `"audio_clip"`, `"image_gallery"`, `"video_embed"`, `"link_card"`, and `"cross_link"`.',
+        '    - Teacher-Only Isolation: When the tutor asks for an answer key, private teaching cue, or tutor-only reminder inside a Lesson or Custom Goal, set `teacherOnly: true` so it renders in Tutor views and is strictly stripped from Student, Parent, and Independent Student portals.',
+        '8.3 Tier 2 Medium Toolbox (`update_homework_formatting`):',
+        '    - Format active homework cards with `formatting` (`heading`, `listStyle: "plain" | "bullets" | "numbered"`, `calloutTip`, `spacing: "compact" | "normal" | "airy"`, `dir: "auto" | "ltr" | "rtl"`, `icon`), interactive `checklist` steps, `confidenceCheckIn: true`, `requestAudioSubmission: true`, and `linkCards`.',
+        '8.4 Tier 3 Simple Toolbox (`update_note_formatting` & `draft_parent_outreach`):',
+        '    - Style Shared Notes (`target: "shared"`) or Private Teacher Notes (`target: "private"`) with `pinned: true` (pins to top), `sizePreset: "normal" | "large"`, `dir: "auto" | "ltr" | "rtl"`, `callout: "none" | "tip" | "important"`, `links`, and clean inline emphasis (`**bold**`, `*italic*`, `++underline++`, `==highlight==`, `---` divider).',
+        '    - Use `draft_parent_outreach` (`template: "progress_update" | "lesson_reminder" | "payment_followup"`, `tone: "standard" | "warm" | "concise"`) to generate clean plain-text WhatsApp/SMS/Email drafts grounded strictly in verified continuity, active homework, and FIFO ledger balance — zero raw markdown symbols and zero UI emojis.'
       ].join('\n')
     }
   };

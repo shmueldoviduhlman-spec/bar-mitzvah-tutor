@@ -126,6 +126,8 @@ try {
   const topicsScript = fs.readFileSync(path.resolve(__dirname, 'src/jewish_topics_data.js'), 'utf8');
   const bereishitScript = fs.readFileSync(path.resolve(__dirname, 'src/chumash_bereishit_data.js'), 'utf8');
   const shemotScript = fs.readFileSync(path.resolve(__dirname, 'src/chumash_shemot_data.js'), 'utf8');
+  const toolboxBlocksScript = fs.readFileSync(path.resolve(__dirname, 'js/toolbox-blocks.js'), 'utf8');
+  const sharedActionsScript = fs.readFileSync(path.resolve(__dirname, 'js/shared-actions.js'), 'utf8');
   const agentRulebookScript = fs.readFileSync(path.resolve(__dirname, 'js/agent-rulebook.js'), 'utf8');
   const agentRouterScript = fs.readFileSync(path.resolve(__dirname, 'js/agent-router.js'), 'utf8');
   const agentEngineScript = fs.readFileSync(path.resolve(__dirname, 'js/agent-engine.js'), 'utf8');
@@ -133,6 +135,8 @@ try {
   vm.runInContext(topicsScript, sandbox);
   vm.runInContext(bereishitScript, sandbox);
   vm.runInContext(shemotScript, sandbox);
+  vm.runInContext(toolboxBlocksScript, sandbox);
+  vm.runInContext(sharedActionsScript, sandbox);
   vm.runInContext(agentRulebookScript, sandbox);
   vm.runInContext(agentRouterScript, sandbox);
   vm.runInContext(agentEngineScript, sandbox);
@@ -7290,7 +7294,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v12') &&
+    sw74.includes('tutorpilot-pwa-v13') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
@@ -16991,6 +16995,599 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
       globalThis.fetch = prevFetch139;
       sandbox.fetch = prevSandboxFetch139;
       if (sandbox.window) sandbox.window.fetch = prevSandboxFetch139;
+    }
+  }
+
+  // =========================================================================
+  // GATE 140: SECTION 2 GOLDEN 3-TIER TOOLBOXES & SHARED ACTION LAYER SUITE
+  // =========================================================================
+  console.log('\n--- Gate 140: Section 2 Shared Action Layer & Expanded 3-Tier Toolboxes (10 Golden Proofs) ---');
+  {
+    const prevStudents140 = JSON.parse(JSON.stringify(sandbox.APP_STATE.students || []));
+    const prevCourses140 = JSON.parse(JSON.stringify(sandbox.APP_STATE.customCourses || []));
+    const prevMsgs140 = JSON.parse(JSON.stringify(sandbox.APP_STATE.aiMessages || []));
+    const prevLang140 = sandbox.APP_STATE.lang;
+    const prevKey140 = sandbox.APP_STATE.geminiApiKey;
+    const prevPortalStu140 = sandbox.APP_STATE.studentPortalStudent;
+    const prevPortalSess140 = sandbox.APP_STATE.studentPortalSession;
+    const prevFetch140 = globalThis.fetch;
+    const prevSandboxFetch140 = sandbox.fetch;
+
+    try {
+      assert(
+        typeof sandbox.TP_TOOLBOX === 'object' &&
+        typeof sandbox.TP_SHARED_ACTIONS === 'object' &&
+        typeof sandbox.executeTutorPilotAction === 'function',
+        'Gate 140.0: TP_TOOLBOX and TP_SHARED_ACTIONS modules loaded and exposed cleanly'
+      );
+
+      sandbox.clearOperatorActionHistory();
+      const capturedEvents140 = [];
+      const unsubscribe140 = sandbox.onTutorPilotAction(ev => capturedEvents140.push(ev));
+
+      // Seed clean Section 2 test course + child student + independent adult student
+      const course140 = {
+        id: 'crs_140_algebra',
+        title_en: 'Algebra Foundations',
+        title_he: 'יסודות האלגברה',
+        category: 'Math',
+        blueprint: {
+          version: '1.0',
+          sections: [
+            { id: 'sec_140_bullets', name: 'Core Rules', name_he: 'כללי יסוד', type: 'list' },
+            { id: 'sec_140_secret', name: 'Private Teacher Cue', type: 'teacher_cue', teacher_only: true }
+          ]
+        },
+        lessons: [
+          {
+            id: 'les_140_1',
+            lesson_num: 1,
+            title_en: 'Lesson 1: Linear Equations',
+            title_he: 'שיעור 1: משוואות לינאריות',
+            sections: {
+              sec_140_bullets: JSON.stringify({ _structured: true, items: ['Isolate the variable x', 'Balance both sides'] }),
+              sec_140_secret: JSON.stringify({ _structured: true, cue: 'TOP_SECRET_TEACHER_CUE_140' })
+            }
+          }
+        ]
+      };
+
+      const stuChild140 = {
+        id: 'stu_140_noam',
+        name: 'Noam Levi',
+        nameHe: 'נועם לוי',
+        status: 'active',
+        learnerType: 'child',
+        lessonRateCents: 8000,
+        lessonCurrency: 'USD',
+        lessonsCadenceCount: 1,
+        targetEndDate: '2027-01-05',
+        parentContact: { name: 'David Levi', phone: '+1-555-222-3333', email: 'david140@secret.org' },
+        studentAccessCode: 'NOAM40',
+        parentConnectCode: 'PAR-NOAM40',
+        portalStatus: 'comped',
+        enrolledCourseIds: ['crs_140_algebra'],
+        completedTopics: {},
+        sessionInstances: [
+          { id: 'sess_140_1', student_id: 'stu_140_noam', session_date: '2026-12-10', start_time: '4:00 PM', status: 'completed', charge_cents: 8000 },
+          { id: 'sess_140_2', student_id: 'stu_140_noam', session_date: '2026-12-17', start_time: '4:00 PM', status: 'completed', charge_cents: 8000 }
+        ],
+        recentPayments: [],
+        sharedNotes: [
+          { id: 'sn_140_old', text: 'Legacy plain text shared note', dateLabel: 'Dec 10' }
+        ],
+        notes: 'Legacy plain private note',
+        skills: {
+          lastTaught: 'Intro to variables',
+          nextToTeach: 'Two-step equations',
+          homework: {
+            id: '__primary__',
+            task: 'Solve problems 1 through 6 carefully',
+            assignedDate: '2026-12-20',
+            timesTarget: 3,
+            minDurationMinutes: 10,
+            completed: false
+          },
+          homeworkItems: [],
+          customGoals: [
+            {
+              id: 'goal_140_speed',
+              title: 'Master Fraction Clearing',
+              completed: false,
+              images: [],
+              pdfs: [],
+              recordings: []
+            }
+          ],
+          assignedLessons: []
+        }
+      };
+
+      const stuAdult140 = {
+        ...JSON.parse(JSON.stringify(stuChild140)),
+        id: 'stu_140_dana',
+        name: 'Dana Cohen',
+        learnerType: 'adult_student',
+        isUnifiedAdultStudent: true
+      };
+
+      sandbox.APP_STATE.customCourses = [course140];
+      sandbox.APP_STATE.students = [stuChild140, stuAdult140];
+      sandbox.APP_STATE.lang = 'en';
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 1: Shared Action Layer Parity (Manual vs Agent), Telemetry & Undo Snapshots
+      // -----------------------------------------------------------------------
+      const manualGoalAct = await sandbox.executeTutorPilotAction('goal.update_blocks', {
+        studentId: 'stu_140_noam',
+        goalId: 'goal_140_speed',
+        mode: 'append',
+        blocks: [
+          { id: 'gblk_140_chk', type: 'checklist', title: 'Warmup Checklist', data: { items: [{ id: 'c1', text: 'Find LCD first', checked: false }] } }
+        ]
+      }, { source: 'manual', skipCloudSync: true });
+
+      const agentGoalAct = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'update_goal_blocks',
+        args: {
+          studentNameOrId: 'Noam Levi',
+          goalIdOrTitle: 'Master Fraction Clearing',
+          mode: 'append',
+          blocks: [
+            { id: 'gblk_140_secret', type: 'callout', title: 'Tutor Scoring Rubric', body: 'SECRET_GOAL_RUBRIC_140', teacherOnly: true },
+            { id: 'gblk_140_pdf', type: 'inline_pdf', title: 'Fractions Drill Sheet', data: { pdfUrl: 'https://tutorpilot.us/algebra.pdf', pdfMode: 'pages', selectedPages: [4, 5] } },
+            { id: 'gblk_140_timer', type: 'practice_timer', title: 'Speed Drill', data: { minutes: 4, prompt: 'Solve 5 equations' } }
+          ]
+        }
+      }, {});
+
+      const actionStack140 = sandbox.getOperatorActionHistory();
+      assert(
+        manualGoalAct.ok === true &&
+        manualGoalAct.source === 'manual' &&
+        agentGoalAct.ok === true &&
+        capturedEvents140.length >= 2 &&
+        capturedEvents140[0].source === 'manual' &&
+        capturedEvents140[1].source === 'agent' &&
+        capturedEvents140[1].focusTarget &&
+        capturedEvents140[1].focusTarget.studentId === 'stu_140_noam' &&
+        capturedEvents140[1].focusTarget.subTab === 'goals' &&
+        actionStack140.length >= 2 &&
+        Array.isArray(actionStack140[0].undoDescriptor.beforeSnapshot) &&
+        actionStack140[0].undoDescriptor.beforeSnapshot[0].blocks === undefined &&
+        actionStack140[1].undoDescriptor.afterSnapshot[0].blocks.length === 4,
+        'Golden 1: Manual UI and My Agent execute through executeTutorPilotAction, emit focusTarget events, and capture reversible before/after undo snapshots'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 2: Tier 1 Course Lesson Heavy Blocks (2-Col + PDF Pages, Collapsible, Airy, Serif, RTL, Interactive Study Blocks)
+      // -----------------------------------------------------------------------
+      const lessonUpdRes = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'update_lesson_blocks',
+        args: {
+          courseIdOrName: 'crs_140_algebra',
+          lessonIdOrTitle: 'les_140_1',
+          operations: [
+            {
+              op: 'style_section',
+              sectionId: 'sec_140_bullets',
+              style: {
+                spacing: 'airy',
+                fontPreset: 'serif',
+                sizePreset: 'lg',
+                dir: 'rtl',
+                layoutCols: 2,
+                rightColumn: {
+                  kind: 'pdf',
+                  title: 'Algebra Workbook',
+                  pdfUrl: 'https://tutorpilot.us/workbook.pdf',
+                  pdfMode: 'pages',
+                  selectedPages: [3, 4, 5]
+                }
+              }
+            },
+            {
+              op: 'add_block',
+              block: {
+                id: 'lblk_140_tip',
+                type: 'callout',
+                title: 'Collapsible Hint',
+                data: { variant: 'tip', body: 'Check sign flips when multiplying by a negative.' },
+                style: { collapsible: true, defaultOpen: true, spacing: 'airy' }
+              }
+            },
+            {
+              op: 'add_block',
+              block: {
+                id: 'lblk_140_fb',
+                type: 'fill_blank',
+                title: 'Quick Concept Check',
+                data: { items: [{ id: 'fb1', prompt: 'In 2x + 4 = 10, x equals ______.', answers: ['3'] }] }
+              }
+            },
+            {
+              op: 'add_block',
+              block: {
+                id: 'lblk_140_vocab',
+                type: 'vocab_cards',
+                title: 'Key Vocabulary',
+                data: { items: [{ term: 'Coefficient', pronunciation: 'koh-uh-FISH-uhnt', definition: 'Number multiplying a variable' }] }
+              }
+            },
+            {
+              op: 'add_block',
+              block: {
+                id: 'lblk_140_anskey',
+                type: 'callout',
+                title: 'Teacher Answer Key',
+                data: { variant: 'note', body: 'SECRET_LESSON_ANSWER_KEY_140' },
+                teacherOnly: true
+              }
+            }
+          ]
+        }
+      }, {});
+
+      // Send lesson to both Child Student and Independent Adult Student
+      sandbox.assignLessonToStudent('crs_140_algebra', 'les_140_1', null, 'stu_140_noam');
+      sandbox.assignLessonToStudent('crs_140_algebra', 'les_140_1', null, 'stu_140_dana');
+
+      const tutorReaderHtml = sandbox.renderLessonCleanReader(course140, course140.lessons[0], course140.lessons);
+      assert(
+        lessonUpdRes.ok === true &&
+        tutorReaderHtml.includes('data-tp-spacing="airy"') &&
+        tutorReaderHtml.includes('tp-tb-font-serif') &&
+        tutorReaderHtml.includes('dir="rtl"') &&
+        tutorReaderHtml.includes('Pages 3, 4, 5') &&
+        tutorReaderHtml.includes('Collapsible Hint') &&
+        tutorReaderHtml.includes('Quick Concept Check') &&
+        tutorReaderHtml.includes('Coefficient') &&
+        tutorReaderHtml.includes('SECRET_LESSON_ANSWER_KEY_140') &&
+        tutorReaderHtml.includes('Teacher Only'),
+        'Golden 2: Tier 1 Course Lesson renders 2-column layout with Specific PDF Pages, airy/serif/RTL styling, collapsible tip, fill-in-the-blank, vocab cards, and Teacher-Only block in Tutor Reader'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 3 & GOLDEN 4: Strict Teacher-Only Isolation Across Child, Adult & Parent Portals + Goal Heavy Blocks
+      // -----------------------------------------------------------------------
+      // Render Tutor Goal Preview
+      const tutorGoalBlocksHtml = sandbox.TP_TOOLBOX.renderGoalBlocksReadOnlyHtml('stu_140_noam', stuChild140.skills.customGoals[0], { portal: 'tutor', isHe: false });
+
+      // Render Child Student Portal (Homework + Lessons + Goals)
+      sandbox.APP_STATE.previewPortalStudent = null;
+      sandbox.portalExpandedLessonMap['les_140_1'] = true;
+      sandbox.APP_STATE.studentPortalStudent = stuChild140;
+      sandbox.APP_STATE.studentPortalSession = { studentId: 'stu_140_noam', studentName: 'Noam Levi', accessCode: 'NOAM40', expiresAt: Date.now() + 999999 };
+      getOrCreateElem('view-student-portal');
+      sandbox.studentPortalActiveTab = 'homework';
+      sandbox.renderStudentPortalView();
+      const childPortalHwAndLessonsHtml = getOrCreateElem('view-student-portal').innerHTML;
+      sandbox.studentPortalActiveTab = 'goals';
+      sandbox.renderStudentPortalView();
+      const childPortalGoalsHtml = getOrCreateElem('view-student-portal').innerHTML;
+
+      // Render Independent Adult Student Portal
+      stuAdult140.skills.customGoals = JSON.parse(JSON.stringify(stuChild140.skills.customGoals));
+      sandbox.APP_STATE.studentPortalStudent = stuAdult140;
+      sandbox.APP_STATE.studentPortalSession = { studentId: 'stu_140_dana', studentName: 'Dana Cohen', accessCode: 'DANA40', expiresAt: Date.now() + 999999 };
+      sandbox.studentPortalActiveTab = 'homework';
+      sandbox.renderStudentPortalView();
+      const adultPortalLessonsHtml = getOrCreateElem('view-student-portal').innerHTML;
+      sandbox.studentPortalActiveTab = 'goals';
+      sandbox.renderStudentPortalView();
+      const adultPortalGoalsHtml = getOrCreateElem('view-student-portal').innerHTML;
+
+      // Render Parent Portal
+      sandbox.APP_STATE.studentPortalStudent = null;
+      sandbox.APP_STATE.studentPortalSession = null;
+      sandbox.APP_STATE.familyPortal = {
+        role: 'parent',
+        students: [stuChild140],
+        selectedStudentId: 'stu_140_noam'
+      };
+      getOrCreateElem('parent-portal-body');
+      if (typeof sandbox.renderParentPortalView === 'function') {
+        sandbox.renderParentPortalView();
+      }
+      const parentPortalHtml = getOrCreateElem('parent-portal-body').innerHTML;
+
+      assert(
+        tutorGoalBlocksHtml.includes('SECRET_GOAL_RUBRIC_140') &&
+        tutorGoalBlocksHtml.includes('Warmup Checklist') &&
+        tutorGoalBlocksHtml.includes('Pages 4, 5') &&
+        childPortalHwAndLessonsHtml.includes('Collapsible Hint') &&
+        childPortalHwAndLessonsHtml.includes('Coefficient') &&
+        !childPortalHwAndLessonsHtml.includes('TOP_SECRET_TEACHER_CUE_140') &&
+        !childPortalHwAndLessonsHtml.includes('SECRET_LESSON_ANSWER_KEY_140') &&
+        childPortalGoalsHtml.includes('Warmup Checklist') &&
+        childPortalGoalsHtml.includes('Pages 4, 5') &&
+        !childPortalGoalsHtml.includes('SECRET_GOAL_RUBRIC_140') &&
+        !adultPortalLessonsHtml.includes('TOP_SECRET_TEACHER_CUE_140') &&
+        !adultPortalLessonsHtml.includes('SECRET_LESSON_ANSWER_KEY_140') &&
+        !adultPortalGoalsHtml.includes('SECRET_GOAL_RUBRIC_140') &&
+        !parentPortalHtml.includes('TOP_SECRET_TEACHER_CUE_140') &&
+        !parentPortalHtml.includes('SECRET_LESSON_ANSWER_KEY_140') &&
+        !parentPortalHtml.includes('SECRET_GOAL_RUBRIC_140'),
+        'Golden 3 & 4: Custom Goals render rich Tier 1 blocks in Student Portal while Teacher-Only lesson & goal blocks are 100% stripped from Child Student, Independent Adult Student, and Parent Portals'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 5: Tier 2 Homework Medium Toolbox (Manual Multi-Day Split, Checklist, Confidence Check-In & Audio Prompt)
+      // -----------------------------------------------------------------------
+      const hwFmtRes = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'update_homework_formatting',
+        args: {
+          studentNameOrId: 'Noam Levi',
+          homeworkId: '__primary__',
+          formatting: {
+            heading: 'Daily Algebra Drill',
+            listStyle: 'numbered',
+            calloutTip: 'Show every step on paper before checking.',
+            dir: 'ltr',
+            spacing: 'airy'
+          },
+          checklist: ['Complete problems 1 to 3', 'Check answers by plugging x back in'],
+          confidenceCheckIn: true,
+          requestAudioSubmission: true,
+          linkCards: [{ title: 'Desmos Graphing Helper', url: 'https://www.desmos.com/calculator' }]
+        }
+      }, {});
+
+      // Simulate student checking checklist item 0 and selecting 'nailed' confidence
+      sandbox.APP_STATE.studentPortalStudent = stuChild140;
+      sandbox.toggleHomeworkChecklistStep('stu_140_noam', '__primary__', 0, true);
+      sandbox.setHomeworkToolboxConfidence('__primary__', 'nailed');
+      const stuHwHtml = sandbox.TP_TOOLBOX.renderHomeworkFormattedBodyHtml(stuChild140.skills.homework, { portal: 'student', studentId: 'stu_140_noam', isHe: false });
+      const tutorHwHtml = sandbox.TP_TOOLBOX.renderHomeworkFormattedBodyHtml(stuChild140.skills.homework, { portal: 'tutor', studentId: 'stu_140_noam', isHe: false });
+
+      // Manual Homework Composer Multi-Day Split (3 days -> Day 1, Day 2, Day 3)
+      sandbox.APP_STATE.studentPortalStudent = null;
+      getOrCreateElem('input-drawer-quick-homework').value = 'Linear review set';
+      getOrCreateElem('input-drawer-hw-split-days').value = '3';
+      getOrCreateElem('input-drawer-hw-times').value = '1';
+      getOrCreateElem('input-drawer-hw-timer').value = '10';
+      sandbox.submitDrawerHomeworkComposer('stu_140_noam');
+      getOrCreateElem('input-drawer-hw-split-days').value = '1';
+      const allNoamHw = sandbox.getStudentHomeworkList(stuChild140);
+
+      assert(
+        hwFmtRes.ok === true &&
+        stuChild140.skills.homework.checklist[0].done === true &&
+        stuChild140.skills.homework.studentConfidence === 'nailed' &&
+        stuHwHtml.includes('Daily Algebra Drill') &&
+        stuHwHtml.includes('Show every step on paper before checking.') &&
+        stuHwHtml.includes('Practice Confidence Check-In:') &&
+        stuHwHtml.includes('requested a short practice audio recording') &&
+        stuHwHtml.includes('Desmos Graphing Helper') &&
+        tutorHwHtml.includes('Feel confident') &&
+        allNoamHw.some(h => String(h.task).startsWith('Day 1: ')) &&
+        allNoamHw.some(h => String(h.task).startsWith('Day 2: ')) &&
+        allNoamHw.some(h => String(h.task).startsWith('Day 3: ')),
+        'Golden 5: Tier 2 Homework supports numbered steps, tip callouts, interactive checklists, 3-state confidence check-in, audio prompts, and manual multi-day card splitting'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 6: Tier 2 Recap Continuity & Deterministic Pacing Indicator
+      // -----------------------------------------------------------------------
+      // Add 6 more lessons to course140 so 8 total remaining vs near targetEndDate triggers 'tight' pacing
+      for (let k = 2; k <= 8; k++) {
+        course140.lessons.push({ id: `les_140_${k}`, lesson_num: k, title_en: `Lesson ${k}`, sections: {} });
+      }
+      const contRes = await sandbox.executeTutorPilotAction('recap.update_continuity', {
+        studentId: 'stu_140_noam',
+        lastTaught: '• Mastered one-step linear equations\n• Practiced sign rules',
+        nextToTeach: '• Multi-step equations with parentheses',
+        dir: 'ltr'
+      }, { source: 'manual', skipCloudSync: true });
+      const pacingTight = sandbox.TP_TOOLBOX.computeStudentPacingBadge(stuChild140, false);
+      stuChild140.targetEndDate = '2028-06-01';
+      const pacingAhead = sandbox.TP_TOOLBOX.computeStudentPacingBadge(stuChild140, false);
+
+      assert(
+        contRes.ok === true &&
+        pacingTight && pacingTight.status === 'tight' &&
+        pacingAhead && pacingAhead.status === 'ahead' &&
+        stuChild140.skills.lastTaught.includes('Mastered one-step linear equations'),
+        'Golden 6: Continuity updates structured bullets via Shared Action Layer and computes deterministic tight vs ahead pacing indicators'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 7: Tier 3 Shared & Private Notes (Pin-to-Top, Large Size, RTL, Highlight, Divider, Links & Attachments)
+      // -----------------------------------------------------------------------
+      await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'update_note_formatting',
+        args: {
+          studentNameOrId: 'Noam Levi',
+          target: 'shared',
+          text: '**כל הכבוד נועם!**\n---\n• זכור לבדוק ==סימני מינוס== לפני שמחלקים.',
+          pinned: true,
+          sizePreset: 'large',
+          dir: 'rtl',
+          callout: 'tip',
+          links: [{ label: 'דף נוסחאות', url: 'https://tutorpilot.us/formulas' }]
+        }
+      }, {});
+      await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'update_note_formatting',
+        args: {
+          studentNameOrId: 'Noam Levi',
+          target: 'shared',
+          text: 'Regular unpinned newer note',
+          pinned: false
+        }
+      }, {});
+      const privNoteRes = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'update_note_formatting',
+        args: {
+          studentNameOrId: 'Noam Levi',
+          target: 'private',
+          text: 'Prefers visual whiteboard examples',
+          append: true,
+          dir: 'ltr'
+        }
+      }, {});
+
+      const sortedShared = sandbox.TP_TOOLBOX.sortSharedNotesWithPinnedFirst(stuChild140.sharedNotes);
+      const renderedPinnedNoteHtml = sandbox.TP_TOOLBOX.renderFormattedNoteBodyHtml(sortedShared[0], null, { portal: 'student', isHe: true });
+
+      assert(
+        privNoteRes.ok === true &&
+        stuChild140.notes.includes('Legacy plain private note') &&
+        stuChild140.notes.includes('Prefers visual whiteboard examples') &&
+        sortedShared[0].pinned === true &&
+        sortedShared[0].text.includes('כל הכבוד נועם') &&
+        renderedPinnedNoteHtml.includes('data-tp-note-size="large"') &&
+        renderedPinnedNoteHtml.includes('data-tp-note-dir="rtl"') &&
+        renderedPinnedNoteHtml.includes('tp-tb-highlight') &&
+        renderedPinnedNoteHtml.includes('tp-tb-divider') &&
+        renderedPinnedNoteHtml.includes('דף נוסחאות'),
+        'Golden 7: Tier 3 Shared Notes sort pinned notes first and render Large/RTL/Highlight/Divider/Callout/Links cleanly alongside additive Private Notes'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 8: Tier 3 Parent Outreach Templates (FIFO Payment Follow-Up) & Plain-Text Tone Polish
+      // -----------------------------------------------------------------------
+      const payDraftRes = await sandbox.TP_AGENT_ENGINE.executeAiToolCallAsync({
+        name: 'draft_parent_outreach',
+        args: {
+          studentNameOrId: 'Noam Levi',
+          template: 'payment_followup',
+          tone: 'warm',
+          postToPortal: false
+        }
+      }, {});
+      const draftTxt140 = (payDraftRes && payDraftRes.data && payDraftRes.data.draftText) || '';
+      const emojiDetectRx = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+
+      assert(
+        payDraftRes.ok === true &&
+        draftTxt140.includes('$160') &&
+        draftTxt140.includes('2 unpaid lessons') &&
+        draftTxt140.includes('David Levi') &&
+        !draftTxt140.includes('**') &&
+        !draftTxt140.includes('##') &&
+        !emojiDetectRx.test(draftTxt140),
+        'Golden 8: Payment Follow-Up & Warm tone polish output clean plain text grounded in verified $160 FIFO balance (2 unpaid lessons) with zero markdown and zero emojis'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 9: Chapter 8 AI Operator End-to-End Multi-Step Loop With Gemini 3 thoughtSignature Preservation
+      // -----------------------------------------------------------------------
+      sandbox.APP_STATE.geminiApiKey = 'test_key_sec2';
+      sandbox.APP_STATE.aiMessages = [];
+      const capturedGeminiBodies140 = [];
+      let stepCall140 = 0;
+      const mockGeminiFetch140 = async (_url, opts) => {
+        const parsedBody = JSON.parse(String((opts && opts.body) || '{}'));
+        capturedGeminiBodies140.push(parsedBody);
+        stepCall140 += 1;
+        if (stepCall140 === 1) {
+          return new Response(JSON.stringify({
+            candidates: [{
+              content: {
+                role: 'model',
+                parts: [
+                  { thought: true, text: 'Inspecting course structure first per Law 5 and Chapter 8.1.' },
+                  {
+                    functionCall: { name: 'get_course_structure', args: { courseIdOrName: 'Algebra Foundations' } },
+                    thoughtSignature: 'sig_sec2_step1_course_read'
+                  }
+                ]
+              }
+            }]
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (stepCall140 === 2) {
+          return new Response(JSON.stringify({
+            candidates: [{
+              content: {
+                role: 'model',
+                parts: [
+                  {
+                    functionCall: {
+                      name: 'update_lesson_blocks',
+                      args: {
+                        courseIdOrName: 'crs_140_algebra',
+                        lessonIdOrTitle: 'les_140_1',
+                        operations: [
+                          {
+                            op: 'add_block',
+                            block: {
+                              id: 'lblk_140_e2e_chk',
+                              type: 'checklist',
+                              title: 'Step-by-Step Verification',
+                              data: { items: ['Distribute terms', 'Combine like terms'] },
+                              style: { spacing: 'airy', collapsible: true, defaultOpen: true }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    thoughtSignature: 'sig_sec2_step2_block_write'
+                  }
+                ]
+              }
+            }]
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({
+          candidates: [{
+            content: {
+              role: 'model',
+              parts: [{ text: 'Added an airy collapsible verification checklist to Lesson 1.' }]
+            }
+          }]
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      };
+      globalThis.fetch = mockGeminiFetch140;
+      sandbox.fetch = mockGeminiFetch140;
+      if (sandbox.window) sandbox.window.fetch = mockGeminiFetch140;
+
+      const turnRes140 = await sandbox.TP_AGENT_ENGINE.runAgentConversationTurn(
+        'The bullets in Algebra Foundations Lesson 1 feel cramped: add an airy collapsible checklist block.'
+      );
+      const secondReqContents = capturedGeminiBodies140[1] && capturedGeminiBodies140[1].contents;
+      const modelTurnStep1 = Array.isArray(secondReqContents)
+        ? secondReqContents.find(c => c.role === 'model' && Array.isArray(c.parts) && c.parts.some(p => p.thoughtSignature === 'sig_sec2_step1_course_read'))
+        : null;
+
+      assert(
+        turnRes140 && turnRes140.ok === true &&
+        turnRes140.routedChapters.includes('ch8_styling_toolbox') &&
+        Boolean(modelTurnStep1) &&
+        !JSON.stringify(capturedGeminiBodies140).includes('david140@secret.org') &&
+        !JSON.stringify(capturedGeminiBodies140).includes('555-222-3333') &&
+        course140.lessons[0].toolboxBlocks.some(b => b.id === 'lblk_140_e2e_chk' && b.style.spacing === 'airy' && b.style.collapsible === true),
+        'Golden 9: Chapter 8 natural-language styling request routes to ch8_styling_toolbox, chains get_course_structure -> update_lesson_blocks with intact Gemini 3 thoughtSignature, leaks zero PII, and updates live lesson blocks'
+      );
+
+      // -----------------------------------------------------------------------
+      // GOLDEN 10: 100% Backward Compatibility of Legacy Plain-Text Records & Theme CSS Parity
+      // -----------------------------------------------------------------------
+      const legacyNoteHtml = sandbox.TP_TOOLBOX.renderFormattedNoteBodyHtml(stuChild140.sharedNotes[0], null, { portal: 'student', isHe: false });
+      const legacyHwHtml = sandbox.TP_TOOLBOX.renderHomeworkFormattedBodyHtml({ id: 'hw_leg', task: 'Read Chapter 2 pages 10 to 12' }, { portal: 'student', studentId: 'stu_140_noam', isHe: false });
+      const cssInputText = fs.readFileSync(path.resolve(__dirname, 'src/tailwind.input.css'), 'utf8');
+
+      assert(
+        legacyNoteHtml.includes('Legacy plain text shared note') &&
+        legacyHwHtml.includes('Read Chapter 2 pages 10 to 12') &&
+        cssInputText.includes('html.theme-daylight .tp-tb-surface-default') &&
+        cssInputText.includes('.tp-tb-callout-tip'),
+        'Golden 10: Legacy plain-text notes and homework render identically with 100% backward compatibility alongside Warm Daylight and Dark mode CSS surfaces'
+      );
+
+      unsubscribe140();
+    } finally {
+      sandbox.APP_STATE.students = prevStudents140;
+      sandbox.APP_STATE.customCourses = prevCourses140;
+      sandbox.APP_STATE.aiMessages = prevMsgs140;
+      sandbox.APP_STATE.lang = prevLang140;
+      sandbox.APP_STATE.geminiApiKey = prevKey140;
+      sandbox.APP_STATE.studentPortalStudent = prevPortalStu140;
+      sandbox.APP_STATE.studentPortalSession = prevPortalSess140;
+      globalThis.fetch = prevFetch140;
+      sandbox.fetch = prevSandboxFetch140;
+      if (sandbox.window) sandbox.window.fetch = prevSandboxFetch140;
     }
   }
 

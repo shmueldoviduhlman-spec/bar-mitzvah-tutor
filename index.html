@@ -87,7 +87,7 @@
   </style>
 
   <!-- Precompiled Tailwind CSS (Zero Runtime Overhead) -->
-  <link rel="stylesheet" href="src/tailwind.generated.css?v=17">
+  <link rel="stylesheet" href="src/tailwind.generated.css?v=18">
   <script defer src="/legal-config.js?v=1"></script>
   <!-- Lucide Icons CDN (Pinned & Deferred) -->
   <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
@@ -6824,6 +6824,8 @@
   <script defer src="src/jewish_topics_data.js?v=2"></script>
   <script defer src="src/chumash_bereishit_data.js?v=2"></script>
   <script defer src="src/chumash_shemot_data.js?v=2"></script>
+  <script defer src="js/toolbox-blocks.js?v=1"></script>
+  <script defer src="js/shared-actions.js?v=1"></script>
   <script defer src="js/agent-rulebook.js?v=1"></script>
   <script defer src="js/agent-router.js?v=1"></script>
   <script defer src="js/agent-engine.js?v=1"></script>
@@ -13771,8 +13773,14 @@
     function renderAssignedStudentLessonSectionsHtml(les, stuName) {
       const secs = Array.isArray(les && les.sections) ? les.sections : [];
       if (secs.length === 0) return `<p class="text-xs text-slate-400 italic">Lesson ready to review with your teacher.</p>`;
+      const isHe = typeof APP_STATE !== 'undefined' && APP_STATE && APP_STATE.lang === 'he';
+      const tb = typeof TP_TOOLBOX !== 'undefined' ? TP_TOOLBOX : null;
       return secs.map(sec => {
-        if (!sec || sec.teacher_only || sec.type === 'teacher_cue') return '';
+        if (!sec || sec.teacher_only || sec.teacherOnly || sec.type === 'teacher_cue') return '';
+        if (tb && tb.isTeacherOnlyBlockOrSection(sec, sec.data)) return '';
+        if (tb && tb.TIER1_CATALOG_EXTENSIONS && tb.TIER1_CATALOG_EXTENSIONS[sec.type]) {
+          return tb.renderTier1BlockHtml(sec, { portal: 'student', mode: 'read', entityKind: 'lesson', lessonId: les.lessonId || les.id || '', sectionId: sec.id || '', isHe });
+        }
         const d = sec.data || {};
         let inner = '';
         if (sec.type === 'list' && Array.isArray(d.items)) {
@@ -13787,6 +13795,11 @@
           inner = d.rows.map(r => `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs"><div dir="rtl" class="text-teal-100 font-serif">${escapeHtml(r.orig || '')}</div><div dir="auto" class="text-slate-200">${formatSectionInlineText(r.trans || '')}</div></div>`).join('');
         } else if (sec.type === 'reflection') {
           inner = `${d.mindset ? `<p dir="auto" class="text-xs sm:text-sm text-slate-200">${formatSectionInlineText(d.mindset)}</p>` : ''}${d.action ? `<p dir="auto" class="mt-1 text-xs text-emerald-300 font-medium">${formatSectionInlineText(d.action)}</p>` : ''}`;
+        } else if (sec.type === 'flashcards' && Array.isArray(d.items)) {
+          inner = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${d.items.map((fc, idx) => {
+            const fid = `stu-fc-${sec.id || 's'}-${idx}`;
+            return `<div onclick="flipReaderCard('${escapeHtml(fid)}')" class="p-3 rounded-xl bg-slate-900 border border-slate-800 cursor-pointer"><div id="${escapeHtml(fid)}-front" dir="auto" class="text-xs font-bold text-indigo-200">${escapeHtml(fc.front || '')}</div><div id="${escapeHtml(fid)}-back" dir="auto" class="hidden text-xs text-emerald-200">${formatSectionInlineText(fc.back || '')}</div></div>`;
+          }).join('')}</div>`;
         } else if (sec.type === 'booklet_pages' && Array.isArray(d.pages)) {
           const pUrl = String(d.pdfUrl || '').trim();
           inner = `<div class="space-y-1.5">${d.pages.map((pg, idx) => {
@@ -13798,7 +13811,8 @@
           if (txt) inner = `<p dir="auto" class="text-xs sm:text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">${formatSectionInlineText(txt)}</p>`;
         }
         if (!inner) return '';
-        return `<div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-1.5"><div class="text-[11px] font-bold text-indigo-300 uppercase tracking-wider">${escapeHtml(sec.name || 'Section')}</div>${inner}</div>`;
+        const cardHtml = `<div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-1.5"><div class="text-[11px] font-bold text-indigo-300 uppercase tracking-wider">${escapeHtml(sec.name || 'Section')}</div>${inner}</div>`;
+        return tb ? tb.wrapExistingLessonSectionHtml(cardHtml, sec, d, { portal: 'student', lessonId: les.lessonId || les.id || '', isHe }) : cardHtml;
       }).filter(Boolean).join('');
     }
 
@@ -14376,7 +14390,9 @@
                     `}
 
                     <div class="p-6 sm:p-8 space-y-5">
-                      <div dir="auto" class="text-base sm:text-lg leading-relaxed whitespace-pre-wrap break-words font-semibold text-slate-100">${escapeHtml(typeof formatReadableMultilineText === 'function' ? formatReadableMultilineText(activeItem.task || '') : (activeItem.task || ''))}</div>
+                      ${typeof TP_TOOLBOX !== 'undefined'
+                        ? TP_TOOLBOX.renderHomeworkFormattedBodyHtml(activeItem, { portal: isAdultUnified ? 'independent' : 'student', studentId: stu.id, isHe })
+                        : `<div dir="auto" class="text-base sm:text-lg leading-relaxed whitespace-pre-wrap break-words font-semibold text-slate-100">${escapeHtml(typeof formatReadableMultilineText === 'function' ? formatReadableMultilineText(activeItem.task || '') : (activeItem.task || ''))}</div>`}
 
                       ${st.doneToday ? `
                         <div id="student-hw-confidence-box" class="p-4 rounded-2xl bg-slate-950/85 border border-slate-800 flex items-center justify-between gap-3 flex-wrap">
@@ -14763,6 +14779,7 @@
                       ${g.completed ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold shrink-0">✓ ${isHe ? 'בוצע' : 'Done'}</span>` : ''}
                     </label>
                     ${typeof renderCustomGoalMediaStripHtml === 'function' ? renderCustomGoalMediaStripHtml(stu.id, g, g.id, { readonly: true, hideSingleRecTitle: true }) : ''}
+                    ${typeof TP_TOOLBOX !== 'undefined' ? TP_TOOLBOX.renderGoalBlocksReadOnlyHtml(stu.id, g, { portal: isAdultUnified ? 'independent' : 'student', isHe }) : ''}
                   </div>
                 `;
                 }).join('')}
@@ -14788,10 +14805,12 @@
               </div>
             ` : `
               <div class="space-y-3.5">
-                ${sharedNotes.slice().reverse().map(n => `
-                  <div class="p-4 sm:p-5 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2">
+                ${(typeof TP_TOOLBOX !== 'undefined' ? TP_TOOLBOX.sortSharedNotesWithPinnedFirst(sharedNotes) : sharedNotes.slice().reverse()).map(n => `
+                  <div class="p-4 sm:p-5 rounded-2xl bg-slate-950/80 border ${n.pinned ? 'border-amber-500/40' : 'border-slate-800'} space-y-2">
                     ${n.dateLabel ? `<div class="text-xs font-mono text-indigo-400 font-semibold">${escapeHtml(n.dateLabel)}</div>` : ''}
-                    <div dir="auto" class="text-sm sm:text-base text-slate-100 leading-relaxed whitespace-pre-wrap">${typeof formatSectionInlineText === 'function' ? formatSectionInlineText(n.text || '') : escapeHtml(n.text || '')}</div>
+                    ${typeof TP_TOOLBOX !== 'undefined'
+                      ? TP_TOOLBOX.renderFormattedNoteBodyHtml(n, null, { portal: isAdultUnified ? 'independent' : 'student', isHe })
+                      : `<div dir="auto" class="text-sm sm:text-base text-slate-100 leading-relaxed whitespace-pre-wrap">${typeof formatSectionInlineText === 'function' ? formatSectionInlineText(n.text || '') : escapeHtml(n.text || '')}</div>`}
                   </div>
                 `).join('')}
               </div>
@@ -19475,6 +19494,10 @@
         }));
         return { _structured: true, pdfUrl: '', totalPages: pages.length, pages };
       }
+      if (typeof TP_TOOLBOX !== 'undefined' && typeof TP_TOOLBOX.parseTier1BlockData === 'function') {
+        const tier1Parsed = TP_TOOLBOX.parseTier1BlockData(rawVal, type);
+        if (tier1Parsed) return tier1Parsed;
+      }
       return str;
     }
 
@@ -20516,10 +20539,11 @@
 
       if (bpSections.length > 0) {
         bpSections.forEach(sec => {
-          if (!sec || sec.teacher_only || sec.type === 'teacher_cue') return;
+          if (!sec || sec.teacher_only || sec.teacherOnly || sec.type === 'teacher_cue') return;
           const raw = lesson.sections && lesson.sections[sec.id];
           if (!raw) return;
           const parsed = typeof parseStructuredSectionData === 'function' ? parseStructuredSectionData(raw, sec.type) : {};
+          if (typeof TP_TOOLBOX !== 'undefined' && TP_TOOLBOX.isTeacherOnlyBlockOrSection(sec, parsed)) return;
           if (sec.type === 'quiz') {
             const qItems = (Array.isArray(parsed.items) ? parsed.items : []).filter(it => it && String(it.q || '').trim());
             if (qItems.length > 0 && !attachedQuizTest) {
@@ -20531,6 +20555,7 @@
             id: sec.id,
             type: sec.type,
             name: sec.name || 'Section',
+            _style: sec._style,
             data: parsed
           });
         });
@@ -20540,6 +20565,19 @@
         if (anchors.length) studentSections.push({ id: 'anchors', type: 'list', name: 'Key Ideas', data: { items: anchors.map(a => typeof a === 'string' ? a : (a.point || a.title || '')) } });
         if (lesson.sources_text) studentSections.push({ id: 'sources', type: 'text', name: 'Primary Sources', data: { body: lesson.sources_text } });
         if (lesson.homework_text) studentSections.push({ id: 'hw', type: 'text', name: 'Practice', data: { body: lesson.homework_text } });
+      }
+      if (Array.isArray(lesson.toolboxBlocks) && lesson.toolboxBlocks.length > 0) {
+        lesson.toolboxBlocks.forEach(blk => {
+          if (!blk || blk.teacherOnly || blk.teacher_only || blk.type === 'teacher_cue') return;
+          if (typeof TP_TOOLBOX !== 'undefined' && TP_TOOLBOX.isTeacherOnlyBlockOrSection(blk, blk.data)) return;
+          studentSections.push({
+            id: blk.id,
+            type: blk.type || 'text',
+            name: blk.title || blk.name || 'Study Block',
+            style: blk.style,
+            data: blk.data || blk
+          });
+        });
       }
 
       if (!Array.isArray(student.skills.assignedLessons)) student.skills.assignedLessons = [];
@@ -21451,6 +21489,7 @@ Return ONLY the updated value matching the Format Requirement cleanly. Write nat
           <input id="input-sec-tweak-${sec.id}" type="text" dir="auto" placeholder="${isHe ? `איך לשפר רק את '${escapeHtml(secDisplayName)}'? (למשל: הוסף דוגמה, פשט את ההסבר...)` : `How should AI adjust just '${escapeHtml(secDisplayName)}'? (e.g. Use the Bill Gates story, simplify...)`}" onkeydown="if(event.key==='Enter'){ event.preventDefault(); handleStudioSectionTargetedTweak('${cId}', '${lId}', '${sec.id}'); }" class="flex-1 min-w-0 bg-transparent text-xs text-white placeholder-slate-500 focus:outline-none">
           <button type="button" onclick="handleStudioSectionTargetedTweak('${cId}', '${lId}', '${sec.id}')" class="px-2.5 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-[11px] font-bold shrink-0">${isHe ? 'החל' : 'Apply'}</button>
         </div>
+        ${typeof TP_TOOLBOX !== 'undefined' ? TP_TOOLBOX.renderLessonSectionStyleToolbarHtml(cId, lId, sec, rawVal, isHe) : ''}
       `;
       const cleanEditField = (v) => escapeHtml(stripAiMarkdownFormatting(v));
       const renderInnerCard = () => {
@@ -24365,6 +24404,18 @@ Return STRICT JSON ONLY:
         `;
       }
 
+      if (typeof TP_TOOLBOX !== 'undefined' && TP_TOOLBOX.TIER1_CATALOG_EXTENSIONS && TP_TOOLBOX.TIER1_CATALOG_EXTENSIONS[sec.type]) {
+        return TP_TOOLBOX.renderTier1BlockHtml({ ...sec, id: sec.id, name: secDisplayName, data: d }, {
+          portal: 'tutor',
+          mode: 'read',
+          entityKind: 'lesson',
+          courseId: cId,
+          lessonId: lId,
+          sectionId: sec.id,
+          isHe
+        });
+      }
+
       if (!d.summary && !d.body) return '';
       const hasDistinctReadSummary = Boolean((d.summary || '').trim() && String(d.summary || '').trim() !== String(d.body || '').trim());
       return `
@@ -24375,7 +24426,10 @@ Return STRICT JSON ONLY:
         </div>
       `;
       };
-      return applyCollapsibleSectionWrapper(renderInnerReadCard(), 'read', sec.id, isExpanded);
+      const wrappedReadHtml = applyCollapsibleSectionWrapper(renderInnerReadCard(), 'read', sec.id, isExpanded);
+      return typeof TP_TOOLBOX !== 'undefined'
+        ? TP_TOOLBOX.wrapExistingLessonSectionHtml(wrappedReadHtml, sec, d, { portal: 'tutor', courseId: cId, lessonId: lId, isHe })
+        : wrappedReadHtml;
     }
 
     function jumpToStudioLesson(courseId, lessonId) {
@@ -24443,6 +24497,12 @@ Return STRICT JSON ONLY:
         if (pitfallsVal) legacyParts.push(`<div class="p-5 rounded-2xl bg-slate-900/80 border border-rose-900/30 space-y-2"><span class="text-xs font-bold uppercase tracking-wider text-rose-400">${isHe ? 'טעויות נפוצות' : 'Common Pitfalls'}</span><p dir="auto" class="text-base sm:text-lg text-slate-100 leading-relaxed whitespace-pre-wrap">${formatSectionInlineText(pitfallsVal)}</p></div>`);
         if (homeworkVal) legacyParts.push(`<div class="p-5 rounded-2xl bg-slate-900/80 border border-purple-900/30 space-y-2"><span class="text-xs font-bold uppercase tracking-wider text-purple-400">${isHe ? 'אתגר שיעורי בית' : 'Homework Challenge'}</span><p dir="auto" class="text-base sm:text-lg text-purple-100 leading-relaxed whitespace-pre-wrap">${formatSectionInlineText(homeworkVal)}</p></div>`);
         bodyHtml = legacyParts.join('');
+      }
+
+      if (Array.isArray(selectedLesson.toolboxBlocks) && selectedLesson.toolboxBlocks.length > 0 && typeof TP_TOOLBOX !== 'undefined') {
+        bodyHtml += selectedLesson.toolboxBlocks.map(blk =>
+          TP_TOOLBOX.renderTier1BlockHtml(blk, { portal: 'tutor', mode: 'read', entityKind: 'lesson', courseId: activeCourse.id, lessonId: selectedLesson.id, isHe })
+        ).filter(Boolean).join('');
       }
 
       const audioSecIds = new Set(blueprintSections.filter(s => s.type === 'audio').map(s => s.id));
@@ -28745,7 +28805,8 @@ IV. Conclusion
       image: { label: 'Visual / Diagram / Image', label_he: 'תמונה / איור / תרשים', icon: 'image', color: 'sky', placeholder: 'Image upload or URL & caption...', placeholder_he: 'העלאת תמונה או קישור וכיתוב...', default_rule: 'Visual diagram/sheet music cue & teacher caption' },
       video_links: { label: 'Video & Resource Links', label_he: 'סרטונים וקישורים', icon: 'youtube', color: 'rose', placeholder: 'YouTube or study reference links...', placeholder_he: 'קישורי יוטיוב או חומרי עזר...', default_rule: 'Curated video embeds or primary study links' },
       booklet_pages: { label: 'Sub-Subjects / Pages Checklist', label_he: 'עמודי חוברת / תתי־נושאים', icon: 'book-copy', color: 'teal', placeholder: 'Sub-subjects or workbook pages list (click to open page)...', placeholder_he: 'רשימת עמודי חוברת או נושאי משנה...', default_rule: 'Checklist of sub-subjects or booklet pages (Page 1, Page 2...) with page topic and optional PDF/text' },
-      teacher_cue: { label: 'Private Teacher Cue Box', label_he: 'הערה פרטית למורה', icon: 'eye-off', color: 'slate', placeholder: 'Private reminders visible only to teacher...', placeholder_he: 'תזכורות ודגשים גלויים למורה בלבד...', default_rule: 'Private pacing notes, answers, and delivery tips' }
+      teacher_cue: { label: 'Private Teacher Cue Box', label_he: 'הערה פרטית למורה', icon: 'eye-off', color: 'slate', placeholder: 'Private reminders visible only to teacher...', placeholder_he: 'תזכורות ודגשים גלויים למורה בלבד...', default_rule: 'Private pacing notes, answers, and delivery tips' },
+      ...(typeof TP_TOOLBOX !== 'undefined' && TP_TOOLBOX.TIER1_CATALOG_EXTENSIONS ? TP_TOOLBOX.TIER1_CATALOG_EXTENSIONS : {})
     };
     if (typeof window !== 'undefined') window.COURSE_BLOCK_CATALOG = COURSE_BLOCK_CATALOG;
 
@@ -37306,21 +37367,42 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
       const student = (APP_STATE.students || []).find(s => s.id === studentId);
       const inp = document.getElementById('input-drawer-shared-note');
       const txt = formatReadableMultilineText(inp ? inp.value : '');
-      if (!student || !txt) {
+      const draftMeta = (typeof TP_TOOLBOX !== 'undefined' && typeof TP_TOOLBOX.getSharedNoteDraftMeta === 'function')
+        ? TP_TOOLBOX.getSharedNoteDraftMeta(studentId)
+        : null;
+      const hasAtts = draftMeta && Array.isArray(draftMeta.attachments) && draftMeta.attachments.length > 0;
+      if (!student || (!txt && !hasAtts)) {
         if (inp) inp.focus();
         return;
       }
       if (!Array.isArray(student.sharedNotes)) student.sharedNotes = [];
-      student.sharedNotes.push({
+      const beforeNotes = JSON.parse(JSON.stringify(student.sharedNotes));
+      const newNote = {
         id: 'snote_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
         text: txt,
+        pinned: Boolean(draftMeta && draftMeta.pinned),
+        formatting: draftMeta ? { sizePreset: draftMeta.sizePreset || 'normal', dir: draftMeta.dir || 'auto', callout: draftMeta.callout || 'none' } : undefined,
+        links: draftMeta && Array.isArray(draftMeta.links) ? draftMeta.links.slice() : [],
+        attachments: hasAtts ? draftMeta.attachments.slice() : [],
         dateLabel: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
         created_at: new Date().toISOString()
-      });
+      };
+      student.sharedNotes.push(newNote);
       if (inp) inp.value = '';
+      if (typeof TP_TOOLBOX !== 'undefined' && typeof TP_TOOLBOX.resetSharedNoteDraftMeta === 'function') {
+        TP_TOOLBOX.resetSharedNoteDraftMeta(studentId);
+      }
       saveStudentsToStorage(true);
       pushStudentToCloud(student);
       renderStudentDrawer(student.id, true);
+      if (typeof TP_SHARED_ACTIONS !== 'undefined' && typeof TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry === 'function') {
+        TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('shared_note.add', {
+          source: 'manual',
+          focusTarget: { view: 'student', studentId: student.id, subTab: 'shared_notes', itemId: newNote.id },
+          undoDescriptor: { entityKind: 'student_shared_notes', studentId: student.id, noteId: newNote.id, beforeSnapshot: beforeNotes, afterSnapshot: JSON.parse(JSON.stringify(student.sharedNotes)) },
+          data: { studentId: student.id, noteId: newNote.id, pinned: newNote.pinned }
+        });
+      }
       showToast('Note shared with student!');
     }
 
@@ -38821,6 +38903,12 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
       if (itemObj.externalUrl) normalizedItem.externalUrl = String(itemObj.externalUrl).trim();
       if (itemObj.attachmentName) normalizedItem.attachmentName = String(itemObj.attachmentName).trim();
       if (itemObj.goalId) normalizedItem.goalId = String(itemObj.goalId);
+      if (itemObj.formatting && typeof itemObj.formatting === 'object') normalizedItem.formatting = { ...itemObj.formatting };
+      if (Array.isArray(itemObj.checklist) && itemObj.checklist.length > 0) normalizedItem.checklist = itemObj.checklist.slice();
+      if (itemObj.confidenceCheckIn !== undefined) normalizedItem.confidenceCheckIn = Boolean(itemObj.confidenceCheckIn);
+      if (itemObj.studentConfidence) normalizedItem.studentConfidence = String(itemObj.studentConfidence);
+      if (itemObj.requestAudioSubmission !== undefined) normalizedItem.requestAudioSubmission = Boolean(itemObj.requestAudioSubmission);
+      if (Array.isArray(itemObj.linkCards) && itemObj.linkCards.length > 0) normalizedItem.linkCards = itemObj.linkCards.slice();
 
       if (Array.isArray(itemObj.attachments) && itemObj.attachments.length > 0) {
         const cleanAtts = itemObj.attachments.filter(Boolean).map((att, idx) => ({
@@ -39450,28 +39538,87 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
 
       const primaryAtt = bundleAtts[0] || {};
       const firstPdfAtt = bundleAtts.find(a => a && a.pdfUrl) || null;
-      const created = addStudentHomeworkItem(studentId, {
-        task: taskTitle,
-        sourceType: bundleAtts.length > 1 ? 'multi' : (primaryAtt.sourceType || 'custom'),
-        goalId: primaryAtt.goalId || '',
-        courseId: primaryAtt.courseId || '',
-        lessonId: primaryAtt.lessonId || '',
-        lessonTitle: primaryAtt.lessonTitle || '',
-        pdfUrl: (firstPdfAtt && firstPdfAtt.pdfUrl) || primaryAtt.pdfUrl || '',
-        pageNum: (firstPdfAtt && (firstPdfAtt.selectedPages?.[0] || firstPdfAtt.pageNum)) || primaryAtt.pageNum || 1,
-        pdfMode: (firstPdfAtt && firstPdfAtt.pdfMode) || '',
-        selectedPages: (firstPdfAtt && Array.isArray(firstPdfAtt.selectedPages)) ? firstPdfAtt.selectedPages.slice() : [],
-        pageLabel: primaryAtt.pageLabel || '',
-        imageUrl: primaryAtt.imageUrl || '',
-        pageText: primaryAtt.pageText || '',
-        audioUrl: primaryAtt.audioUrl || draft.audioUrl || '',
-        externalUrl: primaryAtt.externalUrl || extUrl || '',
-        attachmentName: draft.attachmentName || '',
-        attachments: bundleAtts,
-        timesTarget,
-        minDurationMinutes: mins
-      });
+      const splitDaysEl = document.getElementById('input-drawer-hw-split-days');
+      const listStyleEl = document.getElementById('input-drawer-hw-list-style');
+      const calloutTipEl = document.getElementById('input-drawer-hw-callout-tip');
+      const confToggleEl = document.getElementById('input-drawer-hw-conf-toggle');
+      const audioReqEl = document.getElementById('input-drawer-hw-audio-req');
+
+      const splitDays = Math.max(1, Math.min(7, Math.trunc(Number((splitDaysEl && splitDaysEl.value) || draft.splitDays || 1) || 1)));
+      const listStyle = (listStyleEl && listStyleEl.value) || draft.listStyle || 'plain';
+      const calloutTip = String((calloutTipEl && calloutTipEl.value) || draft.calloutTip || '').trim();
+      const confidenceCheckIn = confToggleEl ? Boolean(confToggleEl.checked) : Boolean(draft.confidenceCheckIn);
+      const requestAudioSubmission = audioReqEl ? Boolean(audioReqEl.checked) : Boolean(draft.requestAudioSubmission);
+      const formattingObj = (listStyle !== 'plain' || calloutTip)
+        ? { listStyle, calloutTip, dir: 'auto', spacing: 'normal' }
+        : undefined;
+
+      const beforeHwSnap = {
+        homework: JSON.parse(JSON.stringify((student.skills && student.skills.homework) || null)),
+        homeworkItems: JSON.parse(JSON.stringify((student.skills && student.skills.homeworkItems) || []))
+      };
+
+      const buildBasePayload = (titleStr, attSubset) => {
+        const pAtt = attSubset[0] || primaryAtt;
+        const pPdf = attSubset.find(a => a && a.pdfUrl) || firstPdfAtt;
+        return {
+          task: titleStr,
+          sourceType: attSubset.length > 1 ? 'multi' : (pAtt.sourceType || 'custom'),
+          goalId: pAtt.goalId || '',
+          courseId: pAtt.courseId || '',
+          lessonId: pAtt.lessonId || '',
+          lessonTitle: pAtt.lessonTitle || '',
+          pdfUrl: (pPdf && pPdf.pdfUrl) || pAtt.pdfUrl || '',
+          pageNum: (pPdf && (pPdf.selectedPages?.[0] || pPdf.pageNum)) || pAtt.pageNum || 1,
+          pdfMode: (pPdf && pPdf.pdfMode) || '',
+          selectedPages: (pPdf && Array.isArray(pPdf.selectedPages)) ? pPdf.selectedPages.slice() : [],
+          pageLabel: pAtt.pageLabel || '',
+          imageUrl: pAtt.imageUrl || '',
+          pageText: pAtt.pageText || '',
+          audioUrl: pAtt.audioUrl || draft.audioUrl || '',
+          externalUrl: pAtt.externalUrl || extUrl || '',
+          attachmentName: draft.attachmentName || '',
+          attachments: attSubset,
+          timesTarget: splitDays > 1 ? 1 : timesTarget,
+          minDurationMinutes: mins,
+          ...(formattingObj ? { formatting: formattingObj } : {}),
+          ...(confidenceCheckIn ? { confidenceCheckIn: true } : {}),
+          ...(requestAudioSubmission ? { requestAudioSubmission: true } : {})
+        };
+      };
+
+      let created = null;
+      if (splitDays > 1) {
+        const isHeDay = APP_STATE.lang === 'he';
+        for (let dIdx = 0; dIdx < splitDays; dIdx++) {
+          const dayPrefix = isHeDay ? `יום ${dIdx + 1}: ` : `Day ${dIdx + 1}: `;
+          const dayAtts = bundleAtts.length >= splitDays
+            ? bundleAtts.filter((_, i) => (i % splitDays) === dIdx)
+            : bundleAtts.slice();
+          const itemCreated = addStudentHomeworkItem(studentId, buildBasePayload(`${dayPrefix}${taskTitle}`, dayAtts));
+          if (!created) created = itemCreated;
+        }
+      } else {
+        created = addStudentHomeworkItem(studentId, buildBasePayload(taskTitle, bundleAtts));
+      }
       if (!created) return null;
+
+      if (typeof TP_SHARED_ACTIONS !== 'undefined' && typeof TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry === 'function') {
+        TP_SHARED_ACTIONS.recordExternalCoreActionTelemetry('homework.assign', {
+          source: 'manual',
+          focusTarget: { view: 'student', studentId: student.id, subTab: 'homework', itemId: created.id || '__primary__' },
+          undoDescriptor: {
+            entityKind: 'student_homework',
+            studentId: student.id,
+            beforeSnapshot: beforeHwSnap,
+            afterSnapshot: {
+              homework: JSON.parse(JSON.stringify((student.skills && student.skills.homework) || null)),
+              homeworkItems: JSON.parse(JSON.stringify((student.skills && student.skills.homeworkItems) || []))
+            }
+          },
+          data: { studentId: student.id, splitDays }
+        });
+      }
 
       if (inp) inp.value = '';
       if (linkInp) linkInp.value = '';
@@ -40448,7 +40595,9 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
                   `;
                 })() : `
                   <div class="space-y-1.5">
-                    <div dir="auto" class="text-sm text-slate-100 font-bold whitespace-pre-wrap break-words leading-snug">${escapeHtml(formatReadableMultilineText(item.task || ''))}</div>
+                    ${typeof TP_TOOLBOX !== 'undefined'
+                      ? TP_TOOLBOX.renderHomeworkFormattedBodyHtml(item, { portal: 'tutor', studentId: student.id, isHe })
+                      : `<div dir="auto" class="text-sm text-slate-100 font-bold whitespace-pre-wrap break-words leading-snug">${escapeHtml(formatReadableMultilineText(item.task || ''))}</div>`}
                     <div class="flex items-center justify-between gap-2 flex-wrap">
                       <div class="flex items-center gap-1.5 flex-wrap">
                         ${renderHomeworkDotTrackerHtml(item, isHe, true)}
@@ -41048,6 +41197,7 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
                 <div class="space-y-3 pt-1 border-t border-slate-800/80">
                   <div class="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">${isHe ? '2. כמה פעמים וכמה זמן?' : '2. How many times & practice timer'}</div>
                   ${hwSettingsControlsHtml}
+                  ${typeof TP_TOOLBOX !== 'undefined' ? TP_TOOLBOX.renderHomeworkComposerMediumToolbarHtml(student.id, hwDraft, isHe) : ''}
                   <button type="button" id="btn-save-inline-homework" onclick="submitDrawerHomeworkComposer('${student.id}')" class="w-full py-2.5 px-4 rounded-xl bg-brand-600 hover:bg-brand-500 text-white keep-white font-extrabold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-1.5 transition">
                     <i data-lucide="plus" class="w-4 h-4"></i>
                     <span>${isHe ? 'הקצה שיעורי בית' : 'Assign Homework'}</span>
@@ -41169,6 +41319,7 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
                         <div class="min-w-0 flex-1 space-y-2">
                           <div dir="auto" class="text-xs sm:text-sm font-semibold leading-snug break-words ${g.completed ? 'line-through text-slate-500' : 'text-slate-100'}">${escapeHtml(goalDisplayTitle)}</div>
                           ${readonlyPreviewHtml}
+                          ${!isEditOpen && typeof TP_TOOLBOX !== 'undefined' ? TP_TOOLBOX.renderGoalBlocksReadOnlyHtml(student.id, g, { portal: 'tutor', isHe }) : ''}
                         </div>
                       </div>
                       <button type="button" id="btn-goal-add-items-${escGid}" onclick="toggleSavedGoalAddBar('${student.id}', '${escGid}')" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 shrink-0 transition ${isEditOpen ? 'bg-brand-600 text-white keep-white border-brand-500' : 'bg-slate-800/85 border-slate-700/80 text-slate-300 hover:text-white'}" title="${isEditOpen ? (isHe ? 'סגור עריכה' : 'Done editing') : (isHe ? 'ערוך יעד' : 'Edit goal')}">
@@ -41214,6 +41365,7 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
                       </div>
                       ${isEditOpen ? renderCustomGoalActionPanelHtml(student.id, g.id, isHe) : ''}
                       ${editableMediaHtml}
+                      ${isEditOpen && typeof TP_TOOLBOX !== 'undefined' ? TP_TOOLBOX.renderGoalBlocksEditorHtml(student.id, g, isHe) : ''}
                       <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/70">
                         <button type="button" onclick="requestDeleteStudentCustomGoal('${student.id}', '${escGid}')" class="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 text-[11px] font-semibold inline-flex items-center gap-1 transition" title="${isHe ? 'מחק יעד' : 'Delete Goal'}">
                           <i data-lucide="trash-2" class="w-3 h-3"></i>
@@ -41879,6 +42031,7 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
               <span class="text-[10px] font-mono text-slate-400">${isHe ? 'גלוי לתלמיד' : 'Visible to Student'}</span>
             </div>
             <div class="space-y-2">
+              ${typeof TP_TOOLBOX !== 'undefined' ? TP_TOOLBOX.renderSimpleNoteToolbarHtml('shared', 'input-drawer-shared-note', student.id, isHe) : ''}
               <textarea
                 id="input-drawer-shared-note"
                 dir="auto"
@@ -41896,8 +42049,8 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
             </div>
             ${sharedNotes.length > 0 ? `
               <div class="space-y-2 max-h-60 overflow-y-auto pr-1">
-                ${sharedNotes.slice().reverse().map(n => `
-                  <div class="flex items-start justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-slate-900/75 border border-slate-800/80 text-xs">
+                ${(typeof TP_TOOLBOX !== 'undefined' ? TP_TOOLBOX.sortSharedNotesWithPinnedFirst(sharedNotes) : sharedNotes.slice().reverse()).map(n => `
+                  <div class="flex items-start justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-slate-900/75 border ${n.pinned ? 'border-amber-500/40' : 'border-slate-800/80'} text-xs">
                     <div class="min-w-0 flex-1 space-y-1">
                       ${n.dateLabel ? `<span class="text-[10px] font-mono text-slate-400 block">${escapeHtml(n.dateLabel)}</span>` : ''}
                       ${editingSharedNoteMap[n.id] ? `
@@ -41908,11 +42061,14 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
                             <button type="button" onclick="saveEditedStudentSharedNote('${student.id}', '${n.id}')" class="px-3 py-1 rounded-lg bg-brand-600 hover:bg-brand-500 text-white keep-white font-extrabold">Save</button>
                           </div>
                         </div>
-                      ` : `
-                        <div dir="auto" class="text-sm text-slate-100 whitespace-pre-wrap break-words leading-relaxed">${escapeHtml(formatReadableMultilineText(n.text || ''))}</div>
-                      `}
+                      ` : (typeof TP_TOOLBOX !== 'undefined'
+                        ? TP_TOOLBOX.renderFormattedNoteBodyHtml(n, null, { portal: 'tutor', isHe })
+                        : `<div dir="auto" class="text-sm text-slate-100 whitespace-pre-wrap break-words leading-relaxed">${escapeHtml(formatReadableMultilineText(n.text || ''))}</div>`)}
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
+                      <button type="button" onclick="toggleSavedSharedNotePin('${student.id}', '${n.id}')" class="${n.pinned ? 'text-amber-300' : 'text-slate-400 hover:text-white'} p-1 shrink-0" title="${isHe ? 'נעץ הערה' : 'Pin shared note'}">
+                        <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+                      </button>
                       <button type="button" onclick="startEditStudentSharedNote('${student.id}', '${n.id}')" class="text-slate-400 hover:text-white p-1 shrink-0" title="${isHe ? 'ערוך הערה' : 'Edit shared note'}">
                         <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
                       </button>
@@ -42118,10 +42274,13 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
                     </span>
                     <div class="text-[11px] text-slate-400">${isHe ? 'מתעדכן אוטומטית ע״י הסוכן שלי אחרי שיעור' : 'Auto-updated by My Agent after class'}</div>
                   </div>
-                  <button type="button" id="btn-drawer-continuity-edit" onclick="toggleStudentContinuityEdit('${student.id}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-bold flex items-center gap-1 transition">
-                    <i data-lucide="${drawerContinuityEditMap[student.id] ? 'check' : 'pencil'}" class="w-3 h-3"></i>
-                    <span>${drawerContinuityEditMap[student.id] ? (isHe ? 'סיום' : 'Done') : (isHe ? 'עריכה' : 'Edit')}</span>
-                  </button>
+                  <div class="flex items-center gap-2 shrink-0">
+                    ${typeof TP_TOOLBOX !== 'undefined' ? TP_TOOLBOX.renderContinuityPacingBadgeHtml(student, isHe) : ''}
+                    <button type="button" id="btn-drawer-continuity-edit" onclick="toggleStudentContinuityEdit('${student.id}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-bold flex items-center gap-1 transition">
+                      <i data-lucide="${drawerContinuityEditMap[student.id] ? 'check' : 'pencil'}" class="w-3 h-3"></i>
+                      <span>${drawerContinuityEditMap[student.id] ? (isHe ? 'סיום' : 'Done') : (isHe ? 'עריכה' : 'Edit')}</span>
+                    </button>
+                  </div>
                 </div>
 
                 ${!drawerContinuityEditMap[student.id] ? `
@@ -42184,6 +42343,7 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
                   </span>
                   <span class="text-[11px] text-slate-400">${isHe ? 'תזכורות אישיות על התלמיד' : 'Personal reminders about this student'}</span>
                 </div>
+                ${typeof TP_TOOLBOX !== 'undefined' ? TP_TOOLBOX.renderSimpleNoteToolbarHtml('private', 'drawer-student-notes-input', student.id, isHe) : ''}
                 <textarea
                   id="drawer-student-notes-input"
                   dir="auto"
@@ -42241,6 +42401,9 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
                       <span class="text-slate-400 font-semibold">${isHe ? 'מילוי מהיר:' : 'Quick Draft:'}</span>
                       <button type="button" id="btn-parent-send-progress" onclick="prefillParentMessageTemplate('${student.id}', 'progress')" class="px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold transition inline-flex items-center gap-1"><i data-lucide="trending-up" class="w-3 h-3 text-brand-400"></i><span>${isHe ? 'עדכון התקדמות' : 'Progress Update'}</span></button>
                       <button type="button" id="btn-parent-send-reminder" onclick="prefillParentMessageTemplate('${student.id}', 'reminder')" class="px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold transition inline-flex items-center gap-1"><i data-lucide="bell" class="w-3 h-3 text-brand-400"></i><span>${isHe ? 'תזכורת שיעור' : 'Lesson Reminder'}</span></button>
+                      <button type="button" id="btn-parent-send-payment-followup" onclick="handleParentOutreachQuickAction('${student.id}', 'payment_followup')" class="px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold transition inline-flex items-center gap-1"><i data-lucide="wallet" class="w-3 h-3 text-brand-400"></i><span>${isHe ? 'תזכורת תשלום' : 'Payment Follow-Up'}</span></button>
+                      <button type="button" id="btn-parent-tone-shorten" onclick="handleParentOutreachQuickAction('${student.id}', 'shorten')" class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 font-semibold transition">${isHe ? 'קצר' : 'Shorten'}</button>
+                      <button type="button" id="btn-parent-tone-warmup" onclick="handleParentOutreachQuickAction('${student.id}', 'warm_up')" class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 font-semibold transition">${isHe ? 'חם יותר' : 'Warm Up'}</button>
                     </div>
                     <div class="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-950 border border-slate-800 shrink-0">
                       <button type="button" onclick="setDrawerParentMsgKind('${student.id}', 'message')" class="px-2.5 py-0.5 rounded-md font-bold transition ${activeParentMsgKind === 'message' ? 'bg-brand-600 text-white keep-white' : 'text-slate-400 hover:text-white'}">${isHe ? 'הודעה' : 'Message'}</button>
@@ -57045,7 +57208,9 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
                               </div>
                               ${lp.lastPracticeDate ? `<span class="text-[10px] font-mono text-slate-400">${isHe ? `תרגול אחרון: ${escapeHtml(lp.lastPracticeDate)}` : `Last practiced: ${escapeHtml(lp.lastPracticeDate)}`}</span>` : ''}
                             </div>
-                            <div dir="auto" class="text-xs sm:text-sm font-semibold text-white line-clamp-2">${escapeHtml(item.task || '')}</div>
+                            ${typeof TP_TOOLBOX !== 'undefined'
+                              ? TP_TOOLBOX.renderHomeworkFormattedBodyHtml(item, { portal: 'parent', studentId: stu.id, isHe })
+                              : `<div dir="auto" class="text-xs sm:text-sm font-semibold text-white line-clamp-2">${escapeHtml(item.task || '')}</div>`}
                           </div>
                         `;
                       }).join('')}
