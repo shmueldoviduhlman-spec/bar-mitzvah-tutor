@@ -6959,7 +6959,7 @@
   <script defer src="js/shared-actions.js?v=3"></script>
   <script defer src="js/agent-rulebook.js?v=3"></script>
   <script defer src="js/agent-router.js?v=3"></script>
-  <script defer src="js/agent-engine.js?v=3"></script>
+  <script defer src="js/agent-engine.js?v=4"></script>
   <script defer src="js/operator-workspace.js?v=4"></script>
 
   <!-- App Core Logic -->
@@ -7110,6 +7110,29 @@
       if (options && options.responseSchema) genConfig.responseSchema = options.responseSchema;
       if (Object.keys(genConfig).length > 0) payload.generationConfig = genConfig;
 
+      const buildModelPayload = (modelName, disableThinkingCfg) => {
+        const out = { ...payload };
+        const reqLevel = (!disableThinkingCfg && options && options.thinkingLevel)
+          ? String(options.thinkingLevel).toLowerCase()
+          : '';
+        if (reqLevel) {
+          const nextGen = { ...(payload.generationConfig || {}) };
+          if (String(modelName).includes('gemini-2.5')) {
+            const budgetMap = { minimal: 0, low: 512, medium: 1024, high: 2048 };
+            if (Object.prototype.hasOwnProperty.call(budgetMap, reqLevel)) {
+              nextGen.thinkingConfig = { thinkingBudget: budgetMap[reqLevel] };
+              out.generationConfig = nextGen;
+            }
+          } else if (String(modelName).includes('gemini-3')) {
+            if (['minimal', 'low', 'medium', 'high'].includes(reqLevel)) {
+              nextGen.thinkingConfig = { thinkingLevel: reqLevel };
+              out.generationConfig = nextGen;
+            }
+          }
+        }
+        return out;
+      };
+
       const taskTier = (options && options.taskTier) || 'standard';
       const candidateQueue = getGeminiCandidateModelsForTier(taskTier);
 
@@ -7118,6 +7141,7 @@
       const perAttemptTimeoutMs = (options && typeof options.timeoutMs === 'number') ? options.timeoutMs : defaultTimeout;
       const attemptModels = async (modelsToTry) => {
         for (const model of modelsToTry) {
+          const modelPayload = buildModelPayload(model, false);
           let triedProxyThisModel = false;
           const controller = (typeof AbortController === 'function') ? new AbortController() : null;
           const timerId = controller ? setTimeout(() => {
@@ -7140,7 +7164,7 @@
                   'X-TutorPilot-Client': 'web'
                 };
                 if (bearer) proxyHeaders['Authorization'] = `Bearer ${bearer}`;
-                const proxyBody = { model, payload, taskTier };
+                const proxyBody = { model, payload: modelPayload, taskTier };
                 if (options && options.turnId) {
                   proxyBody.turnId = String(options.turnId);
                   proxyBody.stepIndex = Number(options.stepIndex || 0);
@@ -7193,7 +7217,7 @@
               const directOpts = {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
+                body: JSON.stringify(modelPayload)
               };
               if (controller) directOpts.signal = controller.signal;
               resp = await fetch(url, directOpts);
@@ -47248,7 +47272,7 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
             </div>
             <div class="bg-slate-950/80 border border-slate-800 rounded-2xl rounded-tl-none p-3 text-xs text-amber-300 flex items-center gap-2">
               <div class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></div>
-              <span>${isHe ? 'חושב ומבצע...' : 'Thinking and executing...'}</span>
+              <span>${escapeHtml((APP_STATE && APP_STATE.aiProgressLabel) || (isHe ? 'חושב ומבצע...' : 'Thinking and executing...'))}</span>
             </div>
           </div>
         `;

@@ -3893,13 +3893,85 @@
 
     try {
       let pendingSynthesisNeeded = false;
+      const isHeStatus = isHebrewUi();
+      const READ_ONLY_TOOL_NAMES = new Set([
+        'query_lessons_and_billing',
+        'get_student_detail',
+        'get_course_structure',
+        'get_calendar_range',
+        'get_tutor_settings_summary'
+      ]);
+      const pickThinkingLevel = (stepIdx, withTools) => {
+        if (!withTools) return 'minimal';
+        const chapters = Array.isArray(route && route.chapters) ? route.chapters : [];
+        const isDeepChapter = chapters.some(c => c === 'ch1_analytics' || c === 'ch6_courses' || c === 'ch8_styling_toolbox');
+        if (stepIdx > 0) return isDeepChapter ? 'low' : 'minimal';
+        if (taskTier === 'pro') return 'high';
+        if (isDeepChapter) return 'medium';
+        return 'low';
+      };
+      const formatStepStatus = (toolName) => {
+        const t = String(toolName || '').toLowerCase();
+        if (t === 'get_student_detail') return isHeStatus ? 'בודק תלמיד...' : 'Checking student...';
+        if (t === 'get_calendar_range') return isHeStatus ? 'בודק יומן...' : 'Checking calendar...';
+        if (t === 'query_lessons_and_billing') return isHeStatus ? 'בודק שיעורים וחיובים...' : 'Checking lessons & billing...';
+        if (t === 'get_course_structure') return isHeStatus ? 'בודק מבנה קורס...' : 'Checking course...';
+        if (t === 'get_tutor_settings_summary') return isHeStatus ? 'בודק הגדרות...' : 'Checking settings...';
+        if (t.includes('homework')) return isHeStatus ? 'מעדכן שיעורי בית...' : 'Updating homework...';
+        if (t.includes('lesson') || t.includes('calendar') || t.includes('recap')) return isHeStatus ? 'מעדכן יומן...' : 'Updating calendar...';
+        if (t.includes('payment') || t.includes('billing')) return isHeStatus ? 'מעדכן חיוב...' : 'Updating billing...';
+        if (t.includes('course') || t.includes('block')) return isHeStatus ? 'מעדכן קורס...' : 'Updating course...';
+        if (t.includes('note') || t.includes('goal') || t.includes('rule')) return isHeStatus ? 'שומר עדכון...' : 'Saving update...';
+        return isHeStatus ? 'חושב ומבצע...' : 'Working on it...';
+      };
+      const setLiveStatus = (lbl) => {
+        st.aiProgressLabel = lbl || '';
+        if (typeof root.renderAiMessages === 'function') {
+          try { root.renderAiMessages(); } catch (_) {}
+        }
+      };
+
+      const applyToolOutcome = (fc, toolResult) => {
+        turnCtx.executedCalls.push({ name: fc.name, ok: Boolean(toolResult && toolResult.ok) });
+        if (toolResult && toolResult.message && toolResult.ok !== false) {
+          actionBadges.push(toolResult.message);
+        }
+        if (toolResult && Array.isArray(toolResult.actionCards)) {
+          actionCards.push(...toolResult.actionCards);
+        }
+        if (toolResult && toolResult.createdLesson) {
+          createdLessonInfo = toolResult.createdLesson;
+        }
+        if (toolResult && toolResult.createdCourse) {
+          createdCourseInfo = toolResult.createdCourse;
+        }
+        if (toolResult && toolResult.focusTarget) {
+          lastFocusTarget = toolResult.focusTarget;
+        }
+        const fnRespObj = {
+          name: fc.name,
+          response: {
+            ok: Boolean(toolResult && toolResult.ok !== false),
+            ...(toolResult && toolResult.data !== undefined ? { data: toolResult.data } : {}),
+            ...(toolResult && toolResult.message ? { message: toolResult.message } : {}),
+            ...(toolResult && toolResult.error ? { error: toolResult.error } : {}),
+            ...(toolResult && Array.isArray(toolResult.candidates) && toolResult.candidates.length > 0 ? { candidates: toolResult.candidates } : {}),
+            ...(toolResult && Array.isArray(toolResult.closestMatches) && toolResult.closestMatches.length > 0 ? { closestMatches: toolResult.closestMatches } : {}),
+            ...(toolResult && toolResult.needsClarification ? { needsClarification: true } : {})
+          }
+        };
+        if (fc.id) fnRespObj.id = fc.id;
+        return { functionResponse: fnRespObj };
+      };
 
       for (let stepIndex = 0; stepIndex < MAX_TOOL_ROUNDS; stepIndex++) {
+        if (stepIndex > 0) setLiveStatus(isHeStatus ? 'מסיים...' : 'Finishing up...');
         const rawRes = await root.callGeminiApi(loopContents, apiKey, {
           systemInstruction,
           tools: scopedTools,
           rawResponse: true,
           taskTier,
+          thinkingLevel: pickThinkingLevel(stepIndex, true),
           turnId,
           stepIndex
         });
@@ -3933,43 +4005,23 @@
           parts: rawParts
         });
 
+        const allReadOnlyBatch = fnCallParts.length > 1 && fnCallParts.every(p => READ_ONLY_TOOL_NAMES.has(String(p.functionCall && p.functionCall.name || '')));
         const functionResponseParts = [];
-        for (const part of fnCallParts) {
-          const fc = part.functionCall;
-          const toolResult = await executeAiToolCallAsync(fc, turnCtx);
-          turnCtx.executedCalls.push({ name: fc.name, ok: Boolean(toolResult && toolResult.ok) });
-
-          if (toolResult && toolResult.message && toolResult.ok !== false) {
-            actionBadges.push(toolResult.message);
+        if (allReadOnlyBatch) {
+          setLiveStatus(isHeStatus ? 'בודק נתונים במקביל...' : 'Checking details...');
+          const parallelResults = await Promise.all(
+            fnCallParts.map(p => executeAiToolCallAsync(p.functionCall, turnCtx))
+          );
+          for (let i = 0; i < fnCallParts.length; i++) {
+            functionResponseParts.push(applyToolOutcome(fnCallParts[i].functionCall, parallelResults[i]));
           }
-          if (toolResult && Array.isArray(toolResult.actionCards)) {
-            actionCards.push(...toolResult.actionCards);
+        } else {
+          for (const part of fnCallParts) {
+            const fc = part.functionCall;
+            setLiveStatus(formatStepStatus(fc.name));
+            const toolResult = await executeAiToolCallAsync(fc, turnCtx);
+            functionResponseParts.push(applyToolOutcome(fc, toolResult));
           }
-          if (toolResult && toolResult.createdLesson) {
-            createdLessonInfo = toolResult.createdLesson;
-          }
-          if (toolResult && toolResult.createdCourse) {
-            createdCourseInfo = toolResult.createdCourse;
-          }
-          if (toolResult && toolResult.focusTarget) {
-            lastFocusTarget = toolResult.focusTarget;
-          }
-
-          const fnRespObj = {
-            name: fc.name,
-            response: {
-              ok: Boolean(toolResult && toolResult.ok !== false),
-              ...(toolResult && toolResult.data !== undefined ? { data: toolResult.data } : {}),
-              ...(toolResult && toolResult.message ? { message: toolResult.message } : {}),
-              ...(toolResult && toolResult.error ? { error: toolResult.error } : {}),
-              ...(toolResult && Array.isArray(toolResult.candidates) && toolResult.candidates.length > 0 ? { candidates: toolResult.candidates } : {}),
-              ...(toolResult && Array.isArray(toolResult.closestMatches) && toolResult.closestMatches.length > 0 ? { closestMatches: toolResult.closestMatches } : {}),
-              ...(toolResult && toolResult.needsClarification ? { needsClarification: true } : {})
-            }
-          };
-          if (fc.id) fnRespObj.id = fc.id;
-
-          functionResponseParts.push({ functionResponse: fnRespObj });
         }
 
         // Pair all parallel/sequential functionResponse parts in one single user content turn in exact order
@@ -3988,9 +4040,11 @@
       // run the 5th continuation (stepIndex === MAX_TOOL_ROUNDS) without tools to synthesize verified outputs.
       if (pendingSynthesisNeeded) {
         try {
+          setLiveStatus(isHeStatus ? 'מסיים...' : 'Finishing up...');
           const synthText = await root.callGeminiApi(loopContents, apiKey, {
             systemInstruction,
             taskTier,
+            thinkingLevel: pickThinkingLevel(MAX_TOOL_ROUNDS, false),
             turnId,
             stepIndex: MAX_TOOL_ROUNDS
           });
@@ -4012,6 +4066,7 @@
         finalModelText = actionBadges.join('\n');
       }
 
+      st.aiProgressLabel = '';
       st.aiIsThinking = false;
       st.lastAgentFocusTarget = lastFocusTarget;
       const undoStack = (root.TP_SHARED_ACTIONS && typeof root.TP_SHARED_ACTIONS.getActionHistoryStack === 'function')
