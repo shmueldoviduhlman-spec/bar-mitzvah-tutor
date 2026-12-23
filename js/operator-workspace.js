@@ -636,8 +636,13 @@
       chatCol.style['--tp-chat-pct'] = `${clampChatPct(st.aiChatPanePct)}%`;
     }
     if (resizer && resizer.classList) {
-      if (st.aiPreviewCollapsed) resizer.classList.add('hidden');
-      else resizer.classList.remove('hidden');
+      // Legacy drag divider stays permanently hidden in the clean 2-button My Agent | Preview layout
+      resizer.classList.add('hidden');
+    }
+    const htmlForAiLock = doc && doc.documentElement;
+    if (htmlForAiLock && htmlForAiLock.classList) {
+      if (st.activeTab === 'ai') htmlForAiLock.classList.add('tp-ai-tab-active');
+      else htmlForAiLock.classList.remove('tp-ai-tab-active');
     }
     if (previewPane && previewPane.classList) {
       if (st.aiPreviewCollapsed) previewPane.classList.add('tp-preview-collapsed');

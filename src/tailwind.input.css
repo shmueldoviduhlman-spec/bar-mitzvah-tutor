@@ -599,9 +599,39 @@ html:not(.tp-edit-mode-calendar) #view-calendar button[onclick*="openSessionReca
 }
 
 /* Zero-Clone Single-DOM Docked Container Overrides */
+#ai-split-resizer,
+#ai-split-resizer .tp-operator-resizer-grip {
+  display: none !important;
+  height: 0 !important;
+  width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
 #view-ai:not(.hidden) {
   overflow: hidden !important;
   min-height: 0 !important;
+}
+
+@media (min-width: 768px) {
+  html.tp-ai-tab-active #app-main-canvas,
+  #app-main-canvas:has(#view-ai:not(.hidden)) {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    overflow: hidden !important;
+  }
+
+  #view-ai:not(.hidden) #ai-split-shell {
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    overflow: hidden !important;
+  }
+}
+
+html.tp-ai-tab-active body {
+  overflow: hidden !important;
 }
 
 #ai-live-workspace-pane {
