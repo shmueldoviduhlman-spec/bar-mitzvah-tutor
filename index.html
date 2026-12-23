@@ -87,7 +87,7 @@
   </style>
 
   <!-- Precompiled Tailwind CSS (Zero Runtime Overhead) -->
-  <link rel="stylesheet" href="src/tailwind.generated.css?v=26">
+  <link rel="stylesheet" href="src/tailwind.generated.css?v=27">
   <script defer src="/legal-config.js?v=1"></script>
   <!-- Lucide Icons CDN (Pinned & Deferred) -->
   <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
@@ -2598,14 +2598,14 @@
     <!-- ============================================== -->
     <!-- VIEW 4: MY AGENT (POST-CLASS, SCHEDULE & HELP) -->
     <!-- ============================================== -->
-    <section id="view-ai" class="hidden fixed top-[57px] bottom-[65px] inset-x-0 px-2 sm:px-3 py-2 z-30 md:static md:inset-auto md:p-0 md:max-w-none md:mx-auto">
+    <section id="view-ai" class="hidden fixed top-[57px] bottom-[65px] inset-x-0 px-2 sm:px-3 pt-1 pb-0 z-30 overflow-hidden md:static md:inset-auto md:p-0 md:max-w-none md:mx-auto md:overflow-hidden">
       <span id="lbl-ai-view-title" data-i18n-en="My Agent" data-i18n-he="הסוכן שלי" class="sr-only">My Agent</span>
       <button type="button" onclick="openExternalAiModal()" class="hidden" aria-hidden="true">
         <span id="lbl-ai-btn-external" data-i18n-en="Connect External AI" data-i18n-he="חיבור AI חיצוני">Connect External AI</span>
       </button>
 
       <!-- Clean Two-View Operator Shell: Minimal Top Bar + Single Active Pane + 2 Bottom Buttons (My Agent | Preview) -->
-      <div id="ai-split-shell" data-mobile-mode="flip" data-mobile-pane="chat" data-preview-collapsed="0" class="tp-operator-split-shell flex flex-col h-full md:h-[calc(100dvh-3.5rem)]">
+      <div id="ai-split-shell" data-mobile-mode="flip" data-mobile-pane="chat" data-preview-collapsed="0" class="tp-operator-split-shell flex flex-col h-full min-h-0 overflow-hidden md:h-[calc(100dvh-3.75rem)]">
 
         <!-- Minimal Top Operator Header Bar (Context Pill + Undo + My Rules Only) -->
         <div id="ai-operator-top-bar" class="shrink-0 flex items-center justify-between gap-2 px-2 sm:px-4 py-2 border-b border-slate-800/70 tp-op-topbar">
@@ -2652,7 +2652,7 @@
         </div>
 
         <!-- Single Clean Pane Body (Full Width My Agent Chat OR Full Width Read-Only Live Preview) -->
-        <div id="ai-split-panes-body" class="tp-operator-panes-body flex-1 min-h-0 flex flex-col overflow-hidden py-1">
+        <div id="ai-split-panes-body" class="tp-operator-panes-body flex-1 min-h-0 flex flex-col overflow-hidden py-0">
 
           <!-- PANE A: CHAT DISCUSSION & COMPOSER (Left Bottom Button: My Agent) -->
           <div id="ai-chat-pane-col" class="tp-operator-chat-col flex flex-col min-h-0 min-w-0 overflow-hidden max-w-3xl mx-auto w-full flex-1">
@@ -2662,7 +2662,7 @@
               </div>
 
               <!-- Centered Starter Shortcuts (Visible when starting a new chat) -->
-              <div id="ai-quick-action-chips" class="shrink-0 px-2 sm:px-3.5 pb-2">
+              <div id="ai-quick-action-chips" class="shrink-0 px-2 sm:px-3.5 pb-1 empty:hidden">
                 <!-- Populated dynamically via renderAiQuickActionChips() -->
               </div>
             </div>
@@ -12116,10 +12116,21 @@
           usingFallbackAudio: false
         };
       } else if (srcUrl && smartAudioRuntimeMap[playerId].srcUrl !== srcUrl) {
+        const prevBase = String(smartAudioRuntimeMap[playerId].srcUrl || '').split('?')[0];
+        const nextBase = String(srcUrl || '').split('?')[0];
         smartAudioRuntimeMap[playerId].srcUrl = srcUrl;
-        smartAudioRuntimeMap[playerId].buffer = smartAudioBufferCache[srcUrl] || null;
-        if (smartAudioRuntimeMap[playerId].buffer) {
-          smartAudioRuntimeMap[playerId].duration = smartAudioRuntimeMap[playerId].buffer.duration || 0;
+        if (prevBase !== nextBase) {
+          smartAudioRuntimeMap[playerId].buffer = smartAudioBufferCache[srcUrl] || null;
+          smartAudioRuntimeMap[playerId].duration = smartAudioRuntimeMap[playerId].buffer
+            ? (Number(smartAudioRuntimeMap[playerId].buffer.duration) || 0)
+            : 0;
+          smartAudioRuntimeMap[playerId].offsetSec = 0;
+          smartAudioRuntimeMap[playerId].playing = false;
+        } else {
+          smartAudioRuntimeMap[playerId].buffer = smartAudioBufferCache[srcUrl] || smartAudioRuntimeMap[playerId].buffer || null;
+          if (smartAudioRuntimeMap[playerId].buffer && Number(smartAudioRuntimeMap[playerId].buffer.duration) > 0) {
+            smartAudioRuntimeMap[playerId].duration = Number(smartAudioRuntimeMap[playerId].buffer.duration);
+          }
         }
       }
       return smartAudioRuntimeMap[playerId];
@@ -12711,13 +12722,21 @@
       }
       if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
         const rt = ensureSmartAudioRuntime(playerId, audioEl.getAttribute('src') || audioEl.src || '');
-        if (!rt.duration) rt.duration = audioEl.duration;
+        if (!(rt.buffer && Number.isFinite(rt.buffer.duration) && rt.buffer.duration > 0)) {
+          if (!rt.duration || Math.abs(audioEl.duration - rt.duration) > 0.25) {
+            rt.duration = audioEl.duration;
+          }
+        }
         clearSmartAudioError(playerId);
         syncSmartAudioControlsDom(playerId);
       }
       fixWebmAudioDuration(audioEl, (resolvedDur) => {
         const rt = ensureSmartAudioRuntime(playerId, audioEl.getAttribute('src') || audioEl.src || '');
-        if (resolvedDur > 0 && !rt.duration) rt.duration = resolvedDur;
+        if (resolvedDur > 0 && !(rt.buffer && Number.isFinite(rt.buffer.duration) && rt.buffer.duration > 0)) {
+          if (!rt.duration || Math.abs(resolvedDur - rt.duration) > 0.25) {
+            rt.duration = resolvedDur;
+          }
+        }
         syncSmartAudioControlsDom(playerId);
       });
     }
