@@ -613,6 +613,14 @@ html:not(.tp-edit-mode-calendar) #view-calendar button[onclick*="openSessionReca
   min-height: 0 !important;
 }
 
+html.tp-ai-tab-active,
+html.tp-ai-tab-active body {
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
 @media (min-width: 768px) {
   html.tp-ai-tab-active #app-main-canvas,
   #app-main-canvas:has(#view-ai:not(.hidden)) {
@@ -623,15 +631,25 @@ html:not(.tp-edit-mode-calendar) #view-calendar button[onclick*="openSessionReca
     overflow: hidden !important;
   }
 
-  #view-ai:not(.hidden) #ai-split-shell {
+  #view-ai:not(.hidden) {
+    position: fixed !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    inset-inline-start: 16rem !important;
+    inset-inline-end: 0 !important;
     height: 100dvh !important;
     max-height: 100dvh !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+    z-index: 30 !important;
+  }
+
+  #view-ai:not(.hidden) #ai-split-shell {
+    height: 100% !important;
+    max-height: 100% !important;
     overflow: hidden !important;
   }
-}
-
-html.tp-ai-tab-active body {
-  overflow: hidden !important;
 }
 
 #ai-live-workspace-pane {
