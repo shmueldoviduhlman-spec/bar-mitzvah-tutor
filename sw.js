@@ -3,7 +3,7 @@
  * Enables standalone WebAPK home screen installation with the custom TutorPilot icon
  * while keeping Clerk authentication, D1 APIs, AI calls, Stripe billing, and R2 media strictly network-live.
  */
-const CACHE_NAME = 'tutorpilot-pwa-v20';
+const CACHE_NAME = 'tutorpilot-pwa-v21';
 const PRECACHE_ASSETS = [
   '/manifest.json',
   '/icons/icon-192.png',

@@ -127,7 +127,8 @@
       value: inp && typeof inp.value === 'string' ? inp.value : null,
       selStart: inp && typeof inp.selectionStart === 'number' ? inp.selectionStart : null,
       selEnd: inp && typeof inp.selectionEnd === 'number' ? inp.selectionEnd : null,
-      scrollTop: msgBox && typeof msgBox.scrollTop === 'number' ? msgBox.scrollTop : null
+      scrollTop: msgBox && typeof msgBox.scrollTop === 'number' ? msgBox.scrollTop : null,
+      isHidden: msgBox ? (Number(msgBox.clientHeight || 0) === 0 && Number(msgBox.scrollHeight || 0) === 0) : true
     };
   }
 
@@ -141,8 +142,24 @@
       }
     }
     const msgBox = byId('ai-chat-messages');
-    if (msgBox && snap.scrollTop !== null) {
+    if (msgBox && snap.scrollTop !== null && !snap.isHidden) {
       msgBox.scrollTop = snap.scrollTop;
+    }
+  }
+
+  function scrollAiChatToBottom() {
+    const msgBox = byId('ai-chat-messages');
+    if (!msgBox) return;
+    if (typeof msgBox.scrollHeight === 'number') {
+      msgBox.scrollTop = msgBox.scrollHeight;
+    }
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        const box2 = byId('ai-chat-messages');
+        if (box2 && typeof box2.scrollHeight === 'number') {
+          box2.scrollTop = box2.scrollHeight;
+        }
+      });
     }
   }
 
@@ -1018,7 +1035,12 @@
     }
     syncSplitShellClasses();
     renderOperatorWorkspaceChrome();
-    restoreChatInputAndScrollSnapshot(snap);
+    if (st.aiMobileActivePane === 'chat') {
+      restoreChatInputAndScrollSnapshot({ ...snap, scrollTop: null });
+      scrollAiChatToBottom();
+    } else {
+      restoreChatInputAndScrollSnapshot(snap);
+    }
     return st.aiMobileActivePane;
   }
 
@@ -1107,6 +1129,9 @@
     }
     renderOperatorWorkspaceChrome();
     bindOperatorDomListenersOnce();
+    if (st.aiMobileActivePane !== 'preview' || st.aiMobileLayoutMode === 'split') {
+      scrollAiChatToBottom();
+    }
   }
 
   // =========================================================================
