@@ -12012,9 +12012,32 @@
 
     const _smartAudioRetryMap = Object.create(null);
 
+    function clearSmartAudioError(playerId) {
+      const errEl = typeof document !== 'undefined' ? document.getElementById(`smart-audio-err-${playerId}`) : null;
+      if (errEl && errEl.classList) {
+        errEl.classList.add('hidden');
+      }
+    }
+
+    function applyPitchPreservationToAudioEl(audioEl) {
+      if (!audioEl) return;
+      try {
+        if ('preservesPitch' in audioEl) audioEl.preservesPitch = true;
+        else audioEl.preservesPitch = true;
+      } catch (_) {}
+      try { audioEl.webkitPreservesPitch = true; } catch (_) {}
+      try { audioEl.mozPreservesPitch = true; } catch (_) {}
+    }
+
     async function handleSmartAudioError(playerId, rawUrl) {
       const audioEl = document.getElementById(`smart-audio-${playerId}`);
       if (!audioEl) return;
+      const rt = smartAudioRuntimeMap[playerId];
+      // If Web Audio already decoded or is playing this recording, suppress the false hidden <audio> error
+      if (rt && (rt.buffer || rt.playing || rt.loading)) {
+        clearSmartAudioError(playerId);
+        return;
+      }
       const errEl = document.getElementById(`smart-audio-err-${playerId}`);
       const isHe = APP_STATE && APP_STATE.lang === 'he';
       const targetUrl = String(rawUrl || '').trim();
@@ -12032,6 +12055,10 @@
             return;
           }
         } catch (_) {}
+      }
+      if (rt && (rt.buffer || rt.playing)) {
+        clearSmartAudioError(playerId);
+        return;
       }
       if (errEl && errEl.classList) {
         errEl.textContent = isHe
@@ -12419,6 +12446,7 @@
 
       if (rt.sourceNode) {
         try { rt.sourceNode.onended = null; } catch (_) {}
+        try { rt.sourceNode.loop = false; } catch (_) {}
         try { if (typeof rt.sourceNode.stop === 'function') rt.sourceNode.stop(0); } catch (_) {}
         rt.sourceNode = null;
       }
@@ -12464,8 +12492,44 @@
 
       src.connect(ctx.destination);
       src.start(0, startPos);
+      clearSmartAudioError(playerId);
       startSmartAudioLoopRaf(playerId);
       syncSmartAudioControlsDom(playerId);
+      return true;
+    }
+
+    function startHtmlAudioPlayback(playerId, audioEl, targetStart, loopActive, st, rt) {
+      if (!audioEl) return false;
+      stopAllSmartAudioLoops(playerId);
+      rt.usingFallbackAudio = true;
+      const safeRate = Number(st.rate || 1.0) || 1.0;
+      applyPitchPreservationToAudioEl(audioEl);
+      try { audioEl.playbackRate = safeRate; } catch (_) {}
+      if (loopActive && (audioEl.currentTime < st.a || audioEl.currentTime >= st.b - 0.05)) {
+        try { audioEl.currentTime = st.a; } catch (_) {}
+      } else if (Number.isFinite(targetStart) && targetStart >= 0 && Math.abs((audioEl.currentTime || 0) - targetStart) > 0.15) {
+        try { audioEl.currentTime = targetStart; } catch (_) {}
+      }
+      rt.playing = true;
+      clearSmartAudioError(playerId);
+      startSmartAudioLoopRaf(playerId);
+      syncSmartAudioControlsDom(playerId);
+      if (typeof audioEl.play === 'function') {
+        try {
+          const p = audioEl.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => {
+              rt.playing = false;
+              stopSmartAudioLoopRaf(playerId);
+              syncSmartAudioControlsDom(playerId);
+            });
+          }
+        } catch (_) {
+          rt.playing = false;
+          stopSmartAudioLoopRaf(playerId);
+          syncSmartAudioControlsDom(playerId);
+        }
+      }
       return true;
     }
 
@@ -12493,6 +12557,14 @@
         targetStart = st.a;
       }
 
+      // For 0.75x / 1.25x, prefer native HTML5 <audio> with preservesPitch=true
+      // because Web Audio AudioBufferSourceNode shifts pitch and distorts voices.
+      const desiredRate = Number(st.rate || 1.0) || 1.0;
+      if (audioEl && Math.abs(desiredRate - 1.0) > 0.01) {
+        startHtmlAudioPlayback(playerId, audioEl, targetStart, loopActive, st, rt);
+        return;
+      }
+
       if (ctx && rt.srcUrl) {
         if (!rt.buffer) {
           rt.loading = true;
@@ -12507,33 +12579,7 @@
 
       // Fallback to <audio> element (for unsupported decodeAudioData or test mocks)
       if (!audioEl) return;
-      stopAllSmartAudioLoops(playerId);
-      rt.usingFallbackAudio = true;
-      try { audioEl.playbackRate = Number(st.rate || 1.0) || 1.0; } catch (_) {}
-      if (loopActive && (audioEl.currentTime < st.a || audioEl.currentTime >= st.b - 0.05)) {
-        try { audioEl.currentTime = st.a; } catch (_) {}
-      } else if (targetStart > 0 && Math.abs((audioEl.currentTime || 0) - targetStart) > 0.25) {
-        try { audioEl.currentTime = targetStart; } catch (_) {}
-      }
-      rt.playing = true;
-      startSmartAudioLoopRaf(playerId);
-      syncSmartAudioControlsDom(playerId);
-      if (typeof audioEl.play === 'function') {
-        try {
-          const p = audioEl.play();
-          if (p && typeof p.catch === 'function') {
-            p.catch(() => {
-              rt.playing = false;
-              stopSmartAudioLoopRaf(playerId);
-              syncSmartAudioControlsDom(playerId);
-            });
-          }
-        } catch (_) {
-          rt.playing = false;
-          stopSmartAudioLoopRaf(playerId);
-          syncSmartAudioControlsDom(playerId);
-        }
-      }
+      startHtmlAudioPlayback(playerId, audioEl, targetStart, loopActive, st, rt);
     }
 
     function seekSmartAudio(playerId, rangeInput, isFinalCommit = false) {
@@ -12589,15 +12635,39 @@
       const safeRate = (rate === 0.75 || rate === 1.25) ? rate : 1.0;
       const st = ensureSmartAudioLoopState(playerId);
       const rt = smartAudioRuntimeMap[playerId];
+      const audioEl = typeof document !== 'undefined' ? document.getElementById(`smart-audio-${playerId}`) : null;
+      const wasPlayingWebAudio = Boolean(rt && rt.playing && rt.sourceNode && !rt.usingFallbackAudio);
+      const resumePos = wasPlayingWebAudio ? getSmartAudioCurrentTime(playerId) : (rt ? (Number(rt.offsetSec) || 0) : 0);
+
+      st.rate = safeRate;
+      if (audioEl) {
+        applyPitchPreservationToAudioEl(audioEl);
+        try { audioEl.playbackRate = safeRate; } catch (_) {}
+      }
+
+      if (wasPlayingWebAudio && Math.abs(safeRate - 1.0) > 0.01 && audioEl) {
+        // Hand off seamlessly from pitch-shifting Web Audio to pitch-preserved HTML5 <audio>
+        try { rt.sourceNode.onended = null; } catch (_) {}
+        try { rt.sourceNode.loop = false; } catch (_) {}
+        try { if (typeof rt.sourceNode.stop === 'function') rt.sourceNode.stop(0); } catch (_) {}
+        rt.sourceNode = null;
+        const loopActive = st.a != null && st.b != null && st.b > st.a && st.loopEnabled !== false;
+        startHtmlAudioPlayback(playerId, audioEl, resumePos, loopActive, st, rt);
+        return;
+      }
+
+      if (rt && rt.playing && rt.usingFallbackAudio && Math.abs(safeRate - 1.0) <= 0.01 && rt.buffer && _smartAudioCtx) {
+        // Hand back cleanly to Web Audio at normal 1.0x speed for sample-accurate A-B loops
+        const curPos = audioEl ? (Number(audioEl.currentTime) || 0) : resumePos;
+        try { if (audioEl && typeof audioEl.pause === 'function') audioEl.pause(); } catch (_) {}
+        startSmartWebAudioPlayback(playerId, curPos);
+        return;
+      }
+
       if (rt && rt.playing && rt.sourceNode && _smartAudioCtx && !rt.usingFallbackAudio) {
         rt.offsetSec = getSmartAudioCurrentTime(playerId);
         rt.startedCtxTime = Number(_smartAudioCtx.currentTime) || 0;
         if (rt.sourceNode.playbackRate) rt.sourceNode.playbackRate.value = safeRate;
-      }
-      st.rate = safeRate;
-      const audioEl = typeof document !== 'undefined' ? document.getElementById(`smart-audio-${playerId}`) : null;
-      if (audioEl) {
-        try { audioEl.playbackRate = safeRate; } catch (_) {}
       }
       syncSmartAudioControlsDom(playerId);
     }
@@ -12642,6 +12712,7 @@
       if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
         const rt = ensureSmartAudioRuntime(playerId, audioEl.getAttribute('src') || audioEl.src || '');
         if (!rt.duration) rt.duration = audioEl.duration;
+        clearSmartAudioError(playerId);
         syncSmartAudioControlsDom(playerId);
       }
       fixWebmAudioDuration(audioEl, (resolvedDur) => {

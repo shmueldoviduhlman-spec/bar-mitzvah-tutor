@@ -7296,7 +7296,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v21') &&
+    sw74.includes('tutorpilot-pwa-v22') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
@@ -15160,7 +15160,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     };
   };
 
-  sandbox.setSmartAudioRate('p136', 0.75);
+  sandbox.setSmartAudioRate('p136', 1.0);
   await sandbox.toggleSmartAudioLoopPlayback('p136');
   const activeSrc136 = createdSources136[createdSources136.length - 1];
   assert(
@@ -15171,12 +15171,31 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
     activeSrc136.loop === true &&
     Math.abs(activeSrc136.loopStart - 5) < 0.1 &&
     Math.abs(activeSrc136.loopEnd - 15) < 0.1 &&
-    activeSrc136.playbackRate.value === 0.75 &&
+    activeSrc136.playbackRate.value === 1.0 &&
     activeSrc136.startedWith &&
     Math.abs(activeSrc136.startedWith.offset - 5) < 0.1 &&
     status136.textContent.includes('Loop Active: 0:05\u20130:15'),
-    'toggleSmartAudioLoopPlayback starts Web Audio native loopStart=5, loopEnd=15, rate=0.75 from A'
+    'toggleSmartAudioLoopPlayback starts Web Audio native loopStart=5, loopEnd=15 at 1.0x from A'
   );
+
+  // Switching to 0.75x hands off to pitch-preserved HTML5 <audio> (prevents chipmunk/slow-mo distortion)
+  const errEl136 = getOrCreateElem('smart-audio-err-p136');
+  errEl136.classList.add('hidden');
+  sandbox.handleSmartAudioError('p136', 'https://example.com/audio.m4a');
+  assert(
+    errEl136.classList.contains('hidden'),
+    'handleSmartAudioError suppresses false hidden <audio> error while Web Audio buffer/playback is active'
+  );
+  const speedAudio136 = getOrCreateElem('smart-audio-p136');
+  speedAudio136.play = () => Promise.resolve();
+  sandbox.setSmartAudioRate('p136', 0.75);
+  assert(
+    speedAudio136.playbackRate === 0.75 &&
+    speedAudio136.preservesPitch === true &&
+    sandbox.window.smartAudioRuntimeMap.p136.usingFallbackAudio === true,
+    'setSmartAudioRate(0.75) hands off to pitch-preserved HTML5 <audio> with preservesPitch=true'
+  );
+  sandbox.setSmartAudioRate('p136', 1.0);
 
   // Tap Set B again while paused/playing -> re-enter adjust mode & nudge +0.5s cleanly
   sandbox.stopAllSmartAudioLoops();
