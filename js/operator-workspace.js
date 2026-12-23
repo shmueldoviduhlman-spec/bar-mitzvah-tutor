@@ -310,7 +310,7 @@
     activeDockedView = null;
     activeDockedMeta = null;
     guaranteeZeroScrollLocksWhileDocked();
-    syncSplitShellClasses();
+    syncSplitShellClasses(targetNextTab);
   }
 
   function applyStudentSubTabNavigation(studentId, subTab) {
@@ -600,11 +600,12 @@
   // =========================================================================
   // LAYOUT, RESIZER & CHROME RENDERING
   // =========================================================================
-  function syncSplitShellClasses() {
+  function syncSplitShellClasses(explicitTabId) {
     const st = ensureOperatorPreferencesLoaded();
     const doc = getDoc();
     const htmlEl = doc && doc.documentElement;
-    const isAiTab = st.activeTab === 'ai';
+    const effectiveTab = explicitTabId || st.activeTab;
+    const isAiTab = effectiveTab === 'ai';
     const splitOpen = Boolean(isAiTab && !st.aiPreviewCollapsed);
 
     if (htmlEl && htmlEl.classList) {
@@ -641,7 +642,7 @@
     }
     const htmlForAiLock = doc && doc.documentElement;
     if (htmlForAiLock && htmlForAiLock.classList) {
-      if (st.activeTab === 'ai') htmlForAiLock.classList.add('tp-ai-tab-active');
+      if (isAiTab) htmlForAiLock.classList.add('tp-ai-tab-active');
       else htmlForAiLock.classList.remove('tp-ai-tab-active');
     }
     if (previewPane && previewPane.classList) {
@@ -1122,6 +1123,7 @@
     if (nextTabId !== 'ai' && (activeDockedView || st._studentDrawerDockedInAi)) {
       undockAllOperatorViews({ nextTab: nextTabId });
     }
+    syncSplitShellClasses(nextTabId);
   }
 
   function onEnterAiTab() {
@@ -1457,6 +1459,7 @@
     syncLivePreviewContextFromUi,
     computeCurrentUiContextLabel,
     isOperatorSplitActive,
+    syncSplitShellClasses,
     shouldInterceptDrawerOpenInSplit,
     getOperatorStateSnapshot
   };

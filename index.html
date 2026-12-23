@@ -6960,7 +6960,7 @@
   <script defer src="js/agent-rulebook.js?v=3"></script>
   <script defer src="js/agent-router.js?v=3"></script>
   <script defer src="js/agent-engine.js?v=4"></script>
-  <script defer src="js/operator-workspace.js?v=5"></script>
+  <script defer src="js/operator-workspace.js?v=6"></script>
 
   <!-- App Core Logic -->
   <script>
@@ -18835,9 +18835,22 @@
         dismissAllTransientOverlays();
       }
       APP_STATE.activeTab = tabId;
+      if (typeof window !== 'undefined') {
+        window.__tpSuppressClickUntil = 0;
+        window.__tpIsActivelyDragging = false;
+      }
       if (typeof document !== 'undefined' && document.documentElement && document.documentElement.classList) {
-        if (tabId === 'ai') document.documentElement.classList.add('ai-tab-active');
-        else document.documentElement.classList.remove('ai-tab-active');
+        document.documentElement.classList.remove('tp-drag-reordering');
+        if (tabId === 'ai') {
+          document.documentElement.classList.add('ai-tab-active');
+        } else {
+          document.documentElement.classList.remove('ai-tab-active');
+          document.documentElement.classList.remove('tp-ai-tab-active');
+          document.documentElement.classList.remove('ai-operator-split-open');
+        }
+      }
+      if (typeof TP_OPERATOR_WORKSPACE !== 'undefined' && TP_OPERATOR_WORKSPACE && typeof TP_OPERATOR_WORKSPACE.syncSplitShellClasses === 'function') {
+        TP_OPERATOR_WORKSPACE.syncSplitShellClasses(tabId);
       }
 
       const tabs = ['study', 'students', 'calendar', 'ai'];
@@ -35261,7 +35274,10 @@ Specific Vision / Custom Guidance: ${guidance || 'Provide clear conceptual ancho
         if (!dragCard) return;
         dragging = true;
         suppressNextClick = true;
-        if (typeof window !== 'undefined') window.__tpSuppressClickUntil = Date.now() + 600;
+        if (typeof window !== 'undefined') {
+          window.__tpIsActivelyDragging = true;
+          window.__tpSuppressClickUntil = Date.now() + 600;
+        }
 
         initialOrder = getDirectCards().map(el => el.getAttribute('data-reorder-id')).filter(Boolean);
         cardRect = dragCard.getBoundingClientRect();
@@ -35307,7 +35323,10 @@ Specific Vision / Custom Guidance: ${guidance || 'Provide clear conceptual ancho
           return;
         }
         dragging = false;
-        if (typeof window !== 'undefined') window.__tpSuppressClickUntil = Date.now() + 450;
+        if (typeof window !== 'undefined') {
+          window.__tpIsActivelyDragging = false;
+          window.__tpSuppressClickUntil = Date.now() + 450;
+        }
 
         if (document.documentElement && document.documentElement.classList) {
           document.documentElement.classList.remove('tp-drag-reordering');
@@ -35429,6 +35448,9 @@ Specific Vision / Custom Guidance: ${guidance || 'Provide clear conceptual ancho
         }
       };
 
+      const onWindowBlur = () => {
+        if (dragging || holdTimer !== null) finishDrag(false);
+      };
       containerEl.addEventListener('touchstart', onTouchStart, { passive: true });
       containerEl.addEventListener('touchmove', onTouchMove, { passive: false });
       containerEl.addEventListener('touchend', onTouchEnd, { passive: true });
@@ -35437,12 +35459,15 @@ Specific Vision / Custom Guidance: ${guidance || 'Provide clear conceptual ancho
       if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('mousemove', onMouseMove);
         window.addEventListener('mouseup', onMouseUp);
+        window.addEventListener('blur', onWindowBlur);
       }
       containerEl.addEventListener('click', onClickCapture, true);
 
       containerEl._tpReorderCleanup = () => {
+        if (dragging) finishDrag(false);
         clearHoldTimer();
         stopAutoScroll();
+        if (typeof window !== 'undefined') window.__tpIsActivelyDragging = false;
         if (document.documentElement && document.documentElement.classList) {
           document.documentElement.classList.remove('tp-drag-reordering');
         }
@@ -35454,6 +35479,7 @@ Specific Vision / Custom Guidance: ${guidance || 'Provide clear conceptual ancho
         if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
           window.removeEventListener('mousemove', onMouseMove);
           window.removeEventListener('mouseup', onMouseUp);
+          window.removeEventListener('blur', onWindowBlur);
         }
         containerEl.removeEventListener('click', onClickCapture, true);
       };
@@ -38280,7 +38306,12 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
       if (htmlEl && htmlEl.classList) {
         htmlEl.classList.remove('student-drawer-open');
         htmlEl.classList.remove('overflow-hidden');
-        if (clearAiTab) htmlEl.classList.remove('ai-tab-active');
+        htmlEl.classList.remove('tp-drag-reordering');
+        if (clearAiTab) {
+          htmlEl.classList.remove('ai-tab-active');
+          htmlEl.classList.remove('tp-ai-tab-active');
+          htmlEl.classList.remove('ai-operator-split-open');
+        }
       }
       if (bodyEl && bodyEl.classList) {
         bodyEl.classList.remove('student-drawer-open');
@@ -58645,12 +58676,14 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
 
       const viewAiEl = document.getElementById('view-ai');
       const isAiTabActuallyVisible = !!(viewAiEl && viewAiEl.classList && !viewAiEl.classList.contains('hidden')) && APP_STATE.activeTab === 'ai';
-      const hasStaleAiClass = !!(htmlEl.classList && htmlEl.classList.contains('ai-tab-active') && !isAiTabActuallyVisible);
+      const hasStaleAiClass = !!(htmlEl.classList && (htmlEl.classList.contains('ai-tab-active') || htmlEl.classList.contains('tp-ai-tab-active') || htmlEl.classList.contains('ai-operator-split-open')) && !isAiTabActuallyVisible);
+      const hasStaleDragLock = !!(htmlEl.classList && htmlEl.classList.contains('tp-drag-reordering') && !(typeof window !== 'undefined' && window.__tpIsActivelyDragging));
 
       const hasLockClass =
         (htmlEl.classList && (htmlEl.classList.contains('student-drawer-open') || htmlEl.classList.contains('overflow-hidden'))) ||
         (bodyEl && bodyEl.classList && (bodyEl.classList.contains('student-drawer-open') || bodyEl.classList.contains('overflow-hidden'))) ||
-        hasStaleAiClass;
+        hasStaleAiClass ||
+        hasStaleDragLock;
 
       const hasInlineLock = [htmlEl, bodyEl].some(el => {
         if (!el || !el.style) return false;
@@ -58667,6 +58700,11 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
 
       if (hasStaleAiClass && htmlEl.classList) {
         htmlEl.classList.remove('ai-tab-active');
+        htmlEl.classList.remove('tp-ai-tab-active');
+        htmlEl.classList.remove('ai-operator-split-open');
+      }
+      if (hasStaleDragLock && htmlEl.classList) {
+        htmlEl.classList.remove('tp-drag-reordering');
       }
       if (typeof unlockBackgroundScrollForStudentDrawer === 'function') {
         unlockBackgroundScrollForStudentDrawer();

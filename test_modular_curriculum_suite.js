@@ -7296,10 +7296,19 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v26') &&
+    sw74.includes('tutorpilot-pwa-v27') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
+  );
+  const opWsSrc = fs.readFileSync(path.join(__dirname, 'js/operator-workspace.js'), 'utf8');
+  const indexHtml74 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  assert(
+    opWsSrc.includes('syncSplitShellClasses(nextTabId)') &&
+    opWsSrc.includes('syncSplitShellClasses(targetNextTab)') &&
+    indexHtml74.includes("document.documentElement.classList.remove('tp-ai-tab-active')") &&
+    indexHtml74.includes("document.documentElement.classList.remove('tp-drag-reordering')"),
+    'Leaving My Agent or switching tabs always clears tp-ai-tab-active, ai-operator-split-open, and tp-drag-reordering'
   );
 
   // 2. Configurable Pricing, Rules, Rate Parser & Charge Calculator
