@@ -10745,6 +10745,7 @@
           APP_STATE.billingPolicy = mappedUser.billingPolicy || APP_STATE.billingPolicy;
           APP_STATE.payoutMethods = mappedUser.payoutMethods || APP_STATE.payoutMethods;
           APP_STATE.tutorBilling = mappedUser.tutorBilling || null;
+          APP_STATE.calendarIcsUrl = mappedUser.calendarIcsUrl || APP_STATE.calendarIcsUrl || '';
           safeLocalStorageSetItem('tutor_auth_session', JSON.stringify(mappedUser));
           safeLocalStorageSetItem('tutor_auth_unlocked', 'true');
 
@@ -56206,9 +56207,10 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
     }
 
     function copyCalendarIcsFeedUrl() {
-      if (!APP_STATE.calendarIcsUrl) return;
+      const url = String(APP_STATE.calendarIcsUrl || (APP_STATE.currentUser && APP_STATE.currentUser.calendarIcsUrl) || '').trim();
+      if (!url) return;
       if (typeof copyToClipboardText === 'function') {
-        copyToClipboardText(APP_STATE.calendarIcsUrl, 'Calendar .ics feed URL copied!');
+        copyToClipboardText(url, 'Calendar .ics feed URL copied!');
       }
     }
 
@@ -56252,7 +56254,7 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
 
     function resolveActiveCalendarSyncUrl() {
       const mode = _calendarSyncState.mode || 'tutor';
-      if (mode === 'tutor') return String(APP_STATE.calendarIcsUrl || '').trim();
+      if (mode === 'tutor') return String(APP_STATE.calendarIcsUrl || (APP_STATE.currentUser && APP_STATE.currentUser.calendarIcsUrl) || '').trim();
       const candidates = getCalendarSyncCandidates(mode);
       const picked = candidates.find(s => String(s.id) === String(_calendarSyncState.studentId)) || candidates[0];
       if (!picked) return '';
@@ -56272,6 +56274,17 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       if (modal) modal.classList.remove('hidden');
       renderCalendarSyncModalBody();
       if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+      if (m === 'tutor' && !resolveActiveCalendarSyncUrl() && typeof isHttpRuntime === 'function' && isHttpRuntime() && typeof apiFetch === 'function') {
+        apiFetch('/api/billing/policy').then(res => {
+          const fetched = res && res.calendarIcsUrl ? String(res.calendarIcsUrl).trim() : '';
+          if (fetched) {
+            APP_STATE.calendarIcsUrl = fetched;
+            if (APP_STATE.currentUser) APP_STATE.currentUser.calendarIcsUrl = fetched;
+            renderCalendarSyncModalBody();
+            if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+          }
+        }).catch(() => {});
+      }
     }
 
     function closeCalendarSyncModal() {

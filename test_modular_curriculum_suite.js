@@ -7296,7 +7296,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v28') &&
+    sw74.includes('tutorpilot-pwa-v29') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
@@ -18593,8 +18593,11 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
       html143.includes('id="btn-student-settings-calendar-sync"') &&
       html143.includes('id="btn-indep-settings-calendar-sync"') &&
       builtUrls143.appleUrl === 'webcal://tutorpilot.us/api/calendar/ics?s=stu_mia&sig=abc123&tz=America%2FNew_York' &&
-      builtUrls143.googleUrl === 'https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(builtUrls143.appleUrl),
-      'Gate 143.4: Family & Student APIs return calendarIcsUrl; index.html wires #modal-calendar-sync and Settings buttons across all portals with exact Apple & Google URLs'
+      builtUrls143.googleUrl === 'https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(builtUrls143.appleUrl) &&
+      html143.includes('APP_STATE.calendarIcsUrl = mappedUser.calendarIcsUrl') &&
+      html143.includes('(APP_STATE.currentUser && APP_STATE.currentUser.calendarIcsUrl)') &&
+      html143.includes("apiFetch('/api/billing/policy')"),
+      'Gate 143.4: Family & Student APIs return calendarIcsUrl; index.html hydrates APP_STATE.calendarIcsUrl, wires #modal-calendar-sync and Settings buttons across all portals with exact Apple & Google URLs'
     );
   }
 
