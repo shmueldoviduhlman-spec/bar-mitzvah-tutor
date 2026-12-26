@@ -3,6 +3,7 @@ import { verifyStudentToken } from '../_lib/crypto.js';
 import { ensureM142Schema } from '../_lib/billing_config.js';
 import { evaluateStudentPortalAccess } from '../_lib/reconcile_billing.js';
 import { verifyPortalDeviceActive } from '../_lib/devices.js';
+import { buildStudentCalendarFeedSignature } from '../calendar/ics.js';
 import { sanitizeStudentForPortal } from './login.js';
 
 export function extractStudentToken(request) {
@@ -53,9 +54,15 @@ export async function onRequestGet(context) {
     env.DB.prepare('SELECT id, free_student_portals FROM users WHERE id = ?').bind(row.owner_user_id).first().catch(() => null)
   ]);
   const portalAccess = evaluateStudentPortalAccess(subRow, row, ownerRow);
+  const feedSecret = String((env && (env.STUDENT_TOKEN_SECRET || env.API_KEY_ENCRYPTION_SECRET)) || '').trim();
+  const calSig = feedSecret ? await buildStudentCalendarFeedSignature(row.id, feedSecret).catch(() => '') : '';
+  const appOrigin = (() => {
+    try { return new URL(request.url).origin; } catch (_) { return 'https://tutorpilot.us'; }
+  })();
+  const calendarIcsUrl = calSig ? `${appOrigin}/api/calendar/ics?s=${encodeURIComponent(row.id)}&sig=${calSig}` : '';
 
   return jsonResponse({
     ok: true,
-    student: sanitizeStudentForPortal(row, { subRow, portalAccess, sessions: (sessRes && sessRes.results) || [] })
+    student: sanitizeStudentForPortal(row, { subRow, portalAccess, calendarIcsUrl, sessions: (sessRes && sessRes.results) || [] })
   }, 200, request, env);
 }

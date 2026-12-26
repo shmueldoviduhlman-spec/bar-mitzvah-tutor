@@ -4,6 +4,7 @@ import { ensureM142Schema } from '../_lib/billing_config.js';
 import { evaluateStudentPortalAccess } from '../_lib/reconcile_billing.js';
 import { buildIpHint, registerPortalDevice } from '../_lib/devices.js';
 import { generateUniqueStudentAccessCode } from '../students/index.js';
+import { buildStudentCalendarFeedSignature } from '../calendar/ics.js';
 
 function safeJson(raw, fallback) {
   if (!raw || typeof raw !== 'string') return fallback;
@@ -55,6 +56,7 @@ export function sanitizeStudentForPortal(row, opts = {}) {
     termsAcceptedAt: String(row.terms_accepted_at || ''),
     termsAcceptedRole: String(row.terms_accepted_role || ''),
     avatar: avatarUrl,
+    calendarIcsUrl: opts.calendarIcsUrl || '',
     sharedNotes: Array.isArray(sharedNotes) ? sharedNotes : [],
     skills: skills && typeof skills === 'object' ? skills : {},
     recentRecaps,
@@ -170,9 +172,15 @@ export async function onRequestPost(context) {
   );
 
   // Return pre-rotation enteredCode only (never leak the newly rotated nextAccessCode to the student)
+  const calSig = secret ? await buildStudentCalendarFeedSignature(matchRow.id, secret).catch(() => '') : '';
+  const appOrigin = (() => {
+    try { return new URL(request.url).origin; } catch (_) { return 'https://tutorpilot.us'; }
+  })();
+  const calendarIcsUrl = calSig ? `${appOrigin}/api/calendar/ics?s=${encodeURIComponent(matchRow.id)}&sig=${calSig}` : '';
+
   const sanitizedStudent = sanitizeStudentForPortal(
     { ...matchRow, access_code: enteredCode },
-    { subRow, portalAccess, sessions: (sessRes && sessRes.results) || [] }
+    { subRow, portalAccess, calendarIcsUrl, sessions: (sessRes && sessRes.results) || [] }
   );
 
   return jsonResponse({

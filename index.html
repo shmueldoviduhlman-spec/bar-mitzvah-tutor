@@ -87,7 +87,7 @@
   </style>
 
   <!-- Precompiled Tailwind CSS (Zero Runtime Overhead) -->
-  <link rel="stylesheet" href="src/tailwind.generated.css?v=29">
+  <link rel="stylesheet" href="src/tailwind.generated.css?v=30">
   <script defer src="/legal-config.js?v=1"></script>
   <!-- Lucide Icons CDN (Pinned & Deferred) -->
   <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
@@ -5777,6 +5777,22 @@
             <span class="w-3 h-3 rounded-full bg-slate-500 shrink-0" id="dot-hebrew-calendar-toggle"></span>
           </button>
 
+          <!-- Sync Calendar (Apple & Google) -->
+          <button type="button" id="btn-settings-calendar-sync" onclick="openCalendarSyncModal('tutor')" class="w-full flex items-center justify-between p-4 hover:bg-slate-800/50 transition text-left rtl:text-right">
+            <div class="flex items-center gap-3.5 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-cyan-400 flex items-center justify-center shrink-0">
+                <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="text-xs sm:text-sm font-bold text-white flex items-center gap-2 flex-wrap">
+                  <span data-i18n-en="Sync Calendar" data-i18n-he="סנכרון יומן" id="settings-calendar-sync-title">Sync Calendar</span>
+                </div>
+                <p data-i18n-en="Connect Apple Calendar or Google Calendar" data-i18n-he="חבר ליומן Apple או Google" id="settings-calendar-sync-desc" class="text-[11px] sm:text-xs text-slate-400 mt-0.5">Connect Apple Calendar or Google Calendar</p>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 rtl:rotate-180 shrink-0"></i>
+          </button>
+
           <!-- My Agent Mobile Workspace Mode (1-Tap Flip vs Top/Bottom Split) -->
           <button type="button" id="btn-settings-ai-mobile-layout" onclick="toggleAiMobileLayoutMode()" class="w-full flex items-center justify-between p-4 hover:bg-slate-800/50 transition text-left rtl:text-right">
             <div class="flex items-center gap-3.5 min-w-0">
@@ -6187,6 +6203,29 @@
         </button>
       </div>
       <div id="modal-install-app-body" class="flex-1 min-h-0 overflow-y-auto p-5 space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- ============================================== -->
+  <!-- MODAL: SYNC CALENDAR (APPLE & GOOGLE)          -->
+  <!-- ============================================== -->
+  <div id="modal-calendar-sync" class="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 hidden backdrop-blur-sm" onclick="if(event.target === this) closeCalendarSyncModal();">
+    <div class="bg-slate-900 border-t sm:border border-slate-700/80 rounded-t-3xl sm:rounded-3xl max-w-md w-full max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden animate-slideUp" onclick="event.stopPropagation()">
+      <div class="px-5 py-4 border-b border-slate-800/80 bg-slate-950/85 flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center shrink-0">
+            <i data-lucide="calendar-plus" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <h3 id="calendar-sync-modal-title" class="text-sm sm:text-base font-extrabold text-white truncate">Sync Calendar</h3>
+            <p id="calendar-sync-modal-subtitle" class="text-[11px] text-slate-400 truncate">Apple Calendar &amp; Google Calendar</p>
+          </div>
+        </div>
+        <button type="button" id="btn-close-calendar-sync" onclick="closeCalendarSyncModal()" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition shrink-0">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="modal-calendar-sync-body" class="flex-1 min-h-0 overflow-y-auto p-5 space-y-4"></div>
     </div>
   </div>
 
@@ -14377,9 +14416,9 @@
                   <section class="space-y-2">
                     <h4 class="px-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">${isHe ? 'יומן והתראות' : 'Schedule & Alerts'}</h4>
                     <div class="rounded-2xl bg-slate-900/90 border border-slate-800 divide-y divide-slate-800/80 overflow-hidden shadow-sm">
-                      <button type="button" onclick="exportCalendarToIcs()" class="w-full flex items-center justify-between p-4 hover:bg-slate-800/50 transition text-left rtl:text-right">
-                        <span class="flex items-center gap-3 text-xs sm:text-sm font-bold text-white"><i data-lucide="calendar-plus" class="w-4 h-4 text-cyan-400"></i><span>${isHe ? 'סנכרון שיעורים ליומן (.ics)' : 'Sync Schedule to Calendar (.ics)'}</span></span>
-                        <i data-lucide="download" class="w-4 h-4 text-slate-500"></i>
+                      <button type="button" id="btn-indep-settings-calendar-sync" onclick="openCalendarSyncModal('student')" class="w-full flex items-center justify-between p-4 hover:bg-slate-800/50 transition text-left rtl:text-right">
+                        <span class="flex items-center gap-3 text-xs sm:text-sm font-bold text-white"><i data-lucide="calendar-plus" class="w-4 h-4 text-cyan-400"></i><span>${isHe ? 'סנכרון ליומן Apple או Google' : 'Sync with Apple or Google Calendar'}</span></span>
+                        <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 rtl:rotate-180"></i>
                       </button>
                       <button type="button" onclick="togglePortalPrefBool('tp_indep_alerts_enabled', true)" class="w-full flex items-center justify-between p-4 hover:bg-slate-800/50 transition text-left rtl:text-right">
                         <div class="text-left rtl:text-right">
@@ -14390,7 +14429,18 @@
                       </button>
                     </div>
                   </section>
-                ` : ''}
+                ` : `
+                  <!-- SCHEDULE (Regular Student) -->
+                  <section class="space-y-2">
+                    <h4 class="px-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">${isHe ? 'יומן' : 'Schedule'}</h4>
+                    <div class="rounded-2xl bg-slate-900/90 border border-slate-800 divide-y divide-slate-800/80 overflow-hidden shadow-sm">
+                      <button type="button" id="btn-student-settings-calendar-sync" onclick="openCalendarSyncModal('student')" class="w-full flex items-center justify-between p-4 hover:bg-slate-800/50 transition text-left rtl:text-right">
+                        <span class="flex items-center gap-3 text-xs sm:text-sm font-bold text-white"><i data-lucide="calendar-plus" class="w-4 h-4 text-cyan-400"></i><span>${isHe ? 'סנכרון ליומן Apple או Google' : 'Sync with Apple or Google Calendar'}</span></span>
+                        <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 rtl:rotate-180"></i>
+                      </button>
+                    </div>
+                  </section>
+                `}
 
                 <!-- APP & PREFERENCES -->
                 <section class="space-y-2">
@@ -56162,6 +56212,185 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       }
     }
 
+    var _calendarSyncState = { mode: 'tutor', studentId: '' };
+
+    function detectBrowserTimeZone() {
+      try {
+        const tz = Intl && Intl.DateTimeFormat ? Intl.DateTimeFormat().resolvedOptions().timeZone : '';
+        return (tz && typeof tz === 'string') ? tz.trim() : '';
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function buildCalendarSyncUrls(baseIcsUrl, explicitTz) {
+      const raw = String(baseIcsUrl || '').trim();
+      if (!raw) return { httpsUrl: '', appleUrl: '', googleUrl: '', timeZone: '' };
+      const tz = String(explicitTz !== undefined ? explicitTz : detectBrowserTimeZone()).trim();
+      let httpsUrl = raw;
+      if (tz && !/[?&]tz=/.test(httpsUrl)) {
+        httpsUrl += (httpsUrl.includes('?') ? '&' : '?') + 'tz=' + encodeURIComponent(tz);
+      }
+      const appleUrl = httpsUrl.replace(/^https?:\/\//i, 'webcal://');
+      const googleUrl = 'https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(appleUrl);
+      return { httpsUrl, appleUrl, googleUrl, timeZone: tz };
+    }
+
+    function getCalendarSyncCandidates(mode) {
+      if (mode === 'parent') {
+        const list = (APP_STATE.familyPortal && Array.isArray(APP_STATE.familyPortal.linkedStudents))
+          ? APP_STATE.familyPortal.linkedStudents
+          : [];
+        return list.filter(Boolean);
+      }
+      if (mode === 'student') {
+        const stu = APP_STATE.previewPortalStudent || APP_STATE.studentPortalStudent;
+        return stu ? [stu] : [];
+      }
+      return [];
+    }
+
+    function resolveActiveCalendarSyncUrl() {
+      const mode = _calendarSyncState.mode || 'tutor';
+      if (mode === 'tutor') return String(APP_STATE.calendarIcsUrl || '').trim();
+      const candidates = getCalendarSyncCandidates(mode);
+      const picked = candidates.find(s => String(s.id) === String(_calendarSyncState.studentId)) || candidates[0];
+      if (!picked) return '';
+      return String(picked.calendarIcsUrl || '').trim();
+    }
+
+    function openCalendarSyncModal(mode, explicitStudentId) {
+      const m = (mode === 'parent' || mode === 'student') ? mode : 'tutor';
+      _calendarSyncState.mode = m;
+      const candidates = getCalendarSyncCandidates(m);
+      if (explicitStudentId && candidates.some(s => String(s.id) === String(explicitStudentId))) {
+        _calendarSyncState.studentId = String(explicitStudentId);
+      } else {
+        _calendarSyncState.studentId = (candidates[0] && candidates[0].id) ? String(candidates[0].id) : '';
+      }
+      const modal = document.getElementById('modal-calendar-sync');
+      if (modal) modal.classList.remove('hidden');
+      renderCalendarSyncModalBody();
+      if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+    }
+
+    function closeCalendarSyncModal() {
+      const modal = document.getElementById('modal-calendar-sync');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function selectCalendarSyncStudent(studentId) {
+      _calendarSyncState.studentId = String(studentId || '');
+      renderCalendarSyncModalBody();
+      if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+    }
+
+    function copyCalendarSyncUrl() {
+      const isHe = APP_STATE.lang === 'he';
+      const urls = buildCalendarSyncUrls(resolveActiveCalendarSyncUrl());
+      if (!urls.httpsUrl) {
+        if (typeof showToast === 'function') showToast(isHe ? 'קישור היומן עדיין לא זמין' : 'Calendar link is not available yet.', true);
+        return;
+      }
+      if (typeof copyToClipboardText === 'function') {
+        copyToClipboardText(urls.httpsUrl, isHe ? 'קישור היומן הועתק!' : 'Calendar link copied!');
+      }
+    }
+
+    function renderCalendarSyncModalBody() {
+      const body = document.getElementById('modal-calendar-sync-body');
+      const titleEl = document.getElementById('calendar-sync-modal-title');
+      const subEl = document.getElementById('calendar-sync-modal-subtitle');
+      if (!body) return;
+      const isHe = APP_STATE.lang === 'he';
+      const mode = _calendarSyncState.mode || 'tutor';
+
+      if (titleEl) titleEl.textContent = isHe ? 'סנכרון יומן' : 'Sync Calendar';
+      if (subEl) subEl.textContent = isHe ? 'Apple Calendar ו־Google Calendar' : 'Apple Calendar & Google Calendar';
+
+      const candidates = getCalendarSyncCandidates(mode);
+      const urls = buildCalendarSyncUrls(resolveActiveCalendarSyncUrl());
+
+      const pickerHtml = (mode === 'parent' && candidates.length > 1) ? `
+        <div class="space-y-2">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">${isHe ? 'בחר תלמיד' : 'Choose Child'}</div>
+          <div class="flex flex-wrap gap-2">
+            ${candidates.map(stu => {
+              const active = String(stu.id) === String(_calendarSyncState.studentId);
+              const label = isHe ? (stu.nameHe || stu.name) : (stu.name || stu.nameHe);
+              return `<button type="button" onclick="selectCalendarSyncStudent('${escapeHtml(String(stu.id))}')" class="px-3 py-1.5 rounded-xl text-xs font-bold border transition ${active ? 'bg-indigo-600 text-white border-indigo-500 keep-white' : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-700'}">${escapeHtml(label)}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      ` : '';
+
+      if (!urls.httpsUrl) {
+        body.innerHTML = `
+          ${pickerHtml}
+          <div class="p-4 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-slate-300 leading-relaxed">
+            ${isHe
+              ? 'קישור הסנכרון יהיה זמין לאחר התחברות לחשבון מחובר לענן.'
+              : 'Your live calendar sync link is available once signed in to your connected account.'}
+          </div>
+        `;
+        return;
+      }
+
+      const scopeNote = mode === 'tutor'
+        ? (isHe ? 'שיעורים מתוזמנים יופיעו כ״שיעור עם שם התלמיד״. שיעורים שבוטלו מוסתרים אוטומטית.' : 'Scheduled lessons appear as "Lesson with Student". Canceled lessons stay hidden automatically.')
+        : (isHe ? 'רק השיעורים המתוזמנים שלך יופיעו ביומן האישי. שיעורים שבוטלו מוסתרים אוטומטית.' : 'Only your scheduled lessons appear on your calendar. Canceled lessons stay hidden automatically.');
+
+      body.innerHTML = `
+        ${pickerHtml}
+        <div class="space-y-2.5">
+          <a id="btn-sync-apple-calendar" href="${escapeHtml(urls.appleUrl)}" class="w-full flex items-center justify-between p-4 rounded-2xl bg-slate-950 hover:bg-slate-800/80 border border-slate-700/80 transition text-left rtl:text-right">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 text-white flex items-center justify-center shrink-0">
+                <i data-lucide="smartphone" class="w-5 h-5"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="text-sm font-bold text-white">${isHe ? 'יומן Apple (iPhone / Mac)' : 'Apple Calendar'}</div>
+                <div class="text-[11px] text-slate-400">${isHe ? 'הוספה ישירה בלחיצה אחת' : 'One-tap subscribe on iPhone & Mac'}</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 rtl:rotate-180 shrink-0"></i>
+          </a>
+
+          <a id="btn-sync-google-calendar" href="${escapeHtml(urls.googleUrl)}" target="_blank" rel="noopener noreferrer" class="w-full flex items-center justify-between p-4 rounded-2xl bg-slate-950 hover:bg-slate-800/80 border border-slate-700/80 transition text-left rtl:text-right">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center shrink-0">
+                <i data-lucide="calendar" class="w-5 h-5"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="text-sm font-bold text-white">${isHe ? 'יומן Google' : 'Google Calendar'}</div>
+                <div class="text-[11px] text-slate-400">${isHe ? 'פתח והוסף ישירות ליומן Google' : 'Open and subscribe in Google Calendar'}</div>
+              </div>
+            </div>
+            <i data-lucide="external-link" class="w-4 h-4 text-slate-400 shrink-0"></i>
+          </a>
+        </div>
+
+        <div class="pt-1 flex items-center justify-between gap-2">
+          <button type="button" id="btn-copy-calendar-sync-url" onclick="copyCalendarSyncUrl()" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            <span>${isHe ? 'העתק קישור ליומן אחר (Outlook וכו׳)' : 'Copy Link (Outlook or Other)'}</span>
+          </button>
+        </div>
+
+        <p class="text-[11px] text-slate-400 leading-relaxed text-center">
+          ${escapeHtml(scopeNote)}
+        </p>
+      `;
+    }
+
+    if (typeof window !== 'undefined') {
+      window.buildCalendarSyncUrls = buildCalendarSyncUrls;
+      window.openCalendarSyncModal = openCalendarSyncModal;
+      window.closeCalendarSyncModal = closeCalendarSyncModal;
+      window.selectCalendarSyncStudent = selectCalendarSyncStudent;
+      window.copyCalendarSyncUrl = copyCalendarSyncUrl;
+    }
+
     // -------------------------------------------------------------------------
     // MODAL 3: TUTOR REQUEST PAYMENT OR RECORD DIRECT PAYMENT
     // -------------------------------------------------------------------------
@@ -57353,9 +57582,9 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
               <section class="space-y-2">
                 <h4 class="px-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">${isHe ? 'יומן והתראות' : 'Schedule & Alerts'}</h4>
                 <div class="rounded-2xl bg-slate-900/90 border border-slate-800 divide-y divide-slate-800/80 overflow-hidden shadow-sm">
-                  <button type="button" onclick="exportCalendarToIcs()" class="w-full flex items-center justify-between p-4 hover:bg-slate-800/50 transition text-left rtl:text-right">
-                    <span class="flex items-center gap-3 text-xs sm:text-sm font-bold text-white"><i data-lucide="calendar-plus" class="w-4 h-4 text-cyan-400"></i><span>${isHe ? 'סנכרון שיעורים ליומן (.ics)' : 'Sync Schedule to Calendar (.ics)'}</span></span>
-                    <i data-lucide="download" class="w-4 h-4 text-slate-500"></i>
+                  <button type="button" id="btn-parent-settings-calendar-sync" onclick="openCalendarSyncModal('parent')" class="w-full flex items-center justify-between p-4 hover:bg-slate-800/50 transition text-left rtl:text-right">
+                    <span class="flex items-center gap-3 text-xs sm:text-sm font-bold text-white"><i data-lucide="calendar-plus" class="w-4 h-4 text-cyan-400"></i><span>${isHe ? 'סנכרון ליומן Apple או Google' : 'Sync with Apple or Google Calendar'}</span></span>
+                    <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 rtl:rotate-180"></i>
                   </button>
                   <button type="button" onclick="togglePortalPrefBool('tp_parent_alerts_enabled', true)" class="w-full flex items-center justify-between p-4 hover:bg-slate-800/50 transition text-left rtl:text-right">
                     <div class="text-left rtl:text-right">
@@ -58379,6 +58608,7 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       { key: 'external_ai', id: 'modal-external-ai-connect', open: 'openExternalAiModal', close: 'closeExternalAiModal' },
       { key: 'settings', id: 'modal-settings', open: 'openSettingsModal', close: 'closeSettingsModal' },
       { key: 'install_app', id: 'modal-install-app', open: 'openInstallAppModal', close: 'closeInstallAppModal' },
+      { key: 'calendar_sync', id: 'modal-calendar-sync', open: 'openCalendarSyncModal', close: 'closeCalendarSyncModal' },
       { key: 'create_course', id: 'modal-create-course', open: 'openCreateCourseModal', close: 'closeCreateCourseModal' },
       { key: 'add_student', id: 'modal-add-student', open: 'openAddStudentModal', close: 'closeAddStudentModal' },
       { key: 'schedule_lesson', id: 'modal-schedule-lesson', open: 'openScheduleLessonModal', close: 'closeScheduleLessonModal' },

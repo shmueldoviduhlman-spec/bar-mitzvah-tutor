@@ -10,6 +10,7 @@ import {
   safeJsonParse
 } from '../_lib/billing_config.js';
 import { signMediaToken } from '../_lib/crypto.js';
+import { buildStudentCalendarFeedSignature } from '../calendar/ics.js';
 import { buildIpHint, buildScopedDeviceId, extractClientDeviceId, registerPortalDevice } from '../_lib/devices.js';
 import { evaluateStudentPortalAccess } from '../_lib/reconcile_billing.js';
 
@@ -55,6 +56,10 @@ export async function onRequestGet(context) {
   const clientDevId = extractClientDeviceId(request);
   const ua = request && request.headers && request.headers.get ? (request.headers.get('User-Agent') || '') : '';
   const nowIso = new Date().toISOString();
+  const appOrigin = (() => {
+    try { return new URL(request.url).origin; } catch (_) { return 'https://tutorpilot.us'; }
+  })();
+  const feedSecret = String((env && (env.STUDENT_TOKEN_SECRET || env.API_KEY_ENCRYPTION_SECRET)) || '').trim();
 
   // Batch-load all tutors, devices, subscriptions, sessions, payments, and requests upfront (H6)
   const studentIds = [...new Set(linkedRows.map(s => s && s.id).filter(Boolean))];
@@ -212,6 +217,11 @@ export async function onRequestGet(context) {
       };
     });
 
+    const stuCalSig = feedSecret ? await buildStudentCalendarFeedSignature(stu.id, feedSecret).catch(() => '') : '';
+    const studentCalendarIcsUrl = stuCalSig
+      ? `${appOrigin}/api/calendar/ics?s=${encodeURIComponent(stu.id)}&sig=${stuCalSig}`
+      : '';
+
     linkedStudents.push({
       id: stu.id,
       name: stu.name,
@@ -220,6 +230,7 @@ export async function onRequestGet(context) {
       avatar: avatarUrl,
       learnerType: stu.learner_type || 'child',
       studentAccessCode: stu.access_code || '',
+      calendarIcsUrl: studentCalendarIcsUrl,
       tutorName,
       portalAccess,
       skills,

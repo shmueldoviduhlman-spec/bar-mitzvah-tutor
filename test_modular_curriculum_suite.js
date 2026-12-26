@@ -7296,7 +7296,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v27') &&
+    sw74.includes('tutorpilot-pwa-v28') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
@@ -18464,6 +18464,138 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
       sandbox.APP_STATE.activeTab = prevTab142;
       sandbox.APP_STATE.lang = prevLang142;
     }
+  }
+
+  console.log('\n--- GATE 143: Level 1 Live Calendar Sync (Apple & Google) ---');
+  {
+    const ics143 = await import('./functions/api/calendar/ics.js');
+    const secret143 = 'test_calendar_sync_secret_143';
+    const stuSig143 = await ics143.buildStudentCalendarFeedSignature('stu_mia', secret143);
+    const userSig143 = await ics143.buildUserCalendarFeedSignature('tutor_143', secret143);
+    assert(
+      stuSig143.length === 32 &&
+      userSig143.length === 32 &&
+      stuSig143 !== userSig143 &&
+      (await ics143.buildStudentCalendarFeedSignature('stu_mia', '')) === '',
+      'Gate 143.1: buildStudentCalendarFeedSignature produces distinct 32-char HMAC distinct from tutor signature'
+    );
+
+    const mockStudents143 = [
+      {
+        id: 'stu_mia',
+        school_id: 'sch_143',
+        name: 'Mia',
+        archived: 0,
+        profile_json: JSON.stringify({ subject: 'Guitar' }),
+        schedule_json: JSON.stringify([
+          { id: 'slot_canceled', dateStr: '2026-12-29', time: '4:30 PM', durationMinutes: 60, status: 'scheduled' },
+          { id: 'slot_recurring', dateStr: '2026-12-30', time: '5:00 PM', durationMinutes: 45, status: 'scheduled', repeatWeekly: true }
+        ])
+      },
+      {
+        id: 'stu_noah',
+        school_id: 'sch_143',
+        name: 'Noah',
+        archived: 0,
+        profile_json: JSON.stringify({ subject: '' }),
+        schedule_json: '[]'
+      }
+    ];
+    const mockSessions143 = [
+      { id: 'cs_mia_ok', school_id: 'sch_143', student_id: 'stu_mia', session_date: '2026-12-28', start_time: '4:30 PM', duration_minutes: 60, topic: 'Chords', status: 'scheduled', recap_summary: 'PRIVATE RECAP SECRET', cancel_reason: '' },
+      { id: 'cs_mia_cancel', school_id: 'sch_143', student_id: 'stu_mia', session_date: '2026-12-29', start_time: '4:30 PM', duration_minutes: 60, topic: 'Canceled One', status: 'canceled', recap_summary: '', cancel_reason: 'Sick' },
+      { id: 'cs_mia_late', school_id: 'sch_143', student_id: 'stu_mia', session_date: '2026-12-27', start_time: '4:30 PM', duration_minutes: 60, topic: 'Late One', status: 'late_canceled', recap_summary: '', cancel_reason: '' },
+      { id: 'cs_mia_noshow', school_id: 'sch_143', student_id: 'stu_mia', session_date: '2026-12-26', start_time: '4:30 PM', duration_minutes: 60, topic: 'NoShow One', status: 'no_show', recap_summary: '', cancel_reason: '' },
+      { id: 'cs_noah_ok', school_id: 'sch_143', student_id: 'stu_noah', session_date: '2026-12-28', start_time: '6:00 PM', duration_minutes: 30, topic: 'Scales', status: 'scheduled', recap_summary: '', cancel_reason: '' }
+    ];
+    const makeMockDb143 = () => ({
+      prepare(sql) {
+        const s = String(sql || '');
+        return {
+          bind(...args) {
+            return {
+              async first() {
+                if (s.includes('FROM users WHERE id =')) return { id: 'tutor_143', school_id: 'sch_143', full_name: 'Alex Tutor', account_status: 'active' };
+                if (s.includes('FROM students WHERE id =')) return mockStudents143.find(x => x.id === args[0]) || null;
+                return null;
+              },
+              async all() {
+                if (s.includes('FROM students WHERE school_id =')) return { results: mockStudents143 };
+                if (s.includes('FROM calendar_sessions WHERE school_id =')) return { results: mockSessions143 };
+                if (s.includes('FROM calendar_sessions WHERE student_id =')) return { results: mockSessions143.filter(x => x.student_id === args[0]) };
+                return { results: [] };
+              },
+              async run() { return { meta: { changes: 0 } }; }
+            };
+          }
+        };
+      },
+      async batch() { return []; }
+    });
+    const env143 = { DB: makeMockDb143(), STUDENT_TOKEN_SECRET: secret143 };
+
+    const tutorRes143 = await ics143.onRequestGet({
+      request: new Request(`https://tutorpilot.us/api/calendar/ics?u=tutor_143&sig=${userSig143}&tz=America%2FNew_York`),
+      env: env143
+    });
+    const tutorIcs143 = await tutorRes143.text();
+    assert(
+      tutorRes143.status === 200 &&
+      tutorIcs143.includes('X-WR-TIMEZONE:America/New_York') &&
+      tutorIcs143.includes('DTSTAMP:') &&
+      tutorIcs143.includes('DTSTART:20261228T213000Z') &&
+      tutorIcs143.includes('DTEND:20261228T223000Z') &&
+      tutorIcs143.includes('SUMMARY:Lesson with Mia') &&
+      tutorIcs143.includes('SUMMARY:Lesson with Noah') &&
+      !tutorIcs143.includes('Canceled One') &&
+      !tutorIcs143.includes('Late One') &&
+      !tutorIcs143.includes('NoShow One') &&
+      !tutorIcs143.includes('slot_canceled') &&
+      tutorIcs143.includes('slot_recurring') &&
+      !tutorIcs143.includes('PRIVATE RECAP SECRET'),
+      'Gate 143.2: Tutor ICS feed converts EST to UTC, includes DTSTAMP & X-WR-TIMEZONE, uses "Lesson with <Name>", omits canceled/late/no-show, and suppresses canceled recurring slot'
+    );
+
+    const stuRes143 = await ics143.onRequestGet({
+      request: new Request(`https://tutorpilot.us/api/calendar/ics?s=stu_mia&sig=${stuSig143}&tz=America%2FNew_York`),
+      env: env143
+    });
+    const stuIcs143 = await stuRes143.text();
+    const stuBadSig143 = await ics143.onRequestGet({
+      request: new Request(`https://tutorpilot.us/api/calendar/ics?s=stu_mia&sig=deadbeefdeadbeefdeadbeefdeadbeef`),
+      env: env143
+    });
+    assert(
+      stuRes143.status === 200 &&
+      stuIcs143.includes('SUMMARY:Guitar Lesson') &&
+      !stuIcs143.includes('Noah') &&
+      !stuIcs143.includes('PRIVATE RECAP SECRET') &&
+      !stuIcs143.includes('Canceled One') &&
+      !stuIcs143.includes('slot_canceled') &&
+      stuBadSig143.status === 403,
+      'Gate 143.3: Student/Parent ICS feed isolates single student, uses "<Subject> Lesson", hides canceled lessons and private notes, and rejects invalid sig (403)'
+    );
+
+    const famBootSrc143 = fs.readFileSync(path.join(__dirname, 'functions/api/family-portal/bootstrap.js'), 'utf8');
+    const stuLoginSrc143 = fs.readFileSync(path.join(__dirname, 'functions/api/student-portal/login.js'), 'utf8');
+    const stuMeSrc143 = fs.readFileSync(path.join(__dirname, 'functions/api/student-portal/me.js'), 'utf8');
+    const html143 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const builtUrls143 = sandbox.buildCalendarSyncUrls('https://tutorpilot.us/api/calendar/ics?s=stu_mia&sig=abc123', 'America/New_York');
+    assert(
+      famBootSrc143.includes('buildStudentCalendarFeedSignature') &&
+      famBootSrc143.includes('calendarIcsUrl: studentCalendarIcsUrl') &&
+      stuLoginSrc143.includes('buildStudentCalendarFeedSignature') &&
+      stuLoginSrc143.includes('calendarIcsUrl: opts.calendarIcsUrl') &&
+      stuMeSrc143.includes('buildStudentCalendarFeedSignature') &&
+      html143.includes('id="modal-calendar-sync"') &&
+      html143.includes('id="btn-settings-calendar-sync"') &&
+      html143.includes('id="btn-parent-settings-calendar-sync"') &&
+      html143.includes('id="btn-student-settings-calendar-sync"') &&
+      html143.includes('id="btn-indep-settings-calendar-sync"') &&
+      builtUrls143.appleUrl === 'webcal://tutorpilot.us/api/calendar/ics?s=stu_mia&sig=abc123&tz=America%2FNew_York' &&
+      builtUrls143.googleUrl === 'https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(builtUrls143.appleUrl),
+      'Gate 143.4: Family & Student APIs return calendarIcsUrl; index.html wires #modal-calendar-sync and Settings buttons across all portals with exact Apple & Google URLs'
+    );
   }
 
   console.log(`\n========================================`);
