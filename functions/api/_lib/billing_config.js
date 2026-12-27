@@ -137,13 +137,37 @@ export function normalizeTutorBillingPolicy(rawPolicy) {
 export function normalizePayoutMethods(rawMethods) {
   const p = safeJsonParse(rawMethods, {});
   const obj = (p && typeof p === 'object') ? p : {};
+  const zelle = String(obj.zelle || '').trim().slice(0, 140);
+  const venmo = String(obj.venmo || '').trim().slice(0, 140);
+  const cashapp = String(obj.cashapp || '').trim().slice(0, 140);
+  const paypal = String(obj.paypal || '').trim().slice(0, 140);
+  const cash = String(obj.cash || '').trim().slice(0, 240);
+  const bankInstructions = String(obj.bankInstructions || '').trim().slice(0, 400);
+  const rawEnabled = (obj.enabled && typeof obj.enabled === 'object') ? obj.enabled : null;
+  const enabled = rawEnabled
+    ? {
+        venmo: Boolean(rawEnabled.venmo),
+        zelle: Boolean(rawEnabled.zelle),
+        cashapp: Boolean(rawEnabled.cashapp),
+        paypal: Boolean(rawEnabled.paypal),
+        cash: Boolean(rawEnabled.cash)
+      }
+    : {
+        venmo: Boolean(venmo),
+        zelle: Boolean(zelle),
+        cashapp: Boolean(cashapp),
+        paypal: Boolean(paypal),
+        cash: Boolean(cash || /cash/i.test(bankInstructions))
+      };
   return {
-    zelle: String(obj.zelle || '').trim().slice(0, 140),
-    venmo: String(obj.venmo || '').trim().slice(0, 140),
-    cashapp: String(obj.cashapp || '').trim().slice(0, 140),
-    paypal: String(obj.paypal || '').trim().slice(0, 140),
-    bankInstructions: String(obj.bankInstructions || '').trim().slice(0, 400),
-    customPaymentUrl: String(obj.customPaymentUrl || '').trim().slice(0, 300)
+    zelle,
+    venmo,
+    cashapp,
+    paypal,
+    cash,
+    bankInstructions,
+    customPaymentUrl: String(obj.customPaymentUrl || '').trim().slice(0, 300),
+    enabled
   };
 }
 
@@ -481,8 +505,10 @@ export function computeStudentLedgerSummary({
     currency: r.currency || currency,
     description: r.description || '',
     lineItems: safeJsonParse(r.line_items_json, []),
+    coveredSessionIds: safeJsonParse(r.covered_session_ids_json, []),
     status: r.status || 'open',
     reportedMethod: r.reported_method || '',
+    reportedByRole: r.reported_by_role || '',
     reportedNote: r.reported_note || '',
     reportedAt: r.reported_at || '',
     paidAt: r.paid_at || '',

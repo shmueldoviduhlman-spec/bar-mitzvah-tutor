@@ -87,7 +87,7 @@
   </style>
 
   <!-- Precompiled Tailwind CSS (Zero Runtime Overhead) -->
-  <link rel="stylesheet" href="src/tailwind.generated.css?v=30">
+  <link rel="stylesheet" href="src/tailwind.generated.css?v=31">
   <script defer src="/legal-config.js?v=1"></script>
   <!-- Lucide Icons CDN (Pinned & Deferred) -->
   <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
@@ -1643,6 +1643,7 @@
   <!-- Interactive Circular Parchment Logo Button (Desktop Scroll Toggle) -->
   <button type="button" onclick="handleLogoTodayOverviewToggle()" id="btn-sidebar-scroll-toggle" aria-expanded="false" aria-controls="educator-command-center" title="Today's Overview" class="hidden md:flex fixed top-5 left-5 rtl:left-auto rtl:right-5 z-[45] w-10 h-10 rounded-full bg-gradient-to-tr from-indigo-600 via-sky-500 to-cyan-400 items-center justify-center text-white shadow-lg shadow-cyan-500/25 keep-white transition-all duration-300 hover:scale-105 hover:ring-2 hover:ring-cyan-400/50 active:scale-95 cursor-pointer">
     <i data-lucide="scroll" class="w-5 h-5 sidebar-logo-parchment-icon transition-transform duration-500"></i>
+    <span id="today-overview-pending-pay-dot" class="hidden absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-400 ring-2 ring-slate-900" aria-hidden="true"></span>
   </button>
 
   <!-- Modern Left Sidebar App Shell (Desktop Fixed Left Rail / Mobile Fixed Top Bar) -->
@@ -1655,8 +1656,9 @@
       <div class="w-full flex items-center justify-between gap-2.5 min-w-0">
         <div class="flex items-center gap-3 min-w-0">
           <!-- Mobile Logo Circle -->
-          <button type="button" id="mobile-logo-today-btn" onclick="handleLogoTodayOverviewToggle()" title="Today's Overview" class="md:hidden w-9 h-9 shrink-0 rounded-full bg-gradient-to-tr from-indigo-600 via-sky-500 to-cyan-400 flex items-center justify-center text-white shadow-lg shadow-cyan-500/25 keep-white transition active:scale-95">
+          <button type="button" id="mobile-logo-today-btn" onclick="handleLogoTodayOverviewToggle()" title="Today's Overview" class="relative md:hidden w-9 h-9 shrink-0 rounded-full bg-gradient-to-tr from-indigo-600 via-sky-500 to-cyan-400 flex items-center justify-center text-white shadow-lg shadow-cyan-500/25 keep-white transition active:scale-95">
             <i data-lucide="scroll" class="w-4 h-4"></i>
+            <span id="mobile-today-overview-pending-pay-dot" class="hidden absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-slate-900" aria-hidden="true"></span>
           </button>
           <!-- Desktop Logo Circle Slot (filled by fixed #btn-sidebar-scroll-toggle) -->
           <div class="hidden md:block w-10 h-10 shrink-0" aria-hidden="true"></div>
@@ -1806,6 +1808,9 @@
         <div id="command-center-body" class="p-4 sm:p-6 space-y-4 flex-1">
           <!-- KPI Metric Cards Grid (kept hidden for backwards compatibility) -->
           <div class="hidden" id="command-center-kpi-grid"></div>
+
+          <!-- Pending Personal Payment Confirmations -->
+          <div id="command-center-pending-payments" class="hidden space-y-2.5"></div>
 
           <!-- Today's Students & Courses to Prepare -->
           <div class="space-y-3">
@@ -42149,33 +42154,42 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
 
             ${openReqs.length > 0 ? `
               <div class="space-y-1.5 pt-2 border-t border-slate-800/75">
-                <div class="text-[11px] font-bold text-slate-300">${isHe ? 'בקשות תשלום פתוחות' : 'Open Payment Requests'}</div>
+                <div class="text-[11px] font-bold text-slate-300">${isHe ? 'בקשות תשלום ואישורים' : 'Payment Requests & Confirmations'}</div>
                 ${openReqs.map(req => {
                   const isPendingConfirm = req.status === 'pending_confirmation';
                   const isEditingReq = Boolean(editingPaymentReqMap[req.id]);
                   const reqAmountCents = Number(req.amountCents ?? req.amount_cents ?? 0);
                   const reqDollars = (reqAmountCents / 100).toFixed(reqAmountCents % 100 === 0 ? 0 : 2);
-                  const reportedLabel = isIndependentStudent
+                  const reportedMethodRaw = req.reportedMethod || req.reported_method || '';
+                  const reportedMethodLbl = reportedMethodRaw && typeof formatPersonalPaymentMethodLabel === 'function'
+                    ? formatPersonalPaymentMethodLabel(reportedMethodRaw, isHe)
+                    : reportedMethodRaw;
+                  const reporterRoleRaw = req.reportedByRole || req.reported_by_role || (isIndependentStudent ? 'adult_student' : 'parent');
+                  const reportedLabel = reporterRoleRaw === 'adult_student'
                     ? (isHe ? 'התלמיד דיווח ששילם' : 'Student Reported Paid')
-                    : (isHe ? 'ממתין לאישור קבלה' : 'Parent Reported Paid');
+                    : (isHe ? 'הורה דיווח ששילם' : 'Parent Reported Paid');
+                  const coveredText = typeof formatCoveredLessonsSummary === 'function'
+                    ? formatCoveredLessonsSummary(req, student.sessionInstances || student.sessions || [], isHe)
+                    : '';
                   return `
-                    <div class="p-2.5 rounded-xl ${isPendingConfirm ? 'bg-amber-500/15 border border-amber-400/45' : 'bg-slate-900/75 border border-slate-800'} space-y-2 text-xs">
-                      <div class="flex items-center justify-between gap-2 flex-wrap">
-                        <div class="min-w-0 flex-1">
+                    <div class="p-3 rounded-xl ${isPendingConfirm ? 'bg-amber-500/15 border border-amber-400/45' : 'bg-slate-900/75 border border-slate-800'} space-y-2 text-xs">
+                      <div class="flex items-start justify-between gap-2 flex-wrap">
+                        <div class="min-w-0 flex-1 space-y-0.5">
                           <div class="font-bold ${isPendingConfirm ? 'text-amber-200' : 'text-slate-100'} flex items-center gap-2 flex-wrap">
-                            <span class="font-mono">${typeof formatMoneyCents === 'function' ? formatMoneyCents(reqAmountCents) : ''}</span>
+                            <span class="font-mono text-sm">${typeof formatMoneyCents === 'function' ? formatMoneyCents(reqAmountCents) : ''}</span>
                             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isPendingConfirm ? 'bg-amber-500/25 text-amber-200' : 'bg-slate-800 text-slate-300'}">${isPendingConfirm ? reportedLabel : (isHe ? 'ממתין לתשלום' : 'Unpaid')}</span>
-                            ${req.reportedMethod || req.reported_method ? `<span class="text-[11px] text-amber-300 font-semibold">(${escapeHtml(req.reportedMethod || req.reported_method)})</span>` : ''}
+                            ${reportedMethodLbl ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-900/80 text-amber-300 border border-amber-400/30">${escapeHtml(reportedMethodLbl)}</span>` : ''}
                           </div>
-                          ${req.description ? `<div class="text-[11px] text-slate-400 truncate">${escapeHtml(req.description)}</div>` : ''}
+                          ${coveredText ? `<div class="text-[11px] text-slate-300 leading-snug"><span class="text-slate-400">${isHe ? 'שיעורים:' : 'Covers:'}</span> ${escapeHtml(coveredText)}</div>` : (req.description ? `<div class="text-[11px] text-slate-400 truncate">${escapeHtml(req.description)}</div>` : '')}
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
                           ${isPendingConfirm ? `
-                            <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-2.5 py-1 rounded-lg bg-brand-600 hover:bg-brand-500 text-white keep-white font-extrabold text-[11px] transition">
-                              ${isHe ? 'אשר קבלה ✓' : 'Confirm Paid ✓'}
+                            <button type="button" onclick="confirmLessonPaymentReceived('${req.id}', '${student.id}')" class="px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white keep-white font-extrabold text-[11px] transition flex items-center gap-1">
+                              <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                              <span>${isHe ? 'אשר קבלה' : 'Confirm Paid'}</span>
                             </button>
-                            <button type="button" onclick="reopenLessonPaymentRequest('${req.id}', '${student.id}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold">
-                              ${isHe ? 'טרם התקבל' : 'Not Yet'}
+                            <button type="button" onclick="reopenLessonPaymentRequest('${req.id}', '${student.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-500/30 text-[11px] font-semibold transition">
+                              ${isHe ? 'דחה / טרם התקבל' : 'Decline'}
                             </button>
                           ` : `
                             ${req.payToken || req.pay_token ? `<button type="button" onclick="copyPaymentRequestLink('${escapeHtml(req.payToken || req.pay_token)}')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-bold">${isHe ? 'העתק קישור' : 'Copy Link'}</button>` : ''}
@@ -51510,10 +51524,99 @@ WORKFLOW RULES & SAFETY BOUNDARIES (ENFORCED BY SERVER):
       }
 
       renderCommandCenterKPIs();
+      renderCommandCenterPendingPayments();
       renderCommandCenterTodaySessions();
       renderSidebarDailyOverview();
       initCommandCenterGestures();
       if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+    }
+
+    function collectPendingPaymentConfirmations() {
+      const students = (Array.isArray(APP_STATE.students) ? APP_STATE.students : []).filter(s => s && !s.archived);
+      const items = [];
+      students.forEach(student => {
+        const ledger = (typeof getStudentLedgerSnapshot === 'function') ? getStudentLedgerSnapshot(student) : (student.ledger || {});
+        const pendingList = Array.isArray(ledger.pendingConfirmationRequests) ? ledger.pendingConfirmationRequests : [];
+        const openList = Array.isArray(ledger.openRequests) ? ledger.openRequests : [];
+        const seen = new Set();
+        [...pendingList, ...openList].forEach(r => {
+          if (!r || !r.id || seen.has(r.id)) return;
+          if (r.status !== 'pending_confirmation') return;
+          seen.add(r.id);
+          items.push({ student, req: r, ledger });
+        });
+      });
+      items.sort((a, b) => String(b.req.reportedAt || b.req.reported_at || b.req.createdAt || '').localeCompare(String(a.req.reportedAt || a.req.reported_at || a.req.createdAt || '')));
+      return items;
+    }
+
+    function renderCommandCenterPendingPayments() {
+      const items = collectPendingPaymentConfirmations();
+      const deskDot = document.getElementById('today-overview-pending-pay-dot');
+      const mobDot = document.getElementById('mobile-today-overview-pending-pay-dot');
+      if (deskDot) deskDot.classList.toggle('hidden', items.length === 0);
+      if (mobDot) mobDot.classList.toggle('hidden', items.length === 0);
+
+      const container = document.getElementById('command-center-pending-payments');
+      if (!container) return;
+      if (items.length === 0) {
+        container.classList.add('hidden');
+        container.innerHTML = '';
+        return;
+      }
+      const isHe = APP_STATE.lang === 'he';
+      container.classList.remove('hidden');
+      container.innerHTML = `
+        <div class="rounded-2xl bg-amber-500/10 border border-amber-400/40 p-3.5 sm:p-4 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-2">
+              <i data-lucide="bell" class="w-4 h-4"></i>
+              <span>${isHe ? 'אישורי תשלום שממתינים לך' : 'Payment Confirmations'}</span>
+            </h3>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-200 font-mono">${items.length}</span>
+          </div>
+          <div class="space-y-2">
+            ${items.map(({ student, req }) => {
+              const amountCents = Number(req.amountCents ?? req.amount_cents ?? 0);
+              const methodRaw = req.reportedMethod || req.reported_method || '';
+              const methodLabel = typeof formatPersonalPaymentMethodLabel === 'function' ? formatPersonalPaymentMethodLabel(methodRaw, isHe) : methodRaw;
+              const roleRaw = req.reportedByRole || req.reported_by_role || '';
+              const whoLabel = roleRaw === 'adult_student'
+                ? (isHe ? 'תלמיד' : 'Student')
+                : (isHe ? 'הורה' : 'Parent');
+              const studentName = (typeof getStudentDisplayName === 'function') ? getStudentDisplayName(student) : (student.name || '');
+              const covered = typeof formatCoveredLessonsSummary === 'function'
+                ? formatCoveredLessonsSummary(req, student.sessionInstances || student.sessions || [], isHe)
+                : '';
+              return `
+                <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-start justify-between gap-3 flex-wrap">
+                  <div class="min-w-0 flex-1 space-y-0.5 text-xs">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span dir="auto" class="font-extrabold text-white">${escapeHtml(studentName)}</span>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300">${whoLabel}</span>
+                      <span class="font-mono font-extrabold text-amber-300">${typeof formatMoneyCents === 'function' ? formatMoneyCents(amountCents) : ''}</span>
+                      ${methodLabel ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">${escapeHtml(methodLabel)}</span>` : ''}
+                    </div>
+                    ${covered ? `<div class="text-[11px] text-slate-300 leading-snug"><span class="text-slate-400">${isHe ? 'מכסה:' : 'Covers:'}</span> ${escapeHtml(covered)}</div>` : (req.description ? `<div class="text-[11px] text-slate-400 truncate">${escapeHtml(req.description)}</div>` : '')}
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="confirmLessonPaymentReceived('${escapeHtml(req.id)}', '${escapeHtml(student.id)}')" class="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white keep-white text-xs font-bold flex items-center gap-1 transition">
+                      <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                      <span>${isHe ? 'אשר' : 'Confirm Paid'}</span>
+                    </button>
+                    <button type="button" onclick="reopenLessonPaymentRequest('${escapeHtml(req.id)}', '${escapeHtml(student.id)}')" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-500/30 text-xs font-semibold transition">
+                      ${isHe ? 'דחה' : 'Decline'}
+                    </button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+    if (typeof window !== 'undefined') {
+      window.renderCommandCenterPendingPayments = renderCommandCenterPendingPayments;
     }
 
     function renderSidebarDailyOverview() {
@@ -54762,17 +54865,225 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
       };
     }
 
+    const PERSONAL_PAYMENT_METHODS = ['venmo', 'zelle', 'cashapp', 'paypal', 'cash'];
+
+    function formatPersonalPaymentMethodLabel(method, isHe) {
+      const k = String(method || '').toLowerCase().trim();
+      if (k === 'venmo') return 'Venmo';
+      if (k === 'zelle') return 'Zelle';
+      if (k === 'cashapp') return 'Cash App';
+      if (k === 'paypal') return 'PayPal';
+      if (k === 'cash') return isHe ? 'מזומן' : 'Cash';
+      if (k === 'bank_transfer') return isHe ? 'העברה בנקאית' : 'Bank Transfer';
+      if (k === 'stripe_direct') return isHe ? 'כרטיס אשראי' : 'Card';
+      return k ? k.replace(/_/g, ' ') : '';
+    }
+
     function getEffectivePayoutMethods() {
       const m = (APP_STATE && APP_STATE.payoutMethods) || {};
+      const zelle = String(m.zelle || '').trim();
+      const venmo = String(m.venmo || '').trim();
+      const cashapp = String(m.cashapp || '').trim();
+      const paypal = String(m.paypal || '').trim();
+      const cash = String(m.cash || '').trim();
+      const bankInstructions = String(m.bankInstructions || '').trim();
+      const rawEnabled = (m.enabled && typeof m.enabled === 'object') ? m.enabled : null;
+      const enabled = rawEnabled
+        ? {
+            venmo: Boolean(rawEnabled.venmo),
+            zelle: Boolean(rawEnabled.zelle),
+            cashapp: Boolean(rawEnabled.cashapp),
+            paypal: Boolean(rawEnabled.paypal),
+            cash: Boolean(rawEnabled.cash)
+          }
+        : {
+            venmo: Boolean(venmo),
+            zelle: Boolean(zelle),
+            cashapp: Boolean(cashapp),
+            paypal: Boolean(paypal),
+            cash: Boolean(cash || /cash/i.test(bankInstructions))
+          };
       return {
-        zelle: String(m.zelle || '').trim(),
-        venmo: String(m.venmo || '').trim(),
-        cashapp: String(m.cashapp || '').trim(),
-        paypal: String(m.paypal || '').trim(),
-        bankInstructions: String(m.bankInstructions || '').trim(),
+        zelle,
+        venmo,
+        cashapp,
+        paypal,
+        cash,
+        bankInstructions,
         customPaymentUrl: String(m.customPaymentUrl || '').trim(),
+        enabled,
         stripeConnectReady: !!m.stripeConnectReady
       };
+    }
+
+    function getEnabledPersonalPaymentMethods(rawPayouts, isHe) {
+      const m = rawPayouts && typeof rawPayouts === 'object' ? rawPayouts : {};
+      const rawEnabled = (m.enabled && typeof m.enabled === 'object') ? m.enabled : null;
+      const specs = [
+        { key: 'venmo', detail: String(m.venmo || '').trim(), placeholder: isHe ? 'לדוגמה @username' : 'e.g. @username' },
+        { key: 'zelle', detail: String(m.zelle || '').trim(), placeholder: isHe ? 'טלפון או אימייל' : 'Phone or email' },
+        { key: 'cashapp', detail: String(m.cashapp || '').trim(), placeholder: isHe ? 'לדוגמה $cashtag' : 'e.g. $cashtag' },
+        { key: 'paypal', detail: String(m.paypal || '').trim(), placeholder: isHe ? 'אימייל או קישור' : 'Email or PayPal.me link' },
+        { key: 'cash', detail: String(m.cash || '').trim(), placeholder: isHe ? 'הוראות למזומן (לדוגמה בשיעור)' : 'e.g. Pay in person at lesson' }
+      ];
+      return specs
+        .filter(s => rawEnabled ? Boolean(rawEnabled[s.key]) : (Boolean(s.detail) || (s.key === 'cash' && /cash/i.test(String(m.bankInstructions || '')))))
+        .map(s => ({
+          ...s,
+          label: formatPersonalPaymentMethodLabel(s.key, isHe)
+        }));
+    }
+
+    function formatCoveredLessonsSummary(req, fallbackSessions, isHe) {
+      const lineItems = (req && Array.isArray(req.lineItems) && req.lineItems.length > 0)
+        ? req.lineItems
+        : (req && typeof req.line_items_json === 'string' ? (() => { try { const p = JSON.parse(req.line_items_json); return Array.isArray(p) ? p : []; } catch (_) { return []; } })() : []);
+      let items = lineItems;
+      if (items.length === 0 && Array.isArray(fallbackSessions) && fallbackSessions.length > 0) {
+        items = fallbackSessions.filter(s => {
+          if (!s) return false;
+          const st = String(s.status || '').toLowerCase();
+          if (st === 'scheduled' || st === 'canceled' || st === 'cancelled') return false;
+          const ps = String(s.paymentStatus || '').toLowerCase();
+          if (ps) return ps === 'unpaid' || ps === 'partial';
+          return Number(s.chargeCents ?? s.charge_cents ?? 0) > 0;
+        }).slice(0, 12);
+      }
+      if (!items.length) return '';
+      return items.slice(0, 8).map(item => {
+        const d = String(item.date || item.sessionDate || item.session_date || '').trim();
+        const t = String(item.time || item.startTime || item.start_time || '').trim();
+        let shortDate = d;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+          try {
+            const [y, mo, day] = d.split('-').map(Number);
+            shortDate = new Date(Date.UTC(y, mo - 1, day)).toLocaleDateString(isHe ? 'he-IL' : 'en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+          } catch (_) {}
+        }
+        return t ? `${shortDate} (${t})` : shortDate;
+      }).filter(Boolean).join(' · ') + (items.length > 8 ? ` +${items.length - 8}` : '');
+    }
+
+    var selectedPersonalPayMethodMap = {};
+
+    function selectPersonalPaymentMethod(pickerKey, method) {
+      selectedPersonalPayMethodMap[pickerKey] = String(method || '').toLowerCase();
+      if (typeof document !== 'undefined' && document.documentElement.classList.contains('parent-portal-active') && typeof renderParentPortalView === 'function') {
+        renderParentPortalView();
+      } else if (typeof renderStudentPortalView === 'function' && typeof isStudentPortalActive === 'function' && isStudentPortalActive()) {
+        renderStudentPortalView();
+      }
+      if (activePublicPaymentState && activePublicPaymentState.token && typeof renderPublicPaymentModalBody === 'function') {
+        renderPublicPaymentModalBody();
+      }
+    }
+
+    function renderPersonalLessonPaymentCardHtml({ student, ledger, payouts, stripeReady, isHe, isIndependent }) {
+      const pendingList = Array.isArray(ledger.pendingConfirmationRequests) ? ledger.pendingConfirmationRequests : [];
+      const openList = Array.isArray(ledger.openRequests) ? ledger.openRequests : [];
+      const seenIds = new Set();
+      const actionReqs = [];
+      [...pendingList, ...openList].forEach(r => {
+        if (!r || !r.id || seenIds.has(r.id)) return;
+        if (r.status !== 'open' && r.status !== 'pending_confirmation') return;
+        seenIds.add(r.id);
+        actionReqs.push(r);
+      });
+      if (actionReqs.length === 0 && Number(ledger.balanceOwedCents || 0) > 0) {
+        actionReqs.push({
+          id: '',
+          synthetic: true,
+          status: 'open',
+          amountCents: Math.round(Number(ledger.balanceOwedCents || 0)),
+          description: isHe ? 'יתרת שיעורים פתוחה' : 'Current Lesson Balance',
+          lineItems: []
+        });
+      }
+      if (actionReqs.length === 0) {
+        return `<p class="text-xs text-slate-400">${isHe ? 'אין תשלומים פתוחים כרגע.' : 'No unpaid lesson balance right now.'}</p>`;
+      }
+      const enabledMethods = getEnabledPersonalPaymentMethods(payouts, isHe);
+      const fallbackMethods = enabledMethods.length > 0
+        ? enabledMethods
+        : PERSONAL_PAYMENT_METHODS.map(k => ({ key: k, label: formatPersonalPaymentMethodLabel(k, isHe), detail: '' }));
+      const sessionsSrc = (student && (student.sessions || student.sessionInstances)) || [];
+
+      return actionReqs.map(req => {
+        const reqKey = req.id || `bal_${student.id}`;
+        const amountCents = Math.round(Number(req.amountCents ?? req.amount_cents ?? 0));
+        const covered = formatCoveredLessonsSummary(req, sessionsSrc, isHe);
+        const isPending = req.status === 'pending_confirmation';
+        const chosenKey = selectedPersonalPayMethodMap[reqKey] && fallbackMethods.some(m => m.key === selectedPersonalPayMethodMap[reqKey])
+          ? selectedPersonalPayMethodMap[reqKey]
+          : fallbackMethods[0].key;
+        const chosenObj = fallbackMethods.find(m => m.key === chosenKey) || fallbackMethods[0];
+        const reportedLbl = formatPersonalPaymentMethodLabel(req.reportedMethod || req.reported_method || '', isHe);
+
+        return `
+          <div class="p-4 rounded-2xl bg-slate-950 border ${isPending ? 'border-amber-400/45' : 'border-slate-800'} space-y-3 text-xs">
+            <div class="flex items-start justify-between gap-2 flex-wrap">
+              <div class="space-y-0.5 min-w-0 flex-1">
+                <div class="text-lg font-black text-white font-mono">${formatMoneyCents(amountCents)}</div>
+                ${covered
+                  ? `<div class="text-[11px] text-slate-300 leading-snug"><span class="text-slate-400">${isHe ? 'מכסה שיעורים:' : 'Covers:'}</span> ${escapeHtml(covered)}</div>`
+                  : `<div class="text-[11px] text-slate-400">${escapeHtml(req.description || (isHe ? 'יתרת שיעורים' : 'Tutoring Balance'))}</div>`}
+              </div>
+              <span class="px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${isPending ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-800 text-slate-200 border border-slate-700'}">
+                ${isPending ? (isHe ? 'ממתין לאישור המורה' : 'Waiting for Tutor Confirmation') : (isHe ? 'ממתין לתשלום' : 'Due Now')}
+              </span>
+            </div>
+
+            ${isPending ? `
+              <div class="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/30 text-[11px] text-amber-200">
+                ${isHe
+                  ? `דיווחת ששילמת${reportedLbl ? ` באמצעות ${escapeHtml(reportedLbl)}` : ''}. היתרה תתעדכן מיד כשהמורה יאשר קבלה.`
+                  : `You marked this paid${reportedLbl ? ` via ${escapeHtml(reportedLbl)}` : ''}. Your balance updates once your tutor confirms receipt.`}
+              </div>
+            ` : `
+              ${stripeReady && (req.pay_token || req.payToken) ? `
+                <button type="button" onclick="startStripeDirectLessonCheckout('${escapeHtml(req.pay_token || req.payToken)}', '${escapeHtml(req.id)}')" class="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold transition">
+                  ${isHe ? 'שלם בכרטיס אשראי' : 'Pay by Card'}
+                </button>
+              ` : ''}
+
+              <div class="space-y-2">
+                <div class="text-[11px] font-semibold text-slate-400">${isHe ? 'בחר אמצעי תשלום:' : 'Choose how you are paying:'}</div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${fallbackMethods.map(m => {
+                    const active = m.key === chosenObj.key;
+                    return `<button type="button" onclick="selectPersonalPaymentMethod('${escapeHtml(reqKey)}', '${escapeHtml(m.key)}')" class="px-3 py-1.5 rounded-xl text-[11px] font-bold border transition ${active ? 'bg-brand-600 text-white border-brand-500 keep-white' : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'}">${escapeHtml(m.label)}</button>`;
+                  }).join('')}
+                </div>
+
+                ${chosenObj.detail ? `
+                  <div class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">${escapeHtml(chosenObj.label)}</div>
+                      <div class="text-xs font-mono font-bold text-white break-all">${escapeHtml(chosenObj.detail)}</div>
+                    </div>
+                    <button type="button" onclick="copyToClipboardText('${escapeHtml(chosenObj.detail.replace(/'/g, "\\'"))}', '${isHe ? 'הועתק!' : 'Copied!'}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-bold shrink-0">
+                      ${isHe ? 'העתק' : 'Copy'}
+                    </button>
+                  </div>
+                ` : ''}
+
+                <button type="button" onclick="submitReportPaymentSent({ ${req.id ? `paymentRequestId: '${escapeHtml(req.id)}', ` : ''}studentId: '${escapeHtml(student.id)}', method: '${escapeHtml(chosenObj.key)}' })" class="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold transition flex items-center justify-center gap-1.5">
+                  <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                  <span>${isHe ? `שילמתי באמצעות ${escapeHtml(chosenObj.label)}` : `I Paid via ${escapeHtml(chosenObj.label)}`}</span>
+                </button>
+              </div>
+            `}
+          </div>
+        `;
+      }).join('');
+    }
+
+    if (typeof window !== 'undefined') {
+      window.formatPersonalPaymentMethodLabel = formatPersonalPaymentMethodLabel;
+      window.getEnabledPersonalPaymentMethods = getEnabledPersonalPaymentMethods;
+      window.formatCoveredLessonsSummary = formatCoveredLessonsSummary;
+      window.selectPersonalPaymentMethod = selectPersonalPaymentMethod;
+      window.renderPersonalLessonPaymentCardHtml = renderPersonalLessonPaymentCardHtml;
     }
 
     function computeLocalSessionCharge(rawOutcome, lessonRateCents, policy, opts, studentCustomPolicy) {
@@ -56118,17 +56429,32 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
               </button>
             </div>
 
-            <form onsubmit="saveTutorBillingPolicyFromModal(event, 'payouts')" class="space-y-2.5 p-4 rounded-2xl bg-slate-950 border border-slate-800">
-              <div class="font-bold text-white">${isHe ? 'אמצעי תשלום ישירים מחוץ לפלטפורמה (0% עמלה · אישור דו־שלבי)' : 'Direct Off-Platform Methods (0% Fee — Two-Step Parent + Tutor Confirm)'}</div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <input id="input-payout-zelle" type="text" value="${escapeHtml(payouts.zelle)}" placeholder="${isHe ? 'טלפון או אימייל Zelle / ביט / פייבוקס' : 'Zelle phone or email'}" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white" />
-                <input id="input-payout-venmo" type="text" value="${escapeHtml(payouts.venmo)}" placeholder="${isHe ? 'שם משתמש Venmo' : 'Venmo @handle'}" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white" />
-                <input id="input-payout-cashapp" type="text" value="${escapeHtml(payouts.cashapp)}" placeholder="${isHe ? 'מזהה CashApp' : 'CashApp $cashtag'}" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white" />
-                <input id="input-payout-paypal" type="text" value="${escapeHtml(payouts.paypal)}" placeholder="${isHe ? 'מייל / קישור PayPal' : 'PayPal email / handle'}" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white" />
+            <form onsubmit="saveTutorBillingPolicyFromModal(event, 'payouts')" class="space-y-3 p-4 rounded-2xl bg-slate-950 border border-slate-800">
+              <div class="font-bold text-white">${isHe ? 'אמצעי תשלום אישיים (0% עמלה · אישור דו־שלבי)' : 'Personal Payment Methods (0% Fee — Two-Step Confirm)'}</div>
+              <p class="text-[11px] text-slate-400">${isHe ? 'בחר באילו אמצעי תשלום אתה מקבל ושמור את הפרטים לכל אחד.' : 'Turn on the methods you accept and save your payment details for each.'}</p>
+              <div class="space-y-2">
+                ${[
+                  { key: 'venmo', label: 'Venmo', inputId: 'input-payout-venmo', chkId: 'chk-payout-venmo', val: payouts.venmo, ph: isHe ? 'שם משתמש Venmo (@handle)' : 'Venmo @handle' },
+                  { key: 'zelle', label: 'Zelle', inputId: 'input-payout-zelle', chkId: 'chk-payout-zelle', val: payouts.zelle, ph: isHe ? 'טלפון או אימייל Zelle' : 'Zelle phone or email' },
+                  { key: 'cashapp', label: 'Cash App', inputId: 'input-payout-cashapp', chkId: 'chk-payout-cashapp', val: payouts.cashapp, ph: isHe ? 'מזהה Cash App ($cashtag)' : 'Cash App $cashtag' },
+                  { key: 'paypal', label: 'PayPal', inputId: 'input-payout-paypal', chkId: 'chk-payout-paypal', val: payouts.paypal, ph: isHe ? 'אימייל או קישור PayPal' : 'PayPal email or PayPal.me link' },
+                  { key: 'cash', label: isHe ? 'מזומן' : 'Cash', inputId: 'input-payout-cash', chkId: 'chk-payout-cash', val: payouts.cash, ph: isHe ? 'הוראות למזומן (לדוגמה בשיעור)' : 'Cash instructions (e.g. pay in person)' }
+                ].map(m => {
+                  const isOn = Boolean(payouts.enabled && payouts.enabled[m.key]);
+                  return `
+                    <div class="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1.5">
+                      <label class="flex items-center justify-between gap-2 cursor-pointer">
+                        <span class="font-bold text-slate-100 text-xs">${escapeHtml(m.label)}</span>
+                        <input id="${m.chkId}" type="checkbox" ${isOn ? 'checked' : ''} class="w-4 h-4 accent-emerald-500 rounded" />
+                      </label>
+                      <input id="${m.inputId}" type="text" value="${escapeHtml(m.val)}" placeholder="${escapeHtml(m.ph)}" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-white text-xs" />
+                    </div>
+                  `;
+                }).join('')}
               </div>
-              <input id="input-payout-bank" type="text" value="${escapeHtml(payouts.bankInstructions)}" placeholder="${isHe ? 'הוראות למזומן, ביט או העברה בנקאית' : 'Cash, Check, or Bank Transfer instructions'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white" />
+              <input id="input-payout-bank" type="text" value="${escapeHtml(payouts.bankInstructions)}" placeholder="${isHe ? 'הוראות נוספות (צ׳ק / העברה בנקאית)' : 'Optional extra note (Check / Bank Transfer)'}" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white" />
               <div class="flex justify-end pt-1">
-                <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold">${isHe ? 'שמור פרטי תשלום' : 'Save Payout Handles'}</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold keep-white">${isHe ? 'שמור אמצעי תשלום' : 'Save Payment Methods'}</button>
               </div>
             </form>
 
@@ -56171,7 +56497,15 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
         payouts.venmo = (document.getElementById('input-payout-venmo')?.value || '').trim();
         payouts.cashapp = (document.getElementById('input-payout-cashapp')?.value || '').trim();
         payouts.paypal = (document.getElementById('input-payout-paypal')?.value || '').trim();
+        payouts.cash = (document.getElementById('input-payout-cash')?.value || '').trim();
         payouts.bankInstructions = (document.getElementById('input-payout-bank')?.value || '').trim();
+        payouts.enabled = {
+          venmo: Boolean(document.getElementById('chk-payout-venmo')?.checked),
+          zelle: Boolean(document.getElementById('chk-payout-zelle')?.checked),
+          cashapp: Boolean(document.getElementById('chk-payout-cashapp')?.checked),
+          paypal: Boolean(document.getElementById('chk-payout-paypal')?.checked),
+          cash: Boolean(document.getElementById('chk-payout-cash')?.checked)
+        };
       }
       APP_STATE.billingPolicy = policy;
       APP_STATE.payoutMethods = payouts;
@@ -56651,6 +56985,8 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
           saveStudentsToStorage(true);
         }
         if (typeof renderCalendar === 'function') renderCalendar();
+        if (typeof renderCommandCenter === 'function') renderCommandCenter();
+        if (typeof renderStudents === 'function') renderStudents();
         if (APP_STATE.activeStudentDrawerId === studentId) renderStudentDrawer(studentId, true);
         showToast('Payment confirmed & balance settled!');
       } catch (err) {
@@ -56666,12 +57002,16 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
           body: JSON.stringify({ action: 'reopen_request', paymentRequestId })
         });
         const student = (APP_STATE.students || []).find(s => s.id === studentId);
-        if (student && res && res.ledger) {
-          student.ledger = res.ledger;
+        if (student && res) {
+          if (res.ledger) student.ledger = res.ledger;
+          if (Array.isArray(res.payments)) student.recentPayments = res.payments;
+          if (Array.isArray(res.sessions)) student.sessionInstances = res.sessions;
           saveStudentsToStorage(true);
         }
+        if (typeof renderCommandCenter === 'function') renderCommandCenter();
+        if (typeof renderStudents === 'function') renderStudents();
         if (APP_STATE.activeStudentDrawerId === studentId) renderStudentDrawer(studentId, true);
-        showToast('Request kept open — waiting for receipt.');
+        showToast('Payment declined — request reopened.');
       } catch (err) {
         showToast((err && err.message) || 'Failed to reopen request.', true);
       }
@@ -56845,28 +57185,32 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
             ` : ''}
 
             <div class="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2.5">
-              <div class="font-bold text-white">Direct Zero-Fee Methods to ${escapeHtml(tutorDisplayName)}</div>
-              <div class="grid grid-cols-1 gap-1.5 text-[11px] text-slate-300">
-                ${payouts.zelle ? `<div><b>Zelle:</b> <span class="font-mono text-white">${escapeHtml(payouts.zelle)}</span></div>` : ''}
-                ${payouts.venmo ? `<div><b>Venmo:</b> <span class="font-mono text-white">${escapeHtml(payouts.venmo)}</span></div>` : ''}
-                ${payouts.cashapp ? `<div><b>CashApp:</b> <span class="font-mono text-white">${escapeHtml(payouts.cashapp)}</span></div>` : ''}
-                ${payouts.paypal ? `<div><b>PayPal:</b> <span class="font-mono text-white">${escapeHtml(payouts.paypal)}</span></div>` : ''}
-                ${payouts.bankInstructions ? `<div><b>Other:</b> ${escapeHtml(payouts.bankInstructions)}</div>` : ''}
-              </div>
-              <div class="pt-2 border-t border-slate-800 space-y-2">
-                <div class="font-bold text-amber-300">Already sent payment directly? Let your tutor know:</div>
-                <div class="flex items-center gap-2 flex-wrap">
-                  <select id="select-public-report-method" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
-                    <option value="zelle">Zelle</option>
-                    <option value="venmo">Venmo</option>
-                    <option value="cash">Cash</option>
-                    <option value="bank_transfer">Bank Transfer</option>
-                  </select>
-                  <button type="button" onclick="submitReportPaymentSent({ payToken: '${escapeHtml(st.token)}', methodElId: 'select-public-report-method' })" class="flex-1 py-2 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold">
-                    I Sent Payment ✓
-                  </button>
-                </div>
-              </div>
+              <div class="font-bold text-white">Personal Payment Methods for ${escapeHtml(tutorDisplayName)}</div>
+              ${(() => {
+                const pubCovered = formatCoveredLessonsSummary(req, [], false);
+                return pubCovered ? `<div class="text-[11px] text-slate-300"><span class="text-slate-400">Covers:</span> ${escapeHtml(pubCovered)}</div>` : '';
+              })()}
+              ${(() => {
+                const pubMethods = getEnabledPersonalPaymentMethods(payouts, false);
+                const optsList = pubMethods.length > 0 ? pubMethods : PERSONAL_PAYMENT_METHODS.map(k => ({ key: k, label: formatPersonalPaymentMethodLabel(k, false), detail: '' }));
+                return `
+                  <div class="grid grid-cols-1 gap-1.5 text-[11px] text-slate-300">
+                    ${optsList.filter(m => m.detail).map(m => `<div><b>${escapeHtml(m.label)}:</b> <span class="font-mono text-white">${escapeHtml(m.detail)}</span></div>`).join('')}
+                    ${payouts.bankInstructions ? `<div><b>Note:</b> ${escapeHtml(payouts.bankInstructions)}</div>` : ''}
+                  </div>
+                  <div class="pt-2 border-t border-slate-800 space-y-2">
+                    <div class="font-bold text-amber-300">Already sent payment directly? Let your tutor know:</div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <select id="select-public-report-method" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                        ${optsList.map(m => `<option value="${escapeHtml(m.key)}">${escapeHtml(m.label)}</option>`).join('')}
+                      </select>
+                      <button type="button" onclick="submitReportPaymentSent({ payToken: '${escapeHtml(st.token)}', methodElId: 'select-public-report-method' })" class="flex-1 py-2 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold">
+                        I Paid
+                      </button>
+                    </div>
+                  </div>
+                `;
+              })()}
             </div>
           `}
         </div>
@@ -56900,6 +57244,7 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
             action: 'report_sent',
             payToken: o.payToken || undefined,
             paymentRequestId: o.paymentRequestId || undefined,
+            studentId: o.studentId || undefined,
             method,
             note: o.note || ''
           })
@@ -57239,24 +57584,8 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
           </div>
 
           <div class="p-5 sm:p-6 rounded-3xl bg-slate-900/90 border border-slate-800 space-y-3 shadow-md">
-            <h3 class="text-base font-extrabold text-white">Open Payment Requests</h3>
-            ${openReqs.length === 0 ? `<p class="text-xs text-slate-400">No unpaid payment requests right now.</p>` : openReqs.map(req => `
-              <div class="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2.5 text-xs">
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <div>
-                    <div class="text-base font-black text-white font-mono">${formatMoneyCents(req.amount_cents ?? req.amountCents ?? 0)}</div>
-                    <div class="text-slate-400">${escapeHtml(req.description || 'Tutoring lessons')}</div>
-                  </div>
-                  <span class="px-2.5 py-1 rounded-full text-[10px] font-bold ${req.status === 'pending_confirmation' ? 'bg-amber-500/20 text-amber-300' : 'bg-indigo-500/20 text-indigo-300'}">${req.status === 'pending_confirmation' ? 'Waiting Tutor Confirmation' : 'Due Now'}</span>
-                </div>
-                ${req.status !== 'pending_confirmation' ? `
-                  <div class="flex items-center gap-2 flex-wrap">
-                    ${stripeReady && (req.pay_token || req.payToken) ? `<button type="button" onclick="startStripeDirectLessonCheckout('${escapeHtml(req.pay_token || req.payToken)}', '${escapeHtml(req.id)}')" class="px-3.5 py-2 rounded-xl bg-emerald-500 text-slate-950 font-extrabold">Pay by Card</button>` : ''}
-                    <button type="button" onclick="submitReportPaymentSent({ paymentRequestId: '${escapeHtml(req.id)}', method: 'zelle' })" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold">I Sent Payment (Zelle/Venmo/Cash)</button>
-                  </div>
-                ` : ''}
-              </div>
-            `).join('')}
+            <h3 class="text-base font-extrabold text-white">${isHe ? 'תשלום שיעורים' : 'Pay for Lessons'}</h3>
+            ${renderPersonalLessonPaymentCardHtml({ student: stu, ledger, payouts, stripeReady, isHe, isIndependent: true })}
           </div>
 
           ${recentPayments.length > 0 ? `
@@ -57973,27 +58302,10 @@ ${isHe ? 'Author the output in clear Hebrew (עברית).' : 'Author the output 
                 ` : ''}
                   `;
                 })()}
-                ${(ledger.openRequests || []).length > 0 ? `
-                  <div class="space-y-2">
-                    <div class="text-xs font-extrabold text-amber-300">${isHe ? 'בקשות תשלום פתוחות (0% עמלת פלטפורמה)' : 'Open Payment Requests (0% Platform Cut)'}</div>
-                    ${ledger.openRequests.map(req => `
-                      <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 flex-wrap text-xs">
-                        <div>
-                          <div class="font-mono font-black text-white text-sm">${formatMoneyCents(req.amount_cents ?? req.amountCents ?? 0)}</div>
-                          <div class="text-slate-400">${escapeHtml(req.description || (isHe ? 'יתרת שיעורים' : 'Lesson Balance'))} ${payouts.zelle ? `• Zelle: ${escapeHtml(payouts.zelle)}` : ''} ${payouts.venmo ? `• Venmo: ${escapeHtml(payouts.venmo)}` : ''}</div>
-                        </div>
-                        <div class="flex items-center gap-2 flex-wrap">
-                          ${req.status === 'pending_confirmation'
-                            ? `<span class="px-3 py-1.5 rounded-xl bg-amber-500/20 text-amber-200 font-bold">${isHe ? 'נשלח — ממתין לאישור המורה' : 'Sent — Awaiting Tutor Confirmation'}</span>`
-                            : `
-                              ${stripeReady && (req.pay_token || req.payToken) ? `<button type="button" onclick="startStripeDirectLessonCheckout('${escapeHtml(req.pay_token || req.payToken)}', '${escapeHtml(req.id)}')" class="px-3.5 py-2 rounded-xl bg-emerald-500 text-slate-950 font-extrabold">${isHe ? 'שלם בכרטיס' : 'Pay by Card'}</button>` : ''}
-                              <button type="button" onclick="submitReportPaymentSent({ paymentRequestId: '${escapeHtml(req.id)}', method: 'zelle' })" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold">${isHe ? 'שילמתי' : 'I Sent Payment'}</button>
-                            `}
-                        </div>
-                      </div>
-                    `).join('')}
-                  </div>
-                ` : ''}
+                <div class="space-y-2">
+                  <div class="text-xs font-extrabold text-amber-300">${isHe ? 'תשלום שיעורים (0% עמלת פלטפורמה)' : 'Pay for Lessons (0% Platform Cut)'}</div>
+                  ${renderPersonalLessonPaymentCardHtml({ student: stu, ledger, payouts, stripeReady, isHe, isIndependent: false })}
+                </div>
                 </div>
               </div>
             `;

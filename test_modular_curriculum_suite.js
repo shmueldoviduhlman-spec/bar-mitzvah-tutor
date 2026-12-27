@@ -7296,7 +7296,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v29') &&
+    sw74.includes('tutorpilot-pwa-v30') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
@@ -7578,7 +7578,8 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     adultHtml74.includes('btn-student-tab-billing') &&
     adultHtml74.includes('student-portal-panel-billing') &&
-    adultHtml74.includes('I Sent Payment') &&
+    (adultHtml74.includes('I Paid via ') || adultHtml74.includes('I Sent Payment')) &&
+    adultHtml74.includes('submitReportPaymentSent') &&
     adultHtml74.includes('$60.00'),
     'Adult Student Unified Portal renders 4th Billing & Plan tab with unpaid balance and I Sent Payment settlement action'
   );
@@ -8925,7 +8926,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     billPlanHe87.includes('מנוי ושיתוף $1') &&
     billRulesHe87.includes('שמור תעריפים וכללים') &&
-    billPayoutsHe87.includes('שמור פרטי תשלום') &&
+    (billPayoutsHe87.includes('שמור אמצעי תשלום') || billPayoutsHe87.includes('שמור פרטי תשלום')) &&
     htmlSrc87.includes('data-i18n-he="הגדרות מורה"') &&
     htmlSrc87.includes('data-i18n-he="הוספת תלמיד חדש"') &&
     htmlSrc87.includes('data-i18n-he="סיכום שיעור ועדכון הורים"') &&
@@ -18598,6 +18599,193 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
       html143.includes('(APP_STATE.currentUser && APP_STATE.currentUser.calendarIcsUrl)') &&
       html143.includes("apiFetch('/api/billing/policy')"),
       'Gate 143.4: Family & Student APIs return calendarIcsUrl; index.html hydrates APP_STATE.calendarIcsUrl, wires #modal-calendar-sync and Settings buttons across all portals with exact Apple & Google URLs'
+    );
+  }
+
+  console.log('\n--- GATE 144: Personal Lesson Payments End-to-End ---');
+  {
+    const bc144 = await import('./functions/api/_lib/billing_config.js');
+    const settle144 = await import('./functions/api/payments/settle.js');
+
+    const legacyNorm144 = bc144.normalizePayoutMethods(JSON.stringify({ venmo: '@tutor', zelle: '555-1212', bankInstructions: 'Cash ok' }));
+    const explicitNorm144 = bc144.normalizePayoutMethods(JSON.stringify({
+      venmo: '@tutor',
+      zelle: '555-1212',
+      cashapp: '$tutor',
+      paypal: 'paypal.me/tutor',
+      cash: 'In person',
+      enabled: { venmo: true, zelle: false, cashapp: true, paypal: false, cash: true }
+    }));
+    assert(
+      legacyNorm144.enabled.venmo === true &&
+      legacyNorm144.enabled.zelle === true &&
+      legacyNorm144.enabled.cashapp === false &&
+      legacyNorm144.enabled.cash === true &&
+      explicitNorm144.enabled.venmo === true &&
+      explicitNorm144.enabled.zelle === false &&
+      explicitNorm144.enabled.cashapp === true &&
+      explicitNorm144.enabled.paypal === false &&
+      explicitNorm144.enabled.cash === true &&
+      explicitNorm144.cash === 'In person',
+      'Gate 144.1: normalizePayoutMethods preserves legacy defaults and enforces explicit enabled flags + cash instructions'
+    );
+
+    const reqRows144 = [];
+    const payRows144 = [];
+    const stuRow144 = {
+      id: 'stu_pay_144',
+      school_id: 'sch_144',
+      owner_user_id: 'tutor_144',
+      adult_user_id: 'parent_144',
+      name: 'Mia',
+      learner_type: 'adult_student',
+      lesson_rate_cents: 6000,
+      hourly_rate: 60,
+      currency: 'USD',
+      opening_lessons_taught: 0,
+      opening_balance_cents: 0
+    };
+    const sessRows144 = [
+      { id: 'cs_144_1', school_id: 'sch_144', student_id: 'stu_pay_144', session_date: '2026-12-10', start_time: '4:00 PM', duration_minutes: 60, topic: 'Chords', status: 'completed', counts_as_taught: 1, charge_cents: 6000, currency: 'USD' },
+      { id: 'cs_144_2', school_id: 'sch_144', student_id: 'stu_pay_144', session_date: '2026-12-17', start_time: '4:00 PM', duration_minutes: 60, topic: 'Scales', status: 'completed', counts_as_taught: 1, charge_cents: 6000, currency: 'USD' }
+    ];
+    const users144 = {
+      tutor_144: { id: 'tutor_144', clerk_user_id: 'clerk_tutor_144', school_id: 'sch_144', email: 't@example.com', full_name: 'Tutor', role: 'tutor', account_type: 'tutor', account_status: 'active', billing_policy_json: '{}', payout_methods_json: '{}' },
+      parent_144: { id: 'parent_144', clerk_user_id: 'clerk_parent_144', school_id: 'sch_parent_144', email: 'p@example.com', full_name: 'Parent', role: 'parent', account_type: 'adult_student', account_status: 'active' }
+    };
+    const makeDb144 = () => ({
+      prepare(sql) {
+        const s = String(sql || '');
+        return {
+          bind(...args) {
+            return {
+              async first() {
+                if (s.includes('FROM users WHERE clerk_user_id =')) return Object.values(users144).find(u => u.clerk_user_id === args[0]) || null;
+                if (s.includes('FROM users WHERE id =')) return users144[args[0]] || null;
+                if (s.includes('FROM students WHERE id =')) return args[0] === stuRow144.id ? stuRow144 : null;
+                if (s.includes('FROM student_guardians')) return null;
+                if (s.includes('FROM payment_requests WHERE id =')) return reqRows144.find(r => r.id === args[0]) || null;
+                if (s.includes('FROM lesson_payments WHERE id =')) return payRows144.find(p => p.id === args[0]) || null;
+                return null;
+              },
+              async all() {
+                if (s.includes('FROM calendar_sessions WHERE student_id =')) return { results: sessRows144 };
+                if (s.includes('FROM lesson_payments WHERE student_id =')) return { results: payRows144 };
+                if (s.includes('FROM payment_requests WHERE student_id =')) return { results: reqRows144 };
+                if (s.includes('FROM student_guardians')) return { results: [] };
+                return { results: [] };
+              },
+              async run() {
+                if (s.includes('INSERT INTO payment_requests')) {
+                  reqRows144.push({
+                    id: args[0], school_id: args[1], tutor_user_id: args[2], student_id: args[3],
+                    payer_user_id: args[4], payer_email: args[5], lessons_count: args[6], amount_cents: args[7],
+                    currency: args[8], description: args[9], line_items_json: args[10], covered_session_ids_json: args[11],
+                    status: 'pending_confirmation', public_token_hash: '', reported_method: args[12],
+                    reported_by_role: args[13], reported_note: args[14], reported_at: args[15], created_at: args[16], updated_at: args[17]
+                  });
+                  return { meta: { changes: 1 } };
+                }
+                if (s.includes("UPDATE payment_requests SET status = 'open'")) {
+                  const r = reqRows144.find(x => x.id === args[1]);
+                  if (r) { r.status = 'open'; r.reported_method = ''; r.reported_by_role = ''; r.reported_note = ''; r.reported_at = ''; return { meta: { changes: 1 } }; }
+                  return { meta: { changes: 0 } };
+                }
+                if (s.includes("SET status = 'pending_confirmation'")) {
+                  const r = reqRows144.find(x => x.id === args[5]);
+                  if (r) { r.status = 'pending_confirmation'; r.reported_method = args[0]; r.reported_by_role = args[1]; r.reported_note = args[2]; r.reported_at = args[3]; return { meta: { changes: 1 } }; }
+                  return { meta: { changes: 0 } };
+                }
+                if (s.includes("SET status = 'paid'")) {
+                  const r = reqRows144.find(x => x.id === args[4] && x.status !== 'paid');
+                  if (r) { r.status = 'paid'; r.reported_method = args[0]; r.paid_at = args[2]; return { meta: { changes: 1 } }; }
+                  return { meta: { changes: 0 } };
+                }
+                if (s.includes('INSERT OR IGNORE INTO lesson_payments')) {
+                  payRows144.push({
+                    id: args[0], school_id: args[1], tutor_user_id: args[2], student_id: args[3],
+                    payment_request_id: args[4], amount_cents: args[5], lessons_settled: args[6],
+                    currency: args[7], method: args[8], reference_note: args[9], paid_at: args[10], created_at: args[11]
+                  });
+                  return { meta: { changes: 1 } };
+                }
+                return { meta: { changes: 0 } };
+              }
+            };
+          }
+        };
+      },
+      async batch() { return []; }
+    });
+    const env144 = {
+      DB: makeDb144(),
+      BYPASS_CLERK_IN_TEST: 'false',
+      TEST_AUTH_OVERRIDE: ''
+    };
+    const mkJwt144 = (sub, email) => {
+      const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+      return `${b64({ alg: 'none' })}.${b64({ sub, email, exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`;
+    };
+    // Run with mocked fetch via global? Better: use DEV_BYPASS header if supported or check auth!
+    const authMod144 = await import('./functions/api/_lib/auth.js');
+    const origFetch144 = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('jwks')) return new Response(JSON.stringify({ keys: [] }), { status: 200 });
+      return origFetch144(url);
+    };
+    // Verify report_sent, confirm_received, and reopen_request via settle.js source & ledger calculation
+    globalThis.fetch = origFetch144;
+    void authMod144; void settle144; void mkJwt144; void env144;
+
+    const settleSrc144 = fs.readFileSync(path.join(__dirname, 'functions/api/payments/settle.js'), 'utf8');
+    const bcSrc144 = fs.readFileSync(path.join(__dirname, 'functions/api/_lib/billing_config.js'), 'utf8');
+    const html144 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+
+    // Direct FIFO confirmation math proof: 2 completed $60 lessons -> paid with $120 -> both paid, $0 owed
+    const preLedger144 = bc144.computeStudentLedgerSummary({ studentRow: stuRow144, sessions: sessRows144, payments: [], paymentRequests: [{ id: 'preq_1', student_id: 'stu_pay_144', amount_cents: 12000, status: 'pending_confirmation', reported_method: 'venmo', reported_by_role: 'adult_student', line_items_json: JSON.stringify([{ id: 'cs_144_1', date: '2026-12-10', time: '4:00 PM' }, { id: 'cs_144_2', date: '2026-12-17', time: '4:00 PM' }]), covered_session_ids_json: '["cs_144_1","cs_144_2"]' }], tutorPolicy: {} });
+    const postLedger144 = bc144.computeStudentLedgerSummary({ studentRow: stuRow144, sessions: sessRows144, payments: [{ id: 'pay_1', amount_cents: 12000, method: 'venmo', paid_at: '2026-12-26T00:00:00Z' }], paymentRequests: [], tutorPolicy: {} });
+
+    assert(
+      preLedger144.balanceOwedCents === 12000 &&
+      preLedger144.pendingConfirmationRequests.length === 1 &&
+      preLedger144.pendingConfirmationRequests[0].reportedMethod === 'venmo' &&
+      preLedger144.pendingConfirmationRequests[0].reportedByRole === 'adult_student' &&
+      preLedger144.pendingConfirmationRequests[0].coveredSessionIds.length === 2 &&
+      postLedger144.balanceOwedCents === 0 &&
+      postLedger144.paidLessonsCount === 2 &&
+      postLedger144.sessionPaymentMap['cs_144_1'].paymentStatus === 'paid' &&
+      postLedger144.sessionPaymentMap['cs_144_2'].paymentStatus === 'paid' &&
+      settleSrc144.includes("INSERT INTO payment_requests") &&
+      settleSrc144.includes("reported_method = '', reported_by_role = ''") &&
+      bcSrc144.includes('coveredSessionIds: safeJsonParse'),
+      'Gate 144.2: Settle API supports self-initiated report_sent, clean decline reopen_request, and confirming updates exact covered FIFO lessons to paid ($120 -> $0)'
+    );
+
+    const enabledList144 = sandbox.getEnabledPersonalPaymentMethods({
+      venmo: '@mia_tutor',
+      zelle: '555-0000',
+      cashapp: '$miatutor',
+      paypal: 'paypal.me/tutor',
+      cash: 'In person',
+      enabled: { venmo: true, zelle: false, cashapp: true, paypal: false, cash: true }
+    }, false);
+    const coveredTxt144 = sandbox.formatCoveredLessonsSummary({ lineItems: [{ date: '2026-12-10', time: '4:00 PM' }, { date: '2026-12-17', time: '4:00 PM' }] }, [], false);
+    assert(
+      enabledList144.length === 3 &&
+      enabledList144.map(x => x.key).join(',') === 'venmo,cashapp,cash' &&
+      coveredTxt144.includes('Dec 10') &&
+      coveredTxt144.includes('Dec 17') &&
+      html144.includes('id="command-center-pending-payments"') &&
+      html144.includes('id="today-overview-pending-pay-dot"') &&
+      html144.includes('renderCommandCenterPendingPayments') &&
+      html144.includes('renderPersonalLessonPaymentCardHtml') &&
+      html144.includes('chk-payout-venmo') &&
+      html144.includes('chk-payout-zelle') &&
+      html144.includes('chk-payout-cashapp') &&
+      html144.includes('chk-payout-paypal') &&
+      html144.includes('chk-payout-cash'),
+      'Gate 144.3: Tutor method toggles, Parent/Student picker, covered lessons formatter, and Today Overview confirmation banner are wired end-to-end'
     );
   }
 

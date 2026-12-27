@@ -1,6 +1,6 @@
 import { handleOptions, jsonResponse } from '../_lib/cors.js';
 import { requireClerkAuth, requireTutorAuth } from '../_lib/auth.js';
-import { ensureM142Schema, formatMoneyCents } from '../_lib/billing_config.js';
+import { ensureM142Schema, formatMoneyCents, safeJsonParse } from '../_lib/billing_config.js';
 import { sha256Hex } from '../_lib/crypto.js';
 import { loadStudentBillingSnapshot } from '../_lib/ledger_ops.js';
 
@@ -31,34 +31,126 @@ export async function onRequestPost(context) {
   if (action === 'report_sent') {
     const payToken = String((body && body.payToken) || '').trim();
     const requestId = String((body && body.paymentRequestId) || '').trim();
+    const studentIdInput = String((body && body.studentId) || '').trim();
     const methodRaw = String((body && body.method) || 'zelle').trim().toLowerCase();
     const method = VALID_METHODS.has(methodRaw) ? methodRaw : 'other';
     const note = String((body && body.note) || '').trim().slice(0, 300);
 
     let reqRow = null;
+    let stuRow = null;
     let reporterRole = 'parent';
 
     if (payToken) {
       const hash = await sha256Hex(payToken);
       reqRow = await env.DB.prepare('SELECT * FROM payment_requests WHERE public_token_hash = ?').bind(hash).first();
+      if (reqRow) {
+        stuRow = await env.DB.prepare('SELECT * FROM students WHERE id = ?').bind(reqRow.student_id).first();
+      }
     } else {
       const clerkAuth = await requireClerkAuth({ request, env });
       if (clerkAuth.errorResponse) return clerkAuth.errorResponse;
       const user = clerkAuth.user;
       reporterRole = user.account_type === 'adult_student' ? 'adult_student' : 'parent';
 
-      reqRow = await env.DB.prepare('SELECT * FROM payment_requests WHERE id = ?').bind(requestId).first();
-      if (reqRow) {
-        const stuRow = await env.DB.prepare('SELECT id, school_id, adult_user_id FROM students WHERE id = ?').bind(reqRow.student_id).first();
+      if (requestId) {
+        reqRow = await env.DB.prepare('SELECT * FROM payment_requests WHERE id = ?').bind(requestId).first();
+      }
+      const targetStudentId = (reqRow && reqRow.student_id) || studentIdInput;
+      if (targetStudentId) {
+        stuRow = await env.DB.prepare('SELECT * FROM students WHERE id = ?').bind(targetStudentId).first();
         const guardianRow = await env.DB.prepare(
           'SELECT id FROM student_guardians WHERE student_id = ? AND guardian_user_id = ?'
-        ).bind(reqRow.student_id, user.id).first();
+        ).bind(targetStudentId, user.id).first();
         const authorized = Boolean(
           guardianRow ||
           (stuRow && stuRow.adult_user_id === user.id) ||
           (stuRow && stuRow.school_id === user.school_id)
         );
         if (!authorized) return jsonResponse({ error: 'Forbidden' }, 403, request, env);
+      }
+
+      // Self-initiated balance report when no open payment request ID exists yet
+      if (!reqRow && stuRow) {
+        const snapshot = await loadStudentBillingSnapshot(env.DB, stuRow);
+        const owedCents = Math.round(Number((snapshot.ledger && snapshot.ledger.balanceOwedCents) || 0));
+        if (owedCents <= 0) {
+          return jsonResponse({ error: 'No unpaid balance found to report.' }, 400, request, env);
+        }
+        const payMap = (snapshot.ledger && snapshot.ledger.sessionPaymentMap) || {};
+        const billableSessions = (snapshot.sessions || [])
+          .filter(s => {
+            if (!s || s.status === 'scheduled' || s.status === 'canceled' || s.status === 'cancelled') return false;
+            const fifoEntry = payMap[s.id];
+            if (fifoEntry) return fifoEntry.paymentStatus === 'unpaid' || fifoEntry.paymentStatus === 'partial';
+            return Number(s.charge_cents || 0) > 0;
+          })
+          .slice(0, 30)
+          .map(s => {
+            const fifoEntry = payMap[s.id];
+            return {
+              id: s.id,
+              date: s.session_date,
+              time: s.start_time,
+              status: s.status,
+              paymentStatus: fifoEntry ? fifoEntry.paymentStatus : 'unpaid',
+              topic: s.topic || '',
+              chargeCents: Number(s.charge_cents || 0),
+              unpaidCents: fifoEntry ? fifoEntry.unpaidCents : Number(s.charge_cents || 0)
+            };
+          });
+        const existingMatch = ((snapshot.ledger && snapshot.ledger.openRequests) || []).find(r =>
+          r && r.status === 'open' && Math.round(Number(r.amountCents || 0)) === owedCents
+        );
+        if (existingMatch) {
+          reqRow = await env.DB.prepare('SELECT * FROM payment_requests WHERE id = ?').bind(existingMatch.id).first();
+        } else {
+          const newReqId = 'preq_' + crypto.randomUUID().replace(/-/g, '').slice(0, 18);
+          const currency = String((snapshot.ledger && snapshot.ledger.currency) || 'USD').toUpperCase();
+          const rateCents = Number((snapshot.ledger && snapshot.ledger.effectiveRateCents) || 0);
+          const lessonsCount = rateCents > 0 ? Math.round((owedCents / rateCents) * 100) / 100 : Number((snapshot.ledger && snapshot.ledger.lessonsOwed) || 0);
+          const desc = `${stuRow.name} — Tutoring Balance (${formatMoneyCents(owedCents, currency)})`;
+          await env.DB.prepare(
+            `INSERT INTO payment_requests (
+              id, school_id, tutor_user_id, student_id, payer_user_id, payer_email,
+              lessons_count, amount_cents, currency, description, line_items_json,
+              covered_session_ids_json, status, public_token_hash,
+              reported_method, reported_by_role, reported_note, reported_at,
+              created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_confirmation', '', ?, ?, ?, ?, ?, ?)`
+          ).bind(
+            newReqId,
+            stuRow.school_id,
+            stuRow.owner_user_id,
+            stuRow.id,
+            user.id,
+            user.email || '',
+            lessonsCount,
+            owedCents,
+            currency,
+            desc,
+            JSON.stringify(billableSessions),
+            JSON.stringify(billableSessions.map(x => x.id)),
+            method,
+            reporterRole,
+            note,
+            nowIso,
+            nowIso,
+            nowIso
+          ).run();
+          const created = await env.DB.prepare('SELECT * FROM payment_requests WHERE id = ?').bind(newReqId).first();
+          const postSnap = await loadStudentBillingSnapshot(env.DB, stuRow);
+          return jsonResponse({
+            ok: true,
+            action: 'report_sent',
+            paymentRequest: created ? {
+              ...created,
+              lineItems: safeJsonParse(created.line_items_json, []),
+              coveredSessionIds: safeJsonParse(created.covered_session_ids_json, [])
+            } : null,
+            ledger: postSnap.ledger,
+            message: `Reported ${formatMoneyCents(owedCents, currency)} via ${method}. Awaiting tutor confirmation.`
+          }, 200, request, env);
+        }
       }
     }
 
@@ -79,10 +171,16 @@ export async function onRequestPost(context) {
     ).bind(method, reporterRole, note, nowIso, nowIso, reqRow.id).run();
 
     const updated = await env.DB.prepare('SELECT * FROM payment_requests WHERE id = ?').bind(reqRow.id).first();
+    const postSnap = stuRow ? await loadStudentBillingSnapshot(env.DB, stuRow).catch(() => null) : null;
     return jsonResponse({
       ok: true,
       action: 'report_sent',
-      paymentRequest: updated,
+      paymentRequest: updated ? {
+        ...updated,
+        lineItems: safeJsonParse(updated.line_items_json, []),
+        coveredSessionIds: safeJsonParse(updated.covered_session_ids_json, [])
+      } : null,
+      ledger: postSnap ? postSnap.ledger : undefined,
       message: `Reported ${formatMoneyCents(reqRow.amount_cents, reqRow.currency)} via ${method}. Awaiting tutor confirmation.`
     }, 200, request, env);
   }
@@ -171,12 +269,25 @@ export async function onRequestPost(context) {
     if (reqRow.status === 'paid') return jsonResponse({ error: 'Already paid requests cannot be modified' }, 400, request, env);
 
     const nextStatus = action === 'cancel_request' ? 'canceled' : 'open';
-    await env.DB.prepare(
-      'UPDATE payment_requests SET status = ?, updated_at = ? WHERE id = ?'
-    ).bind(nextStatus, nowIso, reqRow.id).run();
+    if (action === 'reopen_request') {
+      await env.DB.prepare(
+        "UPDATE payment_requests SET status = 'open', reported_method = '', reported_by_role = '', reported_note = '', reported_at = '', updated_at = ? WHERE id = ?"
+      ).bind(nowIso, reqRow.id).run();
+    } else {
+      await env.DB.prepare(
+        'UPDATE payment_requests SET status = ?, updated_at = ? WHERE id = ?'
+      ).bind(nextStatus, nowIso, reqRow.id).run();
+    }
     const stuRow = await env.DB.prepare('SELECT * FROM students WHERE id = ?').bind(reqRow.student_id).first();
     const snap = await loadStudentBillingSnapshot(env.DB, stuRow);
-    return jsonResponse({ ok: true, action, status: nextStatus, ledger: snap.ledger }, 200, request, env);
+    return jsonResponse({
+      ok: true,
+      action,
+      status: nextStatus,
+      ledger: snap.ledger,
+      payments: (snap.payments || []).slice(0, 50),
+      sessions: (snap.sessions || []).slice(0, 250)
+    }, 200, request, env);
   }
 
   // Edit an open or pending payment request amount/description manually
