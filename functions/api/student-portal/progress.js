@@ -120,6 +120,32 @@ export async function onRequestPost(context) {
     };
   };
 
+  const sanitizeStudentAudioList = (rawList, fallbackUrl, fallbackAt) => {
+    const out = [];
+    const seen = new Set();
+    const pushItem = (rawUrl, rawAt, rawId) => {
+      const url = sanitizeStudentAudioUrl(rawUrl);
+      if (!url || seen.has(url)) return;
+      seen.add(url);
+      out.push({
+        id: String(rawId || `srec_${out.length + 1}`).slice(0, 64),
+        url,
+        createdAt: String(rawAt || new Date().toISOString()).slice(0, 40)
+      });
+    };
+    if (Array.isArray(rawList)) {
+      for (const item of rawList) {
+        if (item && typeof item === 'object') {
+          pushItem(item.url || item.audioUrl, item.createdAt || item.at, item.id);
+        } else if (typeof item === 'string') {
+          pushItem(item, fallbackAt, '');
+        }
+      }
+    }
+    if (fallbackUrl) pushItem(fallbackUrl, fallbackAt, 'legacy');
+    return out.slice(-10);
+  };
+
   const mergeHomeworkDailyLogs = (existingLogs, incomingLogs, minDurationSeconds = 0) => {
     const base = (existingLogs && typeof existingLogs === 'object' && !Array.isArray(existingLogs)) ? { ...existingLogs } : {};
     if (!incomingLogs || typeof incomingLogs !== 'object' || Array.isArray(incomingLogs)) return base;
@@ -133,19 +159,33 @@ export async function onRequestPost(context) {
       const mergedLogged = Boolean(prev.logged || entry.logged || reachedDuration);
       const nextConf = sanitizeConfidence(entry.confidence) || sanitizeConfidence(prev.confidence);
       const clearAudio = Boolean(entry.clearStudentAudio);
-      const nextAudioUrl = clearAudio
-        ? ''
-        : (sanitizeStudentAudioUrl(entry.studentAudioUrl) || sanitizeStudentAudioUrl(prev.studentAudioUrl));
-      const nextAudioAt = nextAudioUrl
-        ? String(entry.studentAudioAt || prev.studentAudioAt || new Date().toISOString()).slice(0, 40)
-        : '';
+      const deletedSet = new Set(
+        Array.isArray(entry.deletedAudioUrls)
+          ? entry.deletedAudioUrls.map(u => sanitizeStudentAudioUrl(u)).filter(Boolean)
+          : []
+      );
+      let mergedAudioList = [];
+      if (!clearAudio) {
+        const prevList = sanitizeStudentAudioList(prev.studentAudioList, prev.studentAudioUrl, prev.studentAudioAt);
+        const inList = sanitizeStudentAudioList(entry.studentAudioList, entry.studentAudioUrl, entry.studentAudioAt);
+        const seen = new Set();
+        for (const rec of [...prevList, ...inList]) {
+          if (!rec.url || deletedSet.has(rec.url) || seen.has(rec.url)) continue;
+          seen.add(rec.url);
+          mergedAudioList.push(rec);
+        }
+        mergedAudioList = mergedAudioList.slice(-10);
+      }
+      const latestRec = mergedAudioList.length > 0 ? mergedAudioList[mergedAudioList.length - 1] : null;
+      const nextAudioUrl = latestRec ? latestRec.url : '';
+      const nextAudioAt = latestRec ? latestRec.createdAt : '';
       base[dayKey] = {
         activeSeconds: bestSec,
         logged: mergedLogged,
         loggedAt: mergedLogged ? String(entry.loggedAt || prev.loggedAt || new Date().toISOString()).slice(0, 40) : '',
         source: String(entry.source || prev.source || 'auto').slice(0, 24),
         ...(nextConf ? { confidence: nextConf } : {}),
-        ...(nextAudioUrl ? { studentAudioUrl: nextAudioUrl, studentAudioAt: nextAudioAt } : {})
+        ...(nextAudioUrl ? { studentAudioUrl: nextAudioUrl, studentAudioAt: nextAudioAt, studentAudioList: mergedAudioList } : {})
       };
     }
     const keys = Object.keys(base).sort();

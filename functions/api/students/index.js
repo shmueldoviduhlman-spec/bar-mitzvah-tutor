@@ -229,10 +229,21 @@ export function buildStudentDbFields(body, existingRow, user) {
     for (const [dKey, exLog] of Object.entries(existingSkills.homework.dailyLogs || {})) {
       const inLog = incomingHw.dailyLogs && incomingHw.dailyLogs[dKey];
       if (inLog && exLog && typeof inLog === 'object' && typeof exLog === 'object') {
+        const exAudioList = Array.isArray(exLog.studentAudioList) ? exLog.studentAudioList : (exLog.studentAudioUrl ? [{ id: 'legacy', url: exLog.studentAudioUrl, createdAt: exLog.studentAudioAt || '' }] : []);
+        const inAudioList = Array.isArray(inLog.studentAudioList) ? inLog.studentAudioList : (inLog.studentAudioUrl ? [{ id: 'legacy', url: inLog.studentAudioUrl, createdAt: inLog.studentAudioAt || '' }] : []);
+        const mergedAudioList = [];
+        const seenAudio = new Set();
+        for (const rec of [...exAudioList, ...inAudioList]) {
+          if (rec && rec.url && !seenAudio.has(rec.url)) {
+            seenAudio.add(rec.url);
+            mergedAudioList.push(rec);
+          }
+        }
         mergedLogs[dKey] = {
           ...exLog,
           ...inLog,
-          studentAudioUrl: inLog.studentAudioUrl || exLog.studentAudioUrl || '',
+          studentAudioUrl: inLog.studentAudioUrl || exLog.studentAudioUrl || (mergedAudioList[mergedAudioList.length - 1]?.url || ''),
+          ...(mergedAudioList.length > 0 ? { studentAudioList: mergedAudioList.slice(-10) } : {}),
           practiced: Boolean(inLog.practiced || exLog.practiced)
         };
       }

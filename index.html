@@ -11802,14 +11802,28 @@
           if (!le || typeof le !== 'object') return;
           const se = (out[dayKey] && typeof out[dayKey] === 'object') ? out[dayKey] : {};
           const mergedLogged = Boolean(se.logged || le.logged);
-          const mergedAudioUrl = le.clearStudentAudio ? '' : (le.studentAudioUrl || se.studentAudioUrl || '');
+          const delSet = new Set(Array.isArray(le.deletedAudioUrls) ? le.deletedAudioUrls : []);
+          const seList = Array.isArray(se.studentAudioList) ? se.studentAudioList : (se.studentAudioUrl ? [{ id: 'legacy', url: se.studentAudioUrl, createdAt: se.studentAudioAt || '' }] : []);
+          const leList = Array.isArray(le.studentAudioList) ? le.studentAudioList : (le.studentAudioUrl ? [{ id: 'legacy', url: le.studentAudioUrl, createdAt: le.studentAudioAt || '' }] : []);
+          let mergedAudioList = [];
+          if (!le.clearStudentAudio) {
+            const seenU = new Set();
+            [...seList, ...leList].forEach(r => {
+              if (r && r.url && !delSet.has(r.url) && !seenU.has(r.url)) {
+                seenU.add(r.url);
+                mergedAudioList.push(r);
+              }
+            });
+            mergedAudioList = mergedAudioList.slice(-10);
+          }
+          const latestRec = mergedAudioList.length > 0 ? mergedAudioList[mergedAudioList.length - 1] : null;
           out[dayKey] = {
             ...se,
             ...le,
             activeSeconds: Math.max(Number(se.activeSeconds || 0), Number(le.activeSeconds || 0)),
             logged: mergedLogged,
             loggedAt: mergedLogged ? (se.loggedAt || le.loggedAt || new Date().toISOString()) : '',
-            ...(mergedAudioUrl ? { studentAudioUrl: mergedAudioUrl, studentAudioAt: le.studentAudioAt || se.studentAudioAt || new Date().toISOString() } : {})
+            ...(latestRec ? { studentAudioUrl: latestRec.url, studentAudioAt: latestRec.createdAt || new Date().toISOString(), studentAudioList: mergedAudioList } : {})
           };
         });
         return out;
@@ -13641,10 +13655,16 @@
         if (!target.dailyLogs || typeof target.dailyLogs !== 'object') target.dailyLogs = {};
         const dayKey = getLocalPracticeDayKey(new Date());
         const prev = target.dailyLogs[dayKey] || { activeSeconds: 0, logged: false, loggedAt: '', source: 'student_audio' };
+        const nowIso = new Date().toISOString();
+        const existingList = Array.isArray(prev.studentAudioList)
+          ? prev.studentAudioList.filter(r => r && r.url)
+          : (prev.studentAudioUrl ? [{ id: 'legacy', url: prev.studentAudioUrl, createdAt: prev.studentAudioAt || '' }] : []);
+        const nextList = [...existingList.filter(r => r.url !== savedUrl), { id: `srec_${Date.now()}`, url: savedUrl, createdAt: nowIso }].slice(-10);
         target.dailyLogs[dayKey] = {
           ...prev,
           studentAudioUrl: savedUrl,
-          studentAudioAt: new Date().toISOString()
+          studentAudioAt: nowIso,
+          studentAudioList: nextList
         };
         delete target.dailyLogs[dayKey].clearStudentAudio;
         if (!liveCtx.isPreview || liveCtx.isLiveEditable) await pushStudentPortalProgress();
@@ -13654,7 +13674,7 @@
       renderStudentPortalView();
     }
 
-    async function deleteStudentHomeworkSelfRecord(itemId) {
+    async function deleteStudentHomeworkSelfRecord(itemId, explicitUrl) {
       const targetId = itemId || activeStudentPortalHwId || '__primary__';
       const { stu, isPreview, isLiveEditable } = getStudentPortalActiveContext();
       if (!stu) return;
@@ -13664,21 +13684,49 @@
       }
       const target = getHomeworkItemRef(stu, targetId);
       if (!target || !target.dailyLogs || typeof target.dailyLogs !== 'object') return;
+      const targetUrl = String(explicitUrl || '').trim();
       const clearedKeys = [];
       for (const [dk, entry] of Object.entries(target.dailyLogs)) {
-        if (entry && typeof entry === 'object' && entry.studentAudioUrl) {
+        if (!entry || typeof entry !== 'object') continue;
+        const curList = Array.isArray(entry.studentAudioList)
+          ? entry.studentAudioList.filter(r => r && r.url)
+          : (entry.studentAudioUrl ? [{ id: 'legacy', url: entry.studentAudioUrl, createdAt: entry.studentAudioAt || '' }] : []);
+        if (curList.length === 0 && !entry.studentAudioUrl) continue;
+        if (targetUrl) {
+          const hadMatch = curList.some(r => r.url === targetUrl) || entry.studentAudioUrl === targetUrl;
+          if (!hadMatch) continue;
+          const remaining = curList.filter(r => r.url !== targetUrl);
+          entry.deletedAudioUrls = [...new Set([...(Array.isArray(entry.deletedAudioUrls) ? entry.deletedAudioUrls : []), targetUrl])];
+          if (remaining.length > 0) {
+            entry.studentAudioList = remaining;
+            entry.studentAudioUrl = remaining[remaining.length - 1].url;
+            entry.studentAudioAt = remaining[remaining.length - 1].createdAt || '';
+            delete entry.clearStudentAudio;
+          } else {
+            delete entry.studentAudioList;
+            delete entry.studentAudioUrl;
+            delete entry.studentAudioAt;
+            entry.clearStudentAudio = true;
+          }
+          clearedKeys.push(dk);
+        } else {
+          delete entry.studentAudioList;
           delete entry.studentAudioUrl;
           delete entry.studentAudioAt;
           entry.clearStudentAudio = true;
           clearedKeys.push(dk);
         }
       }
+      if (clearedKeys.length === 0) return;
       renderStudentPortalView();
       if (!isPreview || isLiveEditable) {
         await pushStudentPortalProgress();
       }
       for (const dk of clearedKeys) {
-        if (target.dailyLogs[dk]) delete target.dailyLogs[dk].clearStudentAudio;
+        if (target.dailyLogs[dk]) {
+          delete target.dailyLogs[dk].clearStudentAudio;
+          delete target.dailyLogs[dk].deletedAudioUrls;
+        }
       }
       showToast(APP_STATE.lang === 'he' ? 'הקלטת התרגול נמחקה.' : 'Practice recording deleted.');
     }
@@ -14827,7 +14875,7 @@
                           ${!isRecordingSelf && !hasPendingSelfReview ? `
                             <button type="button" id="btn-student-hw-record-myself" onclick="toggleStudentHomeworkSelfRecord('${escapeHtml(activeItem.id)}')" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 border border-violet-500/40">
                               <i data-lucide="mic" class="w-3.5 h-3.5 shrink-0"></i>
-                              <span>${isHe ? 'הקלט את עצמך' : 'Record Myself'}</span>
+                              <span>${(lastPractice.studentRecordings && lastPractice.studentRecordings.length > 0) ? (isHe ? 'הקלט עוד' : 'Record Another') : (isHe ? 'הקלט את עצמך' : 'Record Myself')}</span>
                             </button>
                           ` : ''}
                         </div>
@@ -14896,17 +14944,29 @@
                           </div>
                         ` : ''}
 
-                        ${selfAudioUrl ? `
-                          <div class="space-y-1.5 pt-1">
-                            <div class="flex items-center justify-between gap-2">
-                              <div class="text-[10px] text-emerald-300 font-semibold">${isHe ? 'הקלטה אחרונה שנשלחה למורה:' : 'Your saved practice recording:'}</div>
-                              <button type="button" id="btn-student-hw-record-delete-saved" onclick="deleteStudentHomeworkSelfRecord('${escapeHtml(activeItem.id)}')" class="px-2 py-0.5 rounded-lg text-[11px] font-semibold text-rose-400 hover:bg-rose-500/15 flex items-center gap-1 transition">
-                                <i data-lucide="trash-2" class="w-3 h-3 shrink-0"></i>
-                                <span>${isHe ? 'מחק' : 'Delete'}</span>
-                              </button>
-                            </div>
-                            <audio id="smart-audio-self-${escapeHtml(activeItem.id)}" controls playsinline preload="metadata" data-raw-url="${escapeHtml(selfAudioUrl)}" onerror="handleSmartAudioError('self-${escapeHtml(activeItem.id)}', this.dataset.rawUrl || '')" src="${escapeHtml(resolveAuthenticatedMediaUrl(selfAudioUrl))}" class="w-full h-9 rounded-xl"></audio>
-                            <div id="smart-audio-err-self-${escapeHtml(activeItem.id)}" class="hidden text-[11px] font-semibold text-rose-400"></div>
+                        ${(lastPractice.studentRecordings && lastPractice.studentRecordings.length > 0) ? `
+                          <div class="space-y-2 pt-1">
+                            <div class="text-[10px] text-emerald-300 font-semibold">${isHe ? `ההקלטות שלך למורה (${lastPractice.studentRecordings.length}):` : `Your saved practice recordings (${lastPractice.studentRecordings.length}):`}</div>
+                            ${lastPractice.studentRecordings.map((rec, rIdx) => {
+                              const recNum = lastPractice.studentRecordings.length - rIdx;
+                              const playerSuffix = rIdx === 0 ? '' : `-${rIdx}`;
+                              return `
+                                <div class="p-2.5 rounded-xl bg-slate-900/75 border border-slate-800 space-y-1.5">
+                                  <div class="flex items-center justify-between gap-2">
+                                    <div class="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">
+                                      <span>${isHe ? `הקלטה ${recNum}` : `Recording ${recNum}`}</span>
+                                      ${rec.dayKey ? `<span class="text-[10px] font-mono text-slate-400">${escapeHtml(rec.dayKey)}</span>` : ''}
+                                    </div>
+                                    <button type="button" ${rIdx === 0 ? 'id="btn-student-hw-record-delete-saved"' : ''} onclick="deleteStudentHomeworkSelfRecord('${escapeHtml(activeItem.id)}', '${escapeHtml(rec.url.replace(/'/g, "\\'"))}')" class="px-2 py-0.5 rounded-lg text-[11px] font-semibold text-rose-400 hover:bg-rose-500/15 flex items-center gap-1 transition">
+                                      <i data-lucide="trash-2" class="w-3 h-3 shrink-0"></i>
+                                      <span>${isHe ? 'מחק' : 'Delete'}</span>
+                                    </button>
+                                  </div>
+                                  <audio ${rIdx === 0 ? `id="smart-audio-self-${escapeHtml(activeItem.id)}"` : `id="smart-audio-self-${escapeHtml(activeItem.id)}${playerSuffix}"`} controls playsinline preload="metadata" data-raw-url="${escapeHtml(rec.url)}" onerror="handleSmartAudioError('self-${escapeHtml(activeItem.id)}${playerSuffix}', this.dataset.rawUrl || '')" src="${escapeHtml(resolveAuthenticatedMediaUrl(rec.url))}" class="w-full h-9 rounded-xl"></audio>
+                                  <div ${rIdx === 0 ? `id="smart-audio-err-self-${escapeHtml(activeItem.id)}"` : `id="smart-audio-err-self-${escapeHtml(activeItem.id)}${playerSuffix}"`} class="hidden text-[11px] font-semibold text-rose-400"></div>
+                                </div>
+                              `;
+                            }).join('')}
                           </div>
                         ` : ''}
                       </div>
@@ -38679,14 +38739,22 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
       Object.keys(rawLogs).sort().forEach(k => {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !rawLogs[k] || typeof rawLogs[k] !== 'object') return;
         const rawEntry = rawLogs[k];
+        const rawAudioList = Array.isArray(rawEntry.studentAudioList)
+          ? rawEntry.studentAudioList.filter(r => r && r.url).map((r, i) => ({
+              id: String(r.id || `srec_${i + 1}`),
+              url: String(r.url),
+              createdAt: String(r.createdAt || rawEntry.studentAudioAt || '')
+            }))
+          : (rawEntry.studentAudioUrl ? [{ id: 'legacy', url: String(rawEntry.studentAudioUrl), createdAt: String(rawEntry.studentAudioAt || '') }] : []);
         const entry = {
           activeSeconds: Math.max(0, Math.trunc(Number(rawEntry.activeSeconds || 0) || 0)),
           logged: Boolean(rawEntry.logged),
           loggedAt: String(rawEntry.loggedAt || ''),
           source: String(rawEntry.source || 'auto'),
           confidence: String(rawEntry.confidence || ''),
-          studentAudioUrl: String(rawEntry.studentAudioUrl || ''),
-          studentAudioAt: String(rawEntry.studentAudioAt || '')
+          studentAudioUrl: String(rawEntry.studentAudioUrl || (rawAudioList[rawAudioList.length - 1]?.url || '')),
+          studentAudioAt: String(rawEntry.studentAudioAt || (rawAudioList[rawAudioList.length - 1]?.createdAt || '')),
+          studentAudioList: rawAudioList
         };
         dailyLogs[k] = entry;
         if (entry.logged) loggedDays.push({ dayKey: k, ...entry });
@@ -38704,23 +38772,31 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
       let latestConf = '';
       let latestAudioUrl = '';
       let latestAudioDate = '';
-      let studentAudioCount = 0;
+      const studentRecordings = [];
+      const seenRecUrls = new Set();
       Object.keys(stats.dailyLogs).sort().forEach(k => {
         const e = stats.dailyLogs[k];
         if (!e) return;
         if (e.confidence) latestConf = e.confidence;
-        if (e.studentAudioUrl) {
-          studentAudioCount += 1;
-          latestAudioUrl = e.studentAudioUrl;
+        const list = Array.isArray(e.studentAudioList) && e.studentAudioList.length > 0
+          ? e.studentAudioList
+          : (e.studentAudioUrl ? [{ id: 'legacy', url: e.studentAudioUrl, createdAt: e.studentAudioAt || '' }] : []);
+        list.forEach(rec => {
+          if (!rec || !rec.url || seenRecUrls.has(rec.url)) return;
+          seenRecUrls.add(rec.url);
+          studentRecordings.push({ dayKey: k, id: rec.id || '', url: rec.url, createdAt: rec.createdAt || '' });
+          latestAudioUrl = rec.url;
           latestAudioDate = k;
-        }
+        });
       });
+      studentRecordings.reverse();
       return {
         lastPracticeDate: lastLogged ? lastLogged.dayKey : (latestAudioDate || ''),
         lastConfidence: latestConf,
         latestStudentAudioUrl: latestAudioUrl,
         latestStudentAudioDate: latestAudioDate,
-        studentAudioCount
+        studentAudioCount: studentRecordings.length,
+        studentRecordings
       };
     }
 
@@ -41146,13 +41222,21 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
                     <button type="button" onclick="resolveTutorHomeworkHelpRequest('${student.id}', '${escapeHtml(item.id)}')" class="px-2.5 py-1 rounded-lg bg-brand-600 hover:bg-brand-500 text-white keep-white font-extrabold text-[10px] shrink-0">${isHe ? 'סמן כטופל ✓' : 'Resolve ✓'}</button>
                   </div>
                 ` : ''}
-                ${lpInfo.latestStudentAudioUrl ? `
-                  <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5">
+                ${(lpInfo.studentRecordings && lpInfo.studentRecordings.length > 0) ? `
+                  <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
                     <div class="text-[10px] font-bold text-slate-300 flex items-center justify-between">
-                      <span class="inline-flex items-center gap-1.5"><i data-lucide="mic" class="w-3 h-3 text-brand-400"></i><span>${isHe ? 'הקלטת תרגול מהתלמיד' : 'Student Practice Recording'}</span></span>
+                      <span class="inline-flex items-center gap-1.5"><i data-lucide="mic" class="w-3 h-3 text-brand-400"></i><span>${isHe ? `הקלטות תרגול מהתלמיד (${lpInfo.studentRecordings.length})` : `Student Practice Recordings (${lpInfo.studentRecordings.length})`}</span></span>
                       <span class="font-mono text-slate-400">${escapeHtml(lpInfo.latestStudentAudioDate || '')}</span>
                     </div>
-                    <audio controls preload="none" src="${escapeHtml(resolveAuthenticatedMediaUrl(lpInfo.latestStudentAudioUrl))}" class="w-full h-8 rounded-xl"></audio>
+                    ${lpInfo.studentRecordings.map((rec, rIdx) => {
+                      const recNum = lpInfo.studentRecordings.length - rIdx;
+                      return `
+                        <div class="space-y-1">
+                          ${lpInfo.studentRecordings.length > 1 ? `<div class="text-[10px] text-slate-400 font-semibold flex items-center justify-between"><span>${isHe ? `הקלטה ${recNum}` : `Recording ${recNum}`}</span><span class="font-mono">${escapeHtml(rec.dayKey || '')}</span></div>` : ''}
+                          <audio controls preload="none" src="${escapeHtml(resolveAuthenticatedMediaUrl(rec.url))}" class="w-full h-8 rounded-xl"></audio>
+                        </div>
+                      `;
+                    }).join('')}
                   </div>
                 ` : ''}
                 ${(hasHistoryOrAudio && isDetailsExpanded) ? `

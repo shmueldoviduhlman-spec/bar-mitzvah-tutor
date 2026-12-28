@@ -7296,7 +7296,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v32') &&
+    sw74.includes('tutorpilot-pwa-v33') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
@@ -18839,6 +18839,33 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
         progSrc145.includes('const reachedDuration = minDurationSeconds > 0 && bestSec >= minDurationSeconds;') &&
         progSrc145.includes('buildStudentCalendarFeedSignature'),
         'Gate 145.2: Timer ticks & self-recording read live student ref, debounce Begin Homework double-taps, guard concurrent mic starts, flush 1s chunks, and auto-log full timer duration'
+      );
+
+      // Case 3: Multiple recordings per homework preserved & individually deletable
+      const multiRecHw145 = {
+        id: 'hw_multi_145',
+        timesTarget: 4,
+        dailyLogs: {
+          [todayKey145]: {
+            activeSeconds: 60,
+            logged: false,
+            studentAudioUrl: '/api/media/rec2.m4a',
+            studentAudioList: [
+              { id: 'r1', url: '/api/media/rec1.m4a', createdAt: '2026-12-27T18:00:00Z' },
+              { id: 'r2', url: '/api/media/rec2.m4a', createdAt: '2026-12-27T18:05:00Z' }
+            ]
+          }
+        }
+      };
+      const lpMulti145 = sandbox.getHomeworkLastPracticeInfo(multiRecHw145);
+      assert(
+        lpMulti145.studentAudioCount === 2 &&
+        lpMulti145.studentRecordings.length === 2 &&
+        lpMulti145.latestStudentAudioUrl === '/api/media/rec2.m4a' &&
+        progSrc145.includes('sanitizeStudentAudioList') &&
+        progSrc145.includes('deletedAudioUrls') &&
+        html145.includes('Record Another'),
+        'Gate 145.3: Students can save multiple recordings per homework item, delete individual takes, and tutors see all submitted recordings'
       );
     } finally {
       if (sandbox.studentHwTimerState && sandbox.studentHwTimerState.intervalId) {
