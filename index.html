@@ -11790,10 +11790,52 @@
       if (reasonMsg) showToast(reasonMsg);
     }
 
+    var _studentPortalPushSeq = 0;
+
+    function mergeFreshDailyLogsIntoStudent(serverStu, localStu) {
+      if (!serverStu || !serverStu.skills || !localStu || !localStu.skills) return serverStu;
+      const mergeLogs = (srvLogs, locLogs) => {
+        const out = (srvLogs && typeof srvLogs === 'object' && !Array.isArray(srvLogs)) ? { ...srvLogs } : {};
+        if (!locLogs || typeof locLogs !== 'object' || Array.isArray(locLogs)) return out;
+        Object.keys(locLogs).forEach(dayKey => {
+          const le = locLogs[dayKey];
+          if (!le || typeof le !== 'object') return;
+          const se = (out[dayKey] && typeof out[dayKey] === 'object') ? out[dayKey] : {};
+          const mergedLogged = Boolean(se.logged || le.logged);
+          out[dayKey] = {
+            ...se,
+            ...le,
+            activeSeconds: Math.max(Number(se.activeSeconds || 0), Number(le.activeSeconds || 0)),
+            logged: mergedLogged,
+            loggedAt: mergedLogged ? (se.loggedAt || le.loggedAt || new Date().toISOString()) : ''
+          };
+        });
+        return out;
+      };
+      if (serverStu.skills.homework && localStu.skills.homework) {
+        serverStu.skills.homework.dailyLogs = mergeLogs(serverStu.skills.homework.dailyLogs, localStu.skills.homework.dailyLogs);
+        if (localStu.skills.homework.completed) serverStu.skills.homework.completed = true;
+      }
+      if (Array.isArray(serverStu.skills.homeworkItems) && Array.isArray(localStu.skills.homeworkItems)) {
+        const locMap = new Map(localStu.skills.homeworkItems.filter(x => x && x.id).map(x => [String(x.id), x]));
+        serverStu.skills.homeworkItems = serverStu.skills.homeworkItems.map(sh => {
+          if (!sh || !sh.id || !locMap.has(String(sh.id))) return sh;
+          const lh = locMap.get(String(sh.id));
+          const mergedLogs = mergeLogs(sh.dailyLogs, lh.dailyLogs);
+          return { ...sh, dailyLogs: mergedLogs, completed: Boolean(sh.completed || lh.completed) };
+        });
+      }
+      if (!serverStu.calendarIcsUrl && localStu.calendarIcsUrl) {
+        serverStu.calendarIcsUrl = localStu.calendarIcsUrl;
+      }
+      return serverStu;
+    }
+
     async function pushStudentPortalProgress() {
       const isPreviewActive = Boolean(APP_STATE.previewPortalStudent);
       const stu = APP_STATE.previewPortalStudent || APP_STATE.studentPortalStudent;
       if (!stu || !stu.id) return;
+      const myPushSeq = ++_studentPortalPushSeq;
       if (!stu.skills) stu.skills = getDefaultStudentSkills();
       stu.skills._updatedAt = Date.now();
       const syncPreviewToTutorList = (updatedStu) => {
@@ -11875,14 +11917,19 @@
           body: JSON.stringify(payload)
         });
         if (res && res.student) {
+          if (myPushSeq !== _studentPortalPushSeq) {
+            return;
+          }
+          const currentLiveStu = isPreviewActive ? APP_STATE.previewPortalStudent : APP_STATE.studentPortalStudent;
+          const mergedStudent = mergeFreshDailyLogsIntoStudent(res.student, currentLiveStu || stu);
           if (isPreviewActive) {
             const wasUnified = Boolean(stu.isUnifiedAdultStudent);
             const savedLedger = stu.ledger;
-            APP_STATE.previewPortalStudent = { ...res.student, isUnifiedAdultStudent: wasUnified, ledger: savedLedger || res.student.ledger };
+            APP_STATE.previewPortalStudent = { ...mergedStudent, isUnifiedAdultStudent: wasUnified, ledger: savedLedger || mergedStudent.ledger };
             syncPreviewToTutorList(APP_STATE.previewPortalStudent);
           } else {
-            APP_STATE.studentPortalStudent = res.student;
-            localStorage.setItem('tutor_student_portal_snapshot', JSON.stringify(res.student));
+            APP_STATE.studentPortalStudent = mergedStudent;
+            localStorage.setItem('tutor_student_portal_snapshot', JSON.stringify(mergedStudent));
           }
         }
       } catch (err) {
@@ -13801,7 +13848,29 @@
       const st = ensureStudentHwTimerState(listMatch);
       if (!st) return;
 
-      if (st.finished) return;
+      if (st.finished) {
+        // Recover students stuck at full timer duration (e.g. 04:00 / 04:00) whose daily log was not marked logged
+        const curStats = getHomeworkProgressStats(target);
+        if (!curStats.doneToday) {
+          if (!target.dailyLogs || typeof target.dailyLogs !== 'object') target.dailyLogs = {};
+          const dayKey = st.dayKey || getLocalPracticeDayKey(new Date());
+          const prevDay = target.dailyLogs[dayKey] || {};
+          target.dailyLogs[dayKey] = {
+            ...(prevDay && typeof prevDay === 'object' ? prevDay : {}),
+            activeSeconds: Math.max(Number(prevDay.activeSeconds || 0), st.totalSec),
+            logged: true,
+            loggedAt: new Date().toISOString(),
+            source: 'auto_timer'
+          };
+          const nextStats = getHomeworkProgressStats(target);
+          target.completed = nextStats.loggedCount >= nextStats.timesTarget;
+          triggerStudentHwCelebration(targetId, target);
+          if (!isPreview || isLiveEditable) pushStudentPortalProgress();
+          renderStudentPortalView();
+          showToast(APP_STATE.lang === 'he' ? 'התרגול הושלם ותועד להיום!' : 'Homework logged for today!');
+        }
+        return;
+      }
       if (st.running) {
         stopAndPersistActiveStudentHwTimer(false);
         return;
@@ -13825,7 +13894,10 @@
         studentHwTimerState.remainingSec = Math.max(0, studentHwTimerState.totalSec - studentHwTimerState.activeSeconds);
         persistTicks += 1;
 
-        const liveTarget = getHomeworkItemRef(stu, targetId);
+        // Always read the live student reference on each tick (never a stale closure replaced by periodic sync)
+        const liveCtx = getStudentPortalActiveContext();
+        const liveStu = liveCtx.stu || stu;
+        const liveTarget = getHomeworkItemRef(liveStu, targetId);
         if (liveTarget) {
           if (!liveTarget.dailyLogs || typeof liveTarget.dailyLogs !== 'object') liveTarget.dailyLogs = {};
           const dayKey = studentHwTimerState.dayKey || getLocalPracticeDayKey(new Date());
@@ -13846,12 +13918,12 @@
             const stats = getHomeworkProgressStats(liveTarget);
             liveTarget.completed = stats.loggedCount >= stats.timesTarget;
             triggerStudentHwCelebration(targetId, liveTarget);
-            if (!isPreview || isLiveEditable) pushStudentPortalProgress();
+            if (!liveCtx.isPreview || liveCtx.isLiveEditable) pushStudentPortalProgress();
             renderStudentPortalView();
             showToast(APP_STATE.lang === 'he' ? 'התרגול הושלם ותועד להיום!' : 'Homework logged for today!');
             return;
           }
-          if (persistTicks % 10 === 0 && (!isPreview || isLiveEditable)) {
+          if (persistTicks % 10 === 0 && (!liveCtx.isPreview || liveCtx.isLiveEditable)) {
             pushStudentPortalProgress();
           }
         }

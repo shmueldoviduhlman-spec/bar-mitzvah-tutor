@@ -7296,7 +7296,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v30') &&
+    sw74.includes('tutorpilot-pwa-v31') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
@@ -18787,6 +18787,64 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
       html144.includes('chk-payout-cash'),
       'Gate 144.3: Tutor method toggles, Parent/Student picker, covered lessons formatter, and Today Overview confirmation banner are wired end-to-end'
     );
+  }
+
+  console.log('\n--- GATE 145: Homework Timer Live Reference & Completion Sync ---');
+  {
+    const prevStu145 = sandbox.APP_STATE.studentPortalStudent;
+    const prevPrev145 = sandbox.APP_STATE.previewPortalStudent;
+    const prevPortalMode145 = sandbox.APP_STATE.studentPortalMode;
+    try {
+      const todayKey145 = sandbox.getLocalPracticeDayKey(new Date());
+      // Case 1: Trapped at 04:00 / 04:00 with logged: false -> tapping toggleStudentHwTimer recovers & logs 1 / 4
+      const trappedStu145 = {
+        id: 'stu_timer_145',
+        name: 'Avi',
+        skills: {
+          homeworkItems: [{
+            id: 'hw_145',
+            title: 'Parasha reading',
+            timesTarget: 4,
+            minDurationMinutes: 4,
+            dailyLogs: {
+              [todayKey145]: { activeSeconds: 240, logged: false, loggedAt: '', source: 'auto_timer' }
+            }
+          }]
+        }
+      };
+      sandbox.APP_STATE.previewPortalStudent = null;
+      sandbox.APP_STATE.studentPortalStudent = trappedStu145;
+      sandbox.APP_STATE.studentPortalMode = true;
+      sandbox.studentHwTimerState = { key: '', itemId: '', dayKey: '', totalSec: 0, remainingSec: 0, activeSeconds: 0, running: false, finished: false, intervalId: null, lastTickMs: 0 };
+      sandbox.toggleStudentHwTimer('hw_145');
+      const statsAfterRecover145 = sandbox.getHomeworkProgressStats(sandbox.APP_STATE.studentPortalStudent.skills.homeworkItems[0]);
+      assert(
+        statsAfterRecover145.doneToday === true &&
+        statsAfterRecover145.loggedCount === 1 &&
+        statsAfterRecover145.timesTarget === 4,
+        'Gate 145.1: Trapped full-duration (04:00 / 04:00) homework item with logged=false recovers cleanly to 1 / 4 times done'
+      );
+
+      // Case 2: Verify live reference lookup inside toggleStudentHwTimer + monotonic push guard + server auto-log
+      const html145 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+      const progSrc145 = fs.readFileSync(path.join(__dirname, 'functions/api/student-portal/progress.js'), 'utf8');
+      assert(
+        html145.includes('const liveCtx = getStudentPortalActiveContext();') &&
+        html145.includes('const liveTarget = getHomeworkItemRef(liveStu, targetId);') &&
+        html145.includes('if (myPushSeq !== _studentPortalPushSeq)') &&
+        html145.includes('mergeFreshDailyLogsIntoStudent(res.student,') &&
+        progSrc145.includes('const reachedDuration = minDurationSeconds > 0 && bestSec >= minDurationSeconds;') &&
+        progSrc145.includes('buildStudentCalendarFeedSignature'),
+        'Gate 145.2: Timer ticks read live student ref (never stale closure), pushStudentPortalProgress guards out-of-order responses, and server auto-logs full timer duration'
+      );
+    } finally {
+      if (sandbox.studentHwTimerState && sandbox.studentHwTimerState.intervalId) {
+        clearInterval(sandbox.studentHwTimerState.intervalId);
+      }
+      sandbox.APP_STATE.studentPortalStudent = prevStu145;
+      sandbox.APP_STATE.previewPortalStudent = prevPrev145;
+      sandbox.APP_STATE.studentPortalMode = prevPortalMode145;
+    }
   }
 
   console.log(`\n========================================`);

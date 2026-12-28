@@ -6,6 +6,7 @@ import { evaluateStudentPortalAccess } from '../_lib/reconcile_billing.js';
 import { extractClientDeviceId, verifyPortalDeviceActive, verifyFamilyDeviceIfEnrolled } from '../_lib/devices.js';
 import { extractStudentToken } from './me.js';
 import { sanitizeStudentForPortal } from './login.js';
+import { buildStudentCalendarFeedSignature } from '../calendar/ics.js';
 import { extractMediaKeysFromText, cleanupSupersededMediaKeys } from '../_lib/r2_cleanup.js';
 
 export async function onRequestOptions(context) {
@@ -119,7 +120,7 @@ export async function onRequestPost(context) {
     };
   };
 
-  const mergeHomeworkDailyLogs = (existingLogs, incomingLogs) => {
+  const mergeHomeworkDailyLogs = (existingLogs, incomingLogs, minDurationSeconds = 0) => {
     const base = (existingLogs && typeof existingLogs === 'object' && !Array.isArray(existingLogs)) ? { ...existingLogs } : {};
     if (!incomingLogs || typeof incomingLogs !== 'object' || Array.isArray(incomingLogs)) return base;
     for (const [dayKey, entry] of Object.entries(incomingLogs)) {
@@ -127,7 +128,9 @@ export async function onRequestPost(context) {
       const prev = (base[dayKey] && typeof base[dayKey] === 'object') ? base[dayKey] : {};
       const prevSec = Math.max(0, Math.min(86400, Math.trunc(Number(prev.activeSeconds || 0) || 0)));
       const nextSec = Math.max(0, Math.min(86400, Math.trunc(Number(entry.activeSeconds || 0) || 0)));
-      const mergedLogged = Boolean(prev.logged || entry.logged);
+      const bestSec = Math.max(prevSec, nextSec);
+      const reachedDuration = minDurationSeconds > 0 && bestSec >= minDurationSeconds;
+      const mergedLogged = Boolean(prev.logged || entry.logged || reachedDuration);
       const nextConf = sanitizeConfidence(entry.confidence) || sanitizeConfidence(prev.confidence);
       const clearAudio = Boolean(entry.clearStudentAudio);
       const nextAudioUrl = clearAudio
@@ -137,7 +140,7 @@ export async function onRequestPost(context) {
         ? String(entry.studentAudioAt || prev.studentAudioAt || new Date().toISOString()).slice(0, 40)
         : '';
       base[dayKey] = {
-        activeSeconds: Math.max(prevSec, nextSec),
+        activeSeconds: bestSec,
         logged: mergedLogged,
         loggedAt: mergedLogged ? String(entry.loggedAt || prev.loggedAt || new Date().toISOString()).slice(0, 40) : '',
         source: String(entry.source || prev.source || 'auto').slice(0, 24),
@@ -164,7 +167,8 @@ export async function onRequestPost(context) {
 
   if (body && body.homeworkDailyLogs && typeof body.homeworkDailyLogs === 'object') {
     if (!skills.homework || typeof skills.homework !== 'object') skills.homework = {};
-    skills.homework.dailyLogs = mergeHomeworkDailyLogs(skills.homework.dailyLogs, body.homeworkDailyLogs);
+    const primaryMinSec = Math.max(0, Number(skills.homework.minDurationMinutes || skills.homework.timerMinutes || 0) || 0) * 60;
+    skills.homework.dailyLogs = mergeHomeworkDailyLogs(skills.homework.dailyLogs, body.homeworkDailyLogs, primaryMinSec);
     const loggedCount = Object.values(skills.homework.dailyLogs).filter(d => d && d.logged).length;
     const target = Math.max(1, Number(skills.homework.timesTarget || skills.homework.targetReps || 1) || 1);
     if (loggedCount >= target) skills.homework.completed = true;
@@ -192,7 +196,8 @@ export async function onRequestPost(context) {
         next.repsDone = Math.max(0, Math.min(99, Math.trunc(patch.repsDone)));
       }
       if (patch.dailyLogs && typeof patch.dailyLogs === 'object') {
-        next.dailyLogs = mergeHomeworkDailyLogs(next.dailyLogs, patch.dailyLogs);
+        const itemMinSec = Math.max(0, Number(next.minDurationMinutes || next.timerMinutes || 0) || 0) * 60;
+        next.dailyLogs = mergeHomeworkDailyLogs(next.dailyLogs, patch.dailyLogs, itemMinSec);
         const loggedCount = Object.values(next.dailyLogs).filter(d => d && d.logged).length;
         const target = Math.max(1, Number(next.timesTarget || next.targetReps || 1) || 1);
         if (loggedCount >= target) next.completed = true;
@@ -271,8 +276,15 @@ export async function onRequestPost(context) {
     'SELECT * FROM students WHERE id = ? AND school_id = ?'
   ).bind(row.id, row.school_id).first();
 
+  const feedSecret = String((env && (env.STUDENT_TOKEN_SECRET || env.API_KEY_ENCRYPTION_SECRET)) || '').trim();
+  const calSig = feedSecret ? await buildStudentCalendarFeedSignature(row.id, feedSecret).catch(() => '') : '';
+  const appOrigin = (() => {
+    try { return new URL(request.url).origin; } catch (_) { return 'https://tutorpilot.us'; }
+  })();
+  const calendarIcsUrl = calSig ? `${appOrigin}/api/calendar/ics?s=${encodeURIComponent(row.id)}&sig=${calSig}` : '';
+
   return jsonResponse({
     ok: true,
-    student: sanitizeStudentForPortal(updated || { ...row, skills_json: JSON.stringify(skills) }, { subRow, portalAccess: access })
+    student: sanitizeStudentForPortal(updated || { ...row, skills_json: JSON.stringify(skills) }, { subRow, portalAccess: access, calendarIcsUrl })
   }, 200, request, env);
 }
