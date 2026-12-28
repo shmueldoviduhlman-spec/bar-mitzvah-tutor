@@ -7296,7 +7296,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v34') &&
+    sw74.includes('tutorpilot-pwa-v35') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
@@ -18898,6 +18898,87 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
       sandbox.APP_STATE.previewPortalStudent = prevPrev145;
       sandbox.APP_STATE.studentPortalMode = prevPortalMode145;
     }
+  }
+
+  // Gate 146: Cross-Platform iPhone Audio Compatibility (WAV Transcoding + Synchronous Native Playback)
+  console.log('\n--- Gate 146: iPhone Audio WAV Transcoding & Synchronous Native Playback ---');
+  {
+    const fakeAudioBuf146 = {
+      sampleRate: 48000,
+      numberOfChannels: 1,
+      length: 4800, // 0.1s
+      getChannelData: () => new Float32Array(4800).fill(0.25)
+    };
+    const wavBlob146 = sandbox.window.encodeAudioBufferToWavBlob(fakeAudioBuf146, 16000);
+    const wavBytes146 = new Uint8Array(await wavBlob146.arrayBuffer());
+    const riff146 = String.fromCharCode(wavBytes146[0], wavBytes146[1], wavBytes146[2], wavBytes146[3]);
+    const wave146 = String.fromCharCode(wavBytes146[8], wavBytes146[9], wavBytes146[10], wavBytes146[11]);
+    const wavView146 = new DataView(wavBytes146.buffer);
+    assert(
+      wavBlob146.type === 'audio/wav' &&
+      riff146 === 'RIFF' &&
+      wave146 === 'WAVE' &&
+      wavView146.getUint16(22, true) === 1 &&
+      wavView146.getUint32(24, true) === 16000 &&
+      wavView146.getUint16(34, true) === 16 &&
+      wavBytes146.byteLength === 44 + 1600 * 2,
+      'Gate 146.1: encodeAudioBufferToWavBlob outputs valid 16-bit mono 16kHz RIFF/WAVE audio'
+    );
+
+    // ensureCrossPlatformAudioBlob transcodes audio/webm -> audio/wav and leaves audio/mp4 untouched
+    const prevAudioCtx146 = sandbox.window.AudioContext;
+    sandbox.window.AudioContext = function MockDecodeCtx146() {
+      return {
+        decodeAudioData: () => Promise.resolve(fakeAudioBuf146),
+        close: () => Promise.resolve()
+      };
+    };
+    try {
+      const webmIn146 = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'audio/webm' });
+      const webmOut146 = await sandbox.window.ensureCrossPlatformAudioBlob(webmIn146, 'audio/webm;codecs=opus');
+      const mp4In146 = new Blob([new Uint8Array([5, 6, 7, 8])], { type: 'audio/mp4' });
+      const mp4Out146 = await sandbox.window.ensureCrossPlatformAudioBlob(mp4In146, 'audio/mp4');
+      assert(
+        webmOut146.transcoded === true &&
+        webmOut146.mime === 'audio/wav' &&
+        webmOut146.ext === 'wav' &&
+        mp4Out146.transcoded === false &&
+        mp4Out146.mime === 'audio/mp4' &&
+        mp4Out146.ext === 'm4a',
+        'Gate 146.2: ensureCrossPlatformAudioBlob converts audio/webm to audio/wav and passes audio/mp4 through unchanged'
+      );
+    } finally {
+      sandbox.window.AudioContext = prevAudioCtx146;
+    }
+
+    // All 5 MediaRecorder onstop handlers call ensureCrossPlatformAudioBlob, and upload endpoints accept audio/wav
+    const html146 = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    const uploadSrc146 = fs.readFileSync(path.join(__dirname, 'functions/api/media/upload.js'), 'utf8');
+    const spUploadSrc146 = fs.readFileSync(path.join(__dirname, 'functions/api/student-portal/upload-audio.js'), 'utf8');
+    const transcodeCalls146 = (html146.match(/await ensureCrossPlatformAudioBlob\(/g) || []).length;
+    assert(
+      transcodeCalls146 >= 5 &&
+      uploadSrc146.includes("'audio/wav': 'wav'") &&
+      spUploadSrc146.includes("'audio/wav': 'wav'"),
+      'Gate 146.3: All 5 MediaRecorder handlers transcode incompatible audio via ensureCrossPlatformAudioBlob and upload APIs accept audio/wav'
+    );
+
+    // toggleSmartAudioPlay uses synchronous native HTML5 <audio> for normal non-looping playback (iOS silent switch + gesture preservation)
+    let nativePlayCalled146 = 0;
+    const audioEl146 = getOrCreateElem('smart-audio-p146');
+    audioEl146.setAttribute('src', '/api/media/test146.wav');
+    audioEl146.play = () => { nativePlayCalled146 += 1; return Promise.resolve(); };
+    sandbox.smartAudioLoopMap.p146 = { a: null, b: null, loopEnabled: false, rate: 1.0, activeMarker: null };
+    sandbox.window.smartAudioRuntimeMap.p146 = { srcUrl: '/api/media/test146.wav', buffer: null, sourceNode: null, playing: false, loading: false, offsetSec: 0, startCtxTime: 0, duration: 12, usingFallbackAudio: false };
+    await sandbox.toggleSmartAudioPlay('p146');
+    const rt146 = sandbox.window.smartAudioRuntimeMap.p146;
+    assert(
+      nativePlayCalled146 === 1 &&
+      rt146.usingFallbackAudio === true &&
+      rt146.playing === true,
+      'Gate 146.4: toggleSmartAudioPlay plays synchronously via native HTML5 <audio> when not A-B looping'
+    );
+    sandbox.stopAllSmartAudioLoops();
   }
 
   console.log(`\n========================================`);

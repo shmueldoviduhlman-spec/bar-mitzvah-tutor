@@ -12152,6 +12152,88 @@
       return 'm4a';
     }
 
+    function encodeAudioBufferToWavBlob(audioBuffer, targetSampleRate) {
+      const srcRate = Number(audioBuffer && audioBuffer.sampleRate) || 44100;
+      const outRate = (targetSampleRate && targetSampleRate < srcRate) ? targetSampleRate : srcRate;
+      const numChannels = Math.max(1, Number(audioBuffer && audioBuffer.numberOfChannels) || 1);
+      const srcLen = Number(audioBuffer && audioBuffer.length) || 0;
+      const channels = [];
+      for (let c = 0; c < numChannels; c++) {
+        channels.push(audioBuffer.getChannelData(c));
+      }
+      const ratio = srcRate / outRate;
+      const outLen = Math.max(1, Math.floor(srcLen / ratio));
+      const dataBytes = outLen * 2;
+      const buf = new ArrayBuffer(44 + dataBytes);
+      const view = new DataView(buf);
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + dataBytes, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);       // PCM chunk size
+      view.setUint16(20, 1, true);        // PCM format
+      view.setUint16(22, 1, true);        // Mono
+      view.setUint32(24, outRate, true);  // Sample rate
+      view.setUint32(28, outRate * 2, true); // Byte rate
+      view.setUint16(32, 2, true);        // Block align
+      view.setUint16(34, 16, true);       // Bits per sample
+      writeStr(36, 'data');
+      view.setUint32(40, dataBytes, true);
+      let bytePos = 44;
+      for (let i = 0; i < outLen; i++) {
+        const srcIdx = i * ratio;
+        const idx0 = Math.min(srcLen - 1, Math.floor(srcIdx));
+        const idx1 = Math.min(srcLen - 1, idx0 + 1);
+        const frac = srcIdx - idx0;
+        let sample = 0;
+        for (let c = 0; c < numChannels; c++) {
+          const ch = channels[c];
+          sample += ch[idx0] + (ch[idx1] - ch[idx0]) * frac;
+        }
+        sample = Math.max(-1, Math.min(1, sample / numChannels));
+        view.setInt16(bytePos, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+        bytePos += 2;
+      }
+      return typeof Blob !== 'undefined'
+        ? new Blob([buf], { type: 'audio/wav' })
+        : { type: 'audio/wav', size: buf.byteLength, arrayBuffer: () => Promise.resolve(buf) };
+    }
+
+    async function ensureCrossPlatformAudioBlob(blob, rawMime) {
+      const cleanRaw = String(rawMime || (blob && blob.type) || 'audio/mp4').split(';')[0].trim().toLowerCase() || 'audio/mp4';
+      const normalizedMime = (cleanRaw === 'video/mp4' || cleanRaw === 'audio/m4a' || cleanRaw === 'audio/x-m4a') ? 'audio/mp4' : cleanRaw;
+      const needsTranscode = normalizedMime.includes('webm') || normalizedMime.includes('ogg');
+      if (!needsTranscode || !blob || typeof blob.arrayBuffer !== 'function') {
+        return { blob, mime: normalizedMime, ext: extFromAudioMime(normalizedMime), transcoded: false };
+      }
+      const Ctx = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+      if (!Ctx) {
+        return { blob, mime: normalizedMime, ext: extFromAudioMime(normalizedMime), transcoded: false };
+      }
+      let tempCtx = null;
+      try {
+        const arrayBuf = await blob.arrayBuffer();
+        tempCtx = new Ctx();
+        const decoded = await tempCtx.decodeAudioData(arrayBuf.slice(0));
+        const wavBlob = encodeAudioBufferToWavBlob(decoded, 16000);
+        return { blob: wavBlob, mime: 'audio/wav', ext: 'wav', transcoded: true };
+      } catch (err) {
+        console.warn('Audio WAV transcode fallback (keeping original):', err);
+        return { blob, mime: normalizedMime, ext: extFromAudioMime(normalizedMime), transcoded: false };
+      } finally {
+        if (tempCtx && typeof tempCtx.close === 'function') {
+          try { tempCtx.close(); } catch (_) {}
+        }
+      }
+    }
+    if (typeof window !== 'undefined') {
+      window.encodeAudioBufferToWavBlob = encodeAudioBufferToWavBlob;
+      window.ensureCrossPlatformAudioBlob = ensureCrossPlatformAudioBlob;
+    }
+
     const _smartAudioRetryMap = Object.create(null);
 
     function clearSmartAudioError(playerId) {
@@ -12176,7 +12258,7 @@
       if (!audioEl) return;
       const rt = smartAudioRuntimeMap[playerId];
       // If Web Audio already decoded or is playing this recording, suppress the false hidden <audio> error
-      if (rt && (rt.buffer || rt.playing || rt.loading)) {
+      if (rt && (rt.buffer || (rt.playing && !rt.usingFallbackAudio) || rt.loading)) {
         clearSmartAudioError(playerId);
         return;
       }
@@ -12651,8 +12733,17 @@
       return true;
     }
 
+    function activatePlaybackAudioSession() {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.audioSession && navigator.audioSession.type !== 'playback') {
+          navigator.audioSession.type = 'playback';
+        }
+      } catch (_) {}
+    }
+
     function startHtmlAudioPlayback(playerId, audioEl, targetStart, loopActive, st, rt) {
       if (!audioEl) return false;
+      activatePlaybackAudioSession();
       stopAllSmartAudioLoops(playerId);
       rt.usingFallbackAudio = true;
       const safeRate = Number(st.rate || 1.0) || 1.0;
@@ -12671,10 +12762,19 @@
         try {
           const p = audioEl.play();
           if (p && typeof p.catch === 'function') {
-            p.catch(() => {
+            p.catch((playErr) => {
               rt.playing = false;
               stopSmartAudioLoopRaf(playerId);
               syncSmartAudioControlsDom(playerId);
+              if (playErr && playErr.name === 'AbortError') return;
+              const errEl = typeof document !== 'undefined' ? document.getElementById(`smart-audio-err-${playerId}`) : null;
+              if (errEl && errEl.classList) {
+                const isHe = APP_STATE && APP_STATE.lang === 'he';
+                errEl.textContent = isHe
+                  ? 'לא ניתן לנגן את ההקלטה במכשיר זה. אם זו הקלטה ישנה, בקשו מהמורה להקליט מחדש.'
+                  : 'Audio could not play on this device. If this is an older recording, ask your tutor to re-record it.';
+                errEl.classList.remove('hidden');
+              }
             });
           }
         } catch (_) {
@@ -12696,8 +12796,9 @@
         return;
       }
 
-      // Synchronously unlock AudioContext during user tap gesture (required for iOS Safari)
-      const ctx = getOrCreateSmartAudioContext();
+      // Ensure iOS 17+ AudioSession uses playback category (ignores iPhone silent switch)
+      activatePlaybackAudioSession();
+
       const st = ensureSmartAudioLoopState(playerId);
       const hasRange = st.a != null && st.b != null && st.b > st.a;
       if (hasRange) {
@@ -12710,14 +12811,18 @@
         targetStart = st.a;
       }
 
-      // For 0.75x / 1.25x, prefer native HTML5 <audio> with preservesPitch=true
-      // because Web Audio AudioBufferSourceNode shifts pitch and distorts voices.
+      // For normal playback (no A-B loop) OR non-1.0x speed (0.75x / 1.25x),
+      // play synchronously via native HTML5 <audio> inside the tap gesture:
+      // ignores iPhone silent switch, preserves voice pitch, streams immediately,
+      // and never expires iOS Safari's user-gesture requirement after async fetch.
       const desiredRate = Number(st.rate || 1.0) || 1.0;
-      if (audioEl && Math.abs(desiredRate - 1.0) > 0.01) {
+      if (audioEl && (!loopActive || Math.abs(desiredRate - 1.0) > 0.01)) {
         startHtmlAudioPlayback(playerId, audioEl, targetStart, loopActive, st, rt);
         return;
       }
 
+      // Synchronously unlock AudioContext during user tap gesture for seamless A-B looping at 1.0x
+      const ctx = getOrCreateSmartAudioContext();
       if (ctx && rt.srcUrl) {
         if (!rt.buffer) {
           rt.loading = true;
@@ -13496,7 +13601,7 @@
         recorder.ondataavailable = (ev) => {
           if (ev.data && ev.data.size > 0) studentHwRecordingState.chunks.push(ev.data);
         };
-        recorder.onstop = () => {
+        recorder.onstop = async () => {
           clearStudentSelfRecTimer();
           try { stream.getTracks().forEach(t => t.stop()); } catch (_) {}
           if (studentHwRecordingState.cancelled) {
@@ -13505,15 +13610,18 @@
             return;
           }
           const rawMime = (recorder.mimeType || pickedAudio.cleanMime || 'audio/mp4').split(';')[0].trim().toLowerCase() || 'audio/mp4';
-          const mime = (rawMime === 'video/mp4' || rawMime === 'audio/m4a' || rawMime === 'audio/x-m4a') ? 'audio/mp4' : rawMime;
-          const ext = extFromAudioMime(mime);
-          const blob = new Blob(studentHwRecordingState.chunks, { type: mime });
-          if (!blob || blob.size === 0) {
+          const initialMime = (rawMime === 'video/mp4' || rawMime === 'audio/m4a' || rawMime === 'audio/x-m4a') ? 'audio/mp4' : rawMime;
+          const rawBlob = new Blob(studentHwRecordingState.chunks, { type: initialMime });
+          if (!rawBlob || rawBlob.size === 0) {
             cleanupStudentSelfRecordingState();
             showToast(APP_STATE.lang === 'he' ? 'לא נקלט שמע. נסו שוב.' : 'No audio captured. Please try again.', 'error');
             renderStudentPortalView();
             return;
           }
+          const safeAudio = await ensureCrossPlatformAudioBlob(rawBlob, initialMime);
+          const blob = safeAudio.blob;
+          const mime = safeAudio.mime;
+          const ext = safeAudio.ext;
           const previewUrl = (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') ? URL.createObjectURL(blob) : '';
           studentHwRecordingState.active = false;
           studentHwRecordingState.paused = false;
@@ -23189,10 +23297,13 @@ Return a STRICT JSON array of 6 clear, engaging class titles (strings only, no n
         recorder.ondataavailable = ev => {
           if (ev.data && ev.data.size > 0) studioSourceAudioChunks.push(ev.data);
         };
-        recorder.onstop = () => {
+        recorder.onstop = async () => {
           stream.getTracks().forEach(t => t.stop());
-          const mime = (recorder.mimeType || pickedAudio.cleanMime || 'audio/mp4').split(';')[0].trim().toLowerCase() || 'audio/mp4';
-          const blob = new Blob(studioSourceAudioChunks, { type: mime });
+          const rawMime = (recorder.mimeType || pickedAudio.cleanMime || 'audio/mp4').split(';')[0].trim().toLowerCase() || 'audio/mp4';
+          const rawBlob = new Blob(studioSourceAudioChunks, { type: rawMime });
+          const safeAudio = await ensureCrossPlatformAudioBlob(rawBlob, rawMime);
+          const mime = safeAudio.mime;
+          const blob = safeAudio.blob;
           const reader = new FileReader();
           reader.onload = () => {
             const dataUrl = String(reader.result || '');
@@ -33216,7 +33327,7 @@ ${blueprintSections.length > 0 ? 'Blueprint Sections to fill: ' + blueprintSecti
           }
         };
 
-        activeMediaRecorder.onstop = function() {
+        activeMediaRecorder.onstop = async function() {
           clearInterval(voiceRecordingTimerInterval);
           if (activeAudioStream) {
             activeAudioStream.getTracks().forEach(track => track.stop());
@@ -33225,8 +33336,10 @@ ${blueprintSections.length > 0 ? 'Blueprint Sections to fill: ' + blueprintSecti
 
           if (recordedAudioChunks.length === 0) return;
 
-          const mimeType = (activeMediaRecorder.mimeType || pickedAudio.cleanMime || 'audio/mp4').split(';')[0].trim().toLowerCase() || 'audio/mp4';
-          const blob = new Blob(recordedAudioChunks, { type: mimeType });
+          const rawMimeType = (activeMediaRecorder.mimeType || pickedAudio.cleanMime || 'audio/mp4').split(';')[0].trim().toLowerCase() || 'audio/mp4';
+          const rawBlob = new Blob(recordedAudioChunks, { type: rawMimeType });
+          const safeAudio = await ensureCrossPlatformAudioBlob(rawBlob, rawMimeType);
+          const blob = safeAudio.blob;
           const reader = new FileReader();
           reader.onloadend = function() {
             const base64Data = reader.result;
@@ -36787,7 +36900,7 @@ Specific Vision / Custom Guidance: ${guidance || 'Provide clear conceptual ancho
           if (ev.data && ev.data.size > 0) goalAudioRecordingState.chunks.push(ev.data);
         };
 
-        recorder.onstop = () => {
+        recorder.onstop = async () => {
           const st = { ...goalAudioRecordingState };
           if (st.timerId) clearInterval(st.timerId);
           if (st.stream) st.stream.getTracks().forEach(t => t.stop());
@@ -36799,9 +36912,12 @@ Specific Vision / Custom Guidance: ${guidance || 'Provide clear conceptual ancho
             if (APP_STATE.activeStudentDrawerId === st.studentId) renderStudentDrawer(st.studentId, true);
             return;
           }
-          const mimeType = (recorder.mimeType || pickedAudio.cleanMime || 'audio/mp4').split(';')[0].trim().toLowerCase() || 'audio/mp4';
-          const ext = extFromAudioMime(mimeType);
-          const blob = new Blob(savedChunks, { type: mimeType });
+          const rawMimeType = (recorder.mimeType || pickedAudio.cleanMime || 'audio/mp4').split(';')[0].trim().toLowerCase() || 'audio/mp4';
+          const rawBlob = new Blob(savedChunks, { type: rawMimeType });
+          const safeAudio = await ensureCrossPlatformAudioBlob(rawBlob, rawMimeType);
+          const mimeType = safeAudio.mime;
+          const ext = safeAudio.ext;
+          const blob = safeAudio.blob;
           const reader = new FileReader();
           reader.onloadend = async () => {
             const dataUrl = String(reader.result || '');
@@ -39563,9 +39679,12 @@ Set fields to null/empty array unless the tutor asked to set, add, or remove the
         recorder.onstop = async () => {
           try { stream.getTracks().forEach(t => t.stop()); } catch (_) {}
           drawerHwRecordingState.active = false;
-          const mime = (recorder.mimeType || pickedAudio.cleanMime || 'audio/mp4').split(';')[0].trim().toLowerCase() || 'audio/mp4';
-          const ext = extFromAudioMime(mime);
-          const blob = new Blob(drawerHwRecordingState.chunks, { type: mime });
+          const rawMime = (recorder.mimeType || pickedAudio.cleanMime || 'audio/mp4').split(';')[0].trim().toLowerCase() || 'audio/mp4';
+          const rawBlob = new Blob(drawerHwRecordingState.chunks, { type: rawMime });
+          const safeAudio = await ensureCrossPlatformAudioBlob(rawBlob, rawMime);
+          const mime = safeAudio.mime;
+          const ext = safeAudio.ext;
+          const blob = safeAudio.blob;
           const reader = new FileReader();
           reader.onloadend = async () => {
             const dataUrl = String(reader.result || '');
