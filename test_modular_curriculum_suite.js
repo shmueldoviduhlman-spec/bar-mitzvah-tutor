@@ -7296,7 +7296,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v33') &&
+    sw74.includes('tutorpilot-pwa-v34') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
@@ -18866,6 +18866,29 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
         progSrc145.includes('deletedAudioUrls') &&
         html145.includes('Record Another'),
         'Gate 145.3: Students can save multiple recordings per homework item, delete individual takes, and tutors see all submitted recordings'
+      );
+
+      // Case 4: Starting a second homework item (skills.homeworkItems[0]) while primary homework also has a timer must keep running=true across renderStudentPortalView()
+      sandbox.APP_STATE.previewPortalStudent = null;
+      sandbox.APP_STATE.studentPortalMode = true;
+      sandbox.APP_STATE.studentPortalStudent = {
+        id: 'stu_multi_hw_145',
+        name: 'Avi',
+        skills: {
+          homework: { task: 'Primary HW', timesTarget: 4, minDurationMinutes: 4, dailyLogs: {} },
+          homeworkItems: [{ id: 'hw_second_145', task: 'Second HW', timesTarget: 4, minDurationMinutes: 5, dailyLogs: {} }]
+        }
+      };
+      sandbox.activeStudentPortalHwId = 'hw_second_145';
+      sandbox._lastHwTimerToggleMs = 0;
+      sandbox.studentHwTimerState = { key: '', itemId: '', dayKey: '', totalSec: 0, remainingSec: 0, activeSeconds: 0, running: false, finished: false, intervalId: null, lastTickMs: 0 };
+      sandbox.toggleStudentHwTimer('hw_second_145');
+      const runningSecond145 = sandbox.studentHwTimerState.running === true && sandbox.studentHwTimerState.itemId === 'hw_second_145';
+      if (sandbox.studentHwTimerState.intervalId) clearInterval(sandbox.studentHwTimerState.intervalId);
+      sandbox.studentHwTimerState.running = false;
+      assert(
+        runningSecond145,
+        'Gate 145.4: Starting Begin Homework on a second/extra homework item stays running=true and is not reset by primary homework during renderStudentPortalView()'
       );
     } finally {
       if (sandbox.studentHwTimerState && sandbox.studentHwTimerState.intervalId) {

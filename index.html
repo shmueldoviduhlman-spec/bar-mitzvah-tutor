@@ -11964,9 +11964,19 @@
     function getHomeworkItemRef(stu, itemId) {
       if (!stu || !stu.skills) return null;
       if (!itemId || itemId === '__primary__') return stu.skills.homework || null;
-      return Array.isArray(stu.skills.homeworkItems)
-        ? stu.skills.homeworkItems.find(h => h && String(h.id) === String(itemId))
-        : null;
+      if (!Array.isArray(stu.skills.homeworkItems)) return null;
+      const byId = stu.skills.homeworkItems.find(h => h && String(h.id) === String(itemId));
+      if (byId) return byId;
+      const m = String(itemId).match(/^hw_extra_(\d+)$/);
+      if (m) {
+        const idx = parseInt(m[1], 10);
+        const byIdx = stu.skills.homeworkItems[idx];
+        if (byIdx) {
+          if (!byIdx.id) byIdx.id = String(itemId);
+          return byIdx;
+        }
+      }
+      return null;
     }
 
     function stopAndPersistActiveStudentHwTimer(skipRender) {
@@ -14443,7 +14453,6 @@
       const allTests = getStudentAllAssignedTests(skills);
       const assignedTest = (portalActiveQuizId && allTests.find(t => t.id === portalActiveQuizId)) || allTests[0] || null;
       const assignedLessons = Array.isArray(skills.assignedLessons) ? skills.assignedLessons : [];
-      const timerSt = ensureStudentHwTimerState(hw);
       const goals = Array.isArray(skills.customGoals) ? skills.customGoals : [];
       const sharedNotes = Array.isArray(stu.sharedNotes) ? stu.sharedNotes : [];
       const recentRecaps = Array.isArray(stu.recentRecaps) ? stu.recentRecaps : (Array.isArray(stu.sessions) ? stu.sessions : []);
