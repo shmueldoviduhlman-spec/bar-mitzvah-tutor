@@ -11802,12 +11802,14 @@
           if (!le || typeof le !== 'object') return;
           const se = (out[dayKey] && typeof out[dayKey] === 'object') ? out[dayKey] : {};
           const mergedLogged = Boolean(se.logged || le.logged);
+          const mergedAudioUrl = le.clearStudentAudio ? '' : (le.studentAudioUrl || se.studentAudioUrl || '');
           out[dayKey] = {
             ...se,
             ...le,
             activeSeconds: Math.max(Number(se.activeSeconds || 0), Number(le.activeSeconds || 0)),
             logged: mergedLogged,
-            loggedAt: mergedLogged ? (se.loggedAt || le.loggedAt || new Date().toISOString()) : ''
+            loggedAt: mergedLogged ? (se.loggedAt || le.loggedAt || new Date().toISOString()) : '',
+            ...(mergedAudioUrl ? { studentAudioUrl: mergedAudioUrl, studentAudioAt: le.studentAudioAt || se.studentAudioAt || new Date().toISOString() } : {})
           };
         });
         return out;
@@ -13372,6 +13374,8 @@
       };
     }
 
+    var _studentSelfRecordStarting = false;
+
     async function toggleStudentHomeworkSelfRecord(itemId) {
       const targetId = itemId || activeStudentPortalHwId || '__primary__';
       const isHe = APP_STATE.lang === 'he';
@@ -13383,18 +13387,28 @@
         clearStudentSelfRecTimer();
         studentHwRecordingState.paused = false;
         studentHwRecordingState.active = false;
-        try { studentHwRecordingState.recorder.stop(); } catch (_) {}
+        try {
+          if (studentHwRecordingState.recorder.state !== 'inactive') {
+            studentHwRecordingState.recorder.stop();
+          }
+        } catch (_) {}
         renderStudentPortalView();
         return;
       }
+      if (_studentSelfRecordStarting) return;
       const { stu, isPreview, isLiveEditable } = getStudentPortalActiveContext();
       if (!stu) return;
       if ((!isPreview || isLiveEditable) && stu.portalReadOnly) {
         showToast('Portal is in Read-Only Mode. Recording is disabled while paused.', true);
         return;
       }
+      _studentSelfRecordStarting = true;
+      if (typeof stopAllSmartAudioLoops === 'function') {
+        try { stopAllSmartAudioLoops(); } catch (_) {}
+      }
       cleanupStudentSelfRecordingState();
       if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+        _studentSelfRecordStarting = false;
         studentHwRecordingState.itemId = String(targetId);
         studentHwRecordingState.lastErrorKind = 'unsupported';
         studentHwRecordingState.lastErrorMsg = isHe
@@ -13408,6 +13422,7 @@
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       } catch (err) {
+        _studentSelfRecordStarting = false;
         const errName = String((err && err.name) || '');
         cleanupStudentSelfRecordingState();
         studentHwRecordingState.itemId = String(targetId);
@@ -13486,8 +13501,14 @@
           studentHwRecordingState.pendingExt = ext;
           renderStudentPortalView();
         };
-        recorder.start();
+        try {
+          recorder.start(1000);
+        } catch (_) {
+          recorder.start();
+        }
+        _studentSelfRecordStarting = false;
       } catch (recErr) {
+        _studentSelfRecordStarting = false;
         console.warn('Student MediaRecorder start warning:', recErr);
         try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch (_) {}
         cleanupStudentSelfRecordingState();
@@ -13612,7 +13633,10 @@
         });
       }
 
-      const target = getHomeworkItemRef(stu, targetId);
+      // Always re-read live student context after async audio upload (never mutate stale closure replaced by periodic timer sync)
+      const liveCtx = getStudentPortalActiveContext();
+      const liveStu = liveCtx.stu || stu;
+      const target = getHomeworkItemRef(liveStu, targetId);
       if (target && savedUrl) {
         if (!target.dailyLogs || typeof target.dailyLogs !== 'object') target.dailyLogs = {};
         const dayKey = getLocalPracticeDayKey(new Date());
@@ -13623,7 +13647,7 @@
           studentAudioAt: new Date().toISOString()
         };
         delete target.dailyLogs[dayKey].clearStudentAudio;
-        if (!isPreview || isLiveEditable) await pushStudentPortalProgress();
+        if (!liveCtx.isPreview || liveCtx.isLiveEditable) await pushStudentPortalProgress();
         showToast(APP_STATE.lang === 'he' ? 'הקלטת התרגול נשלחה למורה!' : 'Practice recording sent to your tutor!');
       }
       cleanupStudentSelfRecordingState();
@@ -13835,7 +13859,12 @@
       }
     }
 
+    var _lastHwTimerToggleMs = 0;
+
     function toggleStudentHwTimer(explicitItemId) {
+      const nowToggleMs = Date.now();
+      if (nowToggleMs - _lastHwTimerToggleMs < 350) return;
+      _lastHwTimerToggleMs = nowToggleMs;
       const { stu, isPreview, isLiveEditable } = getStudentPortalActiveContext();
       const targetId = explicitItemId || activeStudentPortalHwId || '__primary__';
       const target = getHomeworkItemRef(stu, targetId);

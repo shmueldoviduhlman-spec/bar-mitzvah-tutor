@@ -7296,7 +7296,7 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
   assert(
     headers74.includes('Service-Worker-Allowed: /') &&
     headers74.includes('application/manifest+json') &&
-    sw74.includes('tutorpilot-pwa-v31') &&
+    sw74.includes('tutorpilot-pwa-v32') &&
     sw74.includes("url.pathname.includes('clerk')") &&
     sw74.includes("req.mode === 'navigate'"),
     '_headers configures Service-Worker-Allowed and manifest MIME; sw.js v4 bypasses Clerk/auth and HTML navigations'
@@ -18833,9 +18833,12 @@ assert(typeof sandbox.handleDeleteActiveCustomCourse === 'function', 'handleDele
         html145.includes('const liveTarget = getHomeworkItemRef(liveStu, targetId);') &&
         html145.includes('if (myPushSeq !== _studentPortalPushSeq)') &&
         html145.includes('mergeFreshDailyLogsIntoStudent(res.student,') &&
+        html145.includes('if (_studentSelfRecordStarting) return;') &&
+        html145.includes('recorder.start(1000)') &&
+        html145.includes('_lastHwTimerToggleMs') &&
         progSrc145.includes('const reachedDuration = minDurationSeconds > 0 && bestSec >= minDurationSeconds;') &&
         progSrc145.includes('buildStudentCalendarFeedSignature'),
-        'Gate 145.2: Timer ticks read live student ref (never stale closure), pushStudentPortalProgress guards out-of-order responses, and server auto-logs full timer duration'
+        'Gate 145.2: Timer ticks & self-recording read live student ref, debounce Begin Homework double-taps, guard concurrent mic starts, flush 1s chunks, and auto-log full timer duration'
       );
     } finally {
       if (sandbox.studentHwTimerState && sandbox.studentHwTimerState.intervalId) {
